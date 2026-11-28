@@ -158,6 +158,43 @@ describe("receiving account setup", () => {
     );
     v.controller.dispose();
   });
+  it("keeps the saved setup ready when the incoming account is not available yet", async () => {
+    const v = fixture(createdSetup);
+    await v.controller.refresh();
+    const original = v.request.getMockImplementation();
+    assert(original);
+    v.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/incoming-verification"))
+        throw new ApiError(409, "RECEIVING_ACCOUNT_REQUIRED");
+      return original(path, options);
+    });
+    await v.controller.verifyIncoming();
+    expect(v.controller.getState()).toMatchObject({
+      status: "ready",
+      setup: { accountState: "CREATED", consentRecorded: true },
+    });
+    expect(v.controller.getState().message).toContain(
+      "ainda não está disponível para verificação",
+    );
+    expect(v.controller.getState().message).not.toContain(
+      "Configuração indisponível",
+    );
+    v.controller.dispose();
+  });
+  it("still fails on other incoming verification conflicts", async () => {
+    const v = fixture(createdSetup);
+    await v.controller.refresh();
+    const original = v.request.getMockImplementation();
+    assert(original);
+    v.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/incoming-verification"))
+        throw new ApiError(409, "PROVIDER_MODE_UNAVAILABLE");
+      return original(path, options);
+    });
+    await v.controller.verifyIncoming();
+    expect(v.controller.getState().status).not.toBe("ready");
+    v.controller.dispose();
+  });
   it("still clears the account if the actor changes before a temporary failure returns", async () => {
     const v = fixture(createdSetup);
     await v.controller.refresh();

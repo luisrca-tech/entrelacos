@@ -346,6 +346,20 @@ export function createReceivingAccountSetupController(
           message:
             "Não foi possível atualizar a verificação na Pagar.me agora. Sua configuração está salva. Use Verificar situação para acompanhar.",
         });
+      } else if (
+        revision === active &&
+        current() &&
+        cause instanceof ApiError &&
+        cause.status === 409 &&
+        cause.code === "RECEIVING_ACCOUNT_REQUIRED" &&
+        state.setup
+      ) {
+        update({
+          ...state,
+          status: "ready",
+          message:
+            "Cadastro enviado. A conta de recebimento ainda não está disponível para verificação na Pagar.me. Use Verificar situação para acompanhar.",
+        });
       } else if (revision === active) fail(cause);
     } finally {
       incomingInFlight = false;
