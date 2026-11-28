@@ -73,6 +73,9 @@ export function financialReauthenticationScopeKey(
 }
 
 class ExpiredFinancialProofError extends Error {}
+const PROOF_LIFETIME_MS = 300000;
+// The browser clock may lag the server; the local lifetime is still clamped below.
+const MAX_CLOCK_SKEW_MS = 300000;
 export async function requestFinancialReauthentication(
   scope: FinancialReauthenticationScope,
   password: string,
@@ -96,15 +99,17 @@ export async function requestFinancialReauthentication(
   if (
     !Number.isSafeInteger(current) ||
     current < 0 ||
-    expires - current > 301000
+    expires - current > PROOF_LIFETIME_MS + MAX_CLOCK_SKEW_MS
   )
     throw new Error("Invalid financial proof lifetime");
   if (expires <= current)
     throw new ExpiredFinancialProofError("Financial proof expired");
-  // Bound small server clock lead without extending the server or local lifetime.
+  // Tolerate browser clock lag without extending the server or local lifetime.
   return {
     ...proof,
-    expiresAt: new Date(Math.min(expires, current + 300000)).toISOString(),
+    expiresAt: new Date(
+      Math.min(expires, current + PROOF_LIFETIME_MS),
+    ).toISOString(),
   };
 }
 
@@ -215,7 +220,7 @@ export function createFinancialReauthenticationController(
         if (
           !Number.isSafeInteger(installedAt) ||
           installedAt < validatedAt ||
-          Date.parse(quarantine.expiresAt) - installedAt > 300000
+          Date.parse(quarantine.expiresAt) - installedAt > PROOF_LIFETIME_MS
         )
           throw new Error("Invalid financial proof installation time");
         if (Date.parse(quarantine.expiresAt) <= installedAt)

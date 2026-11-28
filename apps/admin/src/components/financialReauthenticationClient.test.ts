@@ -373,7 +373,7 @@ describe("purpose-bound financial reauthentication client", () => {
     { reauthenticationToken: proof.reauthenticationToken },
     { ...proof, expiresAt: "invalid" },
     { ...proof, expiresAt: "2026-10-12T18:00:00.000Z" },
-    { ...proof, expiresAt: "2026-10-12T18:06:00.000Z" },
+    { ...proof, expiresAt: "2026-10-12T18:10:00.001Z" },
   ])(
     "rejects private, incomplete, expired or implausibly long proof responses",
     async (value) => {
@@ -387,8 +387,8 @@ describe("purpose-bound financial reauthentication client", () => {
       ).rejects.toThrow();
     },
   );
-  it.each([1, 250, 1000])(
-    "accepts a five-minute server proof with %ims clock lead without extending its local lifetime",
+  it.each([1, 250, 1000, 2000, 60000, 300000])(
+    "accepts a five-minute server proof with %ims browser clock lag without extending its local lifetime",
     async (lead) => {
       const response = {
         ...proof,
@@ -409,16 +409,32 @@ describe("purpose-bound financial reauthentication client", () => {
       expect(request).toHaveBeenCalledTimes(1);
     },
   );
-  it("rejects a server proof with more than one second of clock lead without retrying the password", async () => {
-    const request = vi.fn().mockResolvedValue({
-      ...proof,
-      expiresAt: new Date(start + 301001).toISOString(),
-    });
-    await expect(
-      requestFinancialReauthentication(scope, password, request, () => start),
-    ).rejects.toThrow("Invalid financial proof lifetime");
-    expect(request).toHaveBeenCalledTimes(1);
-  });
+  it.each([start + 600001, start + 24 * 60 * 60 * 1000])(
+    "rejects a server proof beyond the maximum tolerated browser clock lag without retrying the password",
+    async (expiresAt) => {
+      const request = vi.fn().mockResolvedValue({
+        ...proof,
+        expiresAt: new Date(expiresAt).toISOString(),
+      });
+      await expect(
+        requestFinancialReauthentication(scope, password, request, () => start),
+      ).rejects.toThrow("Invalid financial proof lifetime");
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each([start, start - 1])(
+    "rejects an already expired server proof as expired",
+    async (expiresAt) => {
+      const request = vi.fn().mockResolvedValue({
+        ...proof,
+        expiresAt: new Date(expiresAt).toISOString(),
+      });
+      await expect(
+        requestFinancialReauthentication(scope, password, request, () => start),
+      ).rejects.toThrow("Financial proof expired");
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("transient financial password proof lifecycle", () => {
