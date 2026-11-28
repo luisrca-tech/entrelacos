@@ -306,6 +306,36 @@ const rejectionBody = {
     ],
   },
 };
+/** The native creates (POST /recipients), without the anticipation PATCH. */
+function recipientCreates(values: ReturnType<typeof fixture>) {
+  return values.fetchOriginal.mock.calls.filter(
+    ([url, init]) =>
+      init?.method === "POST" && String(url).endsWith("/recipients"),
+  );
+}
+/**
+ * A recovered recipient gets the anticipation PATCH once (it may have been
+ * created without it); everything else is a read.
+ */
+function expectOnlyReadsAndAnticipation(values: ReturnType<typeof fixture>) {
+  const writes = values.fetchOriginal.mock.calls.filter(
+    ([, init]) => init?.method !== "GET",
+  );
+  expect(writes).toHaveLength(1);
+  const [url, init] = writes[0];
+  expect(init?.method).toBe("PATCH");
+  expect(String(url)).toMatch(
+    /\/recipients\/rp_fixtureRecipient01\/automatic-anticipation-settings$/,
+  );
+  expect(JSON.parse(String(init?.body))).toEqual({
+    enabled: true,
+    type: "1025",
+    delay: 1,
+  });
+  expect(new Headers(init?.headers).get("idempotency-key")).toBe(
+    "recipient-anticipation:account-one",
+  );
+}
 async function settleUnknown(values: ReturnType<typeof fixture>) {
   values.fetchOriginal.mockImplementationOnce(async () => json(500, {}));
   const service = createReceivingAccountProvisioning(values.options);
@@ -358,8 +388,8 @@ describe("definitive Pagar.me rejection", () => {
       expect((await retry.feedback).state).toBe("STORED");
       await retry.completion;
       await service.close();
-      expect(values.fetchOriginal).toHaveBeenCalledTimes(2);
-      const [, init] = values.fetchOriginal.mock.calls[1];
+      expect(recipientCreates(values)).toHaveLength(2);
+      const [, init] = recipientCreates(values)[1];
       expect(new Headers(init?.headers).get("idempotency-key")).toBe(
         "recipient:account-one:2",
       );
@@ -440,12 +470,59 @@ describe("reconciling an armed dispatch without a stored result", () => {
     expect((await owner.feedback).state).toBe("STORED");
     await owner.completion;
     await service.close();
-    expect(
-      values.fetchOriginal.mock.calls.every(
-        ([, init]) => init?.method === "GET",
-      ),
-    ).toBe(true);
+    expectOnlyReadsAndAnticipation(values);
     expect(values.repository.releaseOriginal).not.toHaveBeenCalled();
+    expect(values.repository.attachOriginal.mock.calls.at(-1)?.[1]).toEqual({
+      accountReference: "rp_fixtureRecipient01",
+      recipientReference: "rp_fixtureRecipient01",
+    });
+  });
+
+  it("keeps the recovered recipient when its anticipation PATCH is refused", async () => {
+    const values = fixture();
+    const record = await settleUnknown(values);
+    const observe = vi.fn();
+    values.fetchOriginal
+      .mockImplementationOnce(async () =>
+        listed([
+          platform,
+          {
+            id: "rp_fixtureRecipient01",
+            code: "account-one",
+            status: "registration",
+          },
+        ]),
+      )
+      .mockImplementationOnce(async () => created())
+      .mockImplementationOnce(async () =>
+        json(412, {
+          message: "The automatic anticipation settings could not be updated.",
+        }),
+      );
+    const service = createReceivingAccountProvisioning({
+      ...values.options,
+      observe,
+      readProvider: async () => ({
+        ...values.provider,
+        recipients: createPagarmeRecipientClient({
+          secretKey: "sk_test_fixtureSecret0123456789",
+          fetch: values.fetchOriginal,
+          observe,
+        }),
+      }),
+    });
+    const owner = service.begin(reconcile(values, record));
+    expect((await owner.feedback).state).toBe("STORED");
+    await owner.completion;
+    await service.close();
+    expectOnlyReadsAndAnticipation(values);
+    expect(observe).toHaveBeenCalledExactlyOnceWith({
+      level: "error",
+      event: "pagarme_recipient_anticipation_not_applied",
+      operation: "applyAutomaticAnticipation",
+      outcome: "rejected",
+      status: 412,
+    });
     expect(values.repository.attachOriginal.mock.calls.at(-1)?.[1]).toEqual({
       accountReference: "rp_fixtureRecipient01",
       recipientReference: "rp_fixtureRecipient01",
@@ -672,6 +749,7 @@ describe("verifying an uncertain dispatch without recipient input", () => {
     await owner.completion;
     await service.close();
     expect(posts(values)).toHaveLength(0);
+    expectOnlyReadsAndAnticipation(values);
     expect(values.repository.releaseOriginal).not.toHaveBeenCalled();
     expect(values.repository.attachOriginal.mock.calls.at(-1)?.[1]).toEqual({
       accountReference: "rp_fixtureRecipient01",
@@ -693,6 +771,8 @@ describe("verifying an uncertain dispatch without recipient input", () => {
         ...values.provider,
         recipients: {
           findRecipientByCode: values.provider.recipients.findRecipientByCode,
+          applyAutomaticAnticipation:
+            values.provider.recipients.applyAutomaticAnticipation,
           createRecipient,
         },
       }),
@@ -1000,8 +1080,13 @@ describe("completion-owned original account provisioning", () => {
     expect((await owner.feedback).state).toBe("STORED");
     await owner.completion;
     await service.close();
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(values.fetchOriginal).toHaveBeenCalledTimes(2);
     const [url, init] = values.fetchOriginal.mock.calls[0];
+    const [anticipationUrl, anticipation] = values.fetchOriginal.mock.calls[1];
+    expect(anticipation?.method).toBe("PATCH");
+    expect(String(anticipationUrl)).toMatch(
+      /\/recipients\/rp_fixtureRecipient01\/automatic-anticipation-settings$/,
+    );
     expect(String(url)).toMatch(/\/recipients$/);
     expect(init?.method).toBe("POST");
     expect(new Headers(init?.headers).get("idempotency-key")).toBe(
@@ -1073,7 +1158,7 @@ describe("completion-owned original account provisioning", () => {
     expect((await repeated.feedback).state).not.toBe("STORED");
     await repeated.completion;
     await service.close();
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
   });
   it("concurrent owners cannot acquire another original claim", async () => {
     const values = fixture();
@@ -1081,7 +1166,7 @@ describe("completion-owned original account provisioning", () => {
     const first = service.begin(values.command);
     const second = service.begin(values.command);
     await Promise.all([first.completion, second.completion]);
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
     expect(values.getState()).toBe("SUCCEEDED");
     await service.close();
   });
@@ -1113,7 +1198,7 @@ describe("completion-owned original account provisioning", () => {
         expect.objectContaining({ nomination: values.nomination }),
         expect.objectContaining({ actor: values.authorization.actor }),
       );
-      expect(values.fetchOriginal).toHaveBeenCalledTimes(denied ? 0 : 1);
+      expect(recipientCreates(values)).toHaveLength(denied ? 0 : 1);
       await service.close();
     },
   );
@@ -1134,7 +1219,7 @@ describe("completion-owned original account provisioning", () => {
     expect((await owner.feedback).state).toBe("UNKNOWN");
     const repeated = service.begin(values.command);
     await repeated.completion;
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
     await service.close();
   });
   it("close retains actual late transport and quarantine commit after cancellation", async () => {
@@ -1169,7 +1254,7 @@ describe("completion-owned original account provisioning", () => {
     await closing;
     expect(values.getRecord()?.sealedResult).not.toBeNull();
     expect(closed).toBe(true);
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
   });
   it.each(["quarantineLostAck", "attachLostAck"] as const)(
     "lost %s consults the same prepared envelope without another native request",
@@ -1186,7 +1271,7 @@ describe("completion-owned original account provisioning", () => {
           (call) => call[1] === prepared,
         ),
       ).toBe(true);
-      expect(values.fetchOriginal).toHaveBeenCalledOnce();
+      expect(recipientCreates(values)).toHaveLength(1);
       await service.close();
     },
   );
@@ -1201,7 +1286,7 @@ describe("completion-owned original account provisioning", () => {
     expect(values.repository.attachOriginal).not.toHaveBeenCalled();
     const retry = service.begin(values.command);
     await retry.completion;
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
     await service.close();
   });
   it("expired original result can be settled with a new authorized caller without dispatch", async () => {
@@ -1221,7 +1306,7 @@ describe("completion-owned original account provisioning", () => {
     });
     expect((await settlement.feedback).state).toBe("STORED");
     await settlement.completion;
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
     expect(values.repository.armOriginal).toHaveBeenCalledOnce();
     await service.close();
   });
@@ -1245,7 +1330,7 @@ describe("completion-owned original account provisioning", () => {
     });
     await settlement.completion;
     expect(values.repository.attachOriginal).toHaveBeenCalledTimes(calls);
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
     await service.close();
   });
   it("cancelled settlement preserves original UNKNOWN feedback and never dispatches", async () => {
@@ -1275,7 +1360,7 @@ describe("completion-owned original account provisioning", () => {
       await owner.completion;
       await service.close();
     }
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
   });
   it("settlement never adopts a conflicting capsule over a retained original envelope", async () => {
     const values = fixture();
@@ -1302,7 +1387,7 @@ describe("completion-owned original account provisioning", () => {
     await owner.completion;
     expect((await owner.feedback).state).toBe("UNKNOWN");
     expect(values.repository.attachOriginal).toHaveBeenCalledTimes(count);
-    expect(values.fetchOriginal).toHaveBeenCalledOnce();
+    expect(recipientCreates(values)).toHaveLength(1);
     await service.close();
   });
   it("caller deadline never settles actual transport or prevents original late-result custody", async () => {
@@ -1325,7 +1410,7 @@ describe("completion-owned original account provisioning", () => {
       await owner.completion;
       expect(values.getRecord()?.sealedResult).not.toBeNull();
       expect(values.repository.attachOriginal).not.toHaveBeenCalled();
-      expect(values.fetchOriginal).toHaveBeenCalledOnce();
+      expect(recipientCreates(values)).toHaveLength(1);
     } finally {
       response.resolve(created());
       await owner.completion;
@@ -1460,13 +1545,13 @@ describe("provisioning failure observability", () => {
     expectNoPii(observe);
   });
 
-  it("flags Pagar.me's platform anticipation permission 412 for the operator", async () => {
+  it("flags a Pagar.me platform permission 412 (action_forbidden) for the operator", async () => {
     const values = fixture();
     const observe = vi.fn();
     values.fetchOriginal.mockImplementation(async () =>
       json(412, {
         message:
-          "The recipient could not be created : action_forbidden | | this company doesn't have permission to change the anticipation parameters from default values",
+          "The recipient could not be created : action_forbidden | | this company doesn't have permission to create recipients",
       }),
     );
     const service = createReceivingAccountProvisioning({

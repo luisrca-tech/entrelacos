@@ -15,9 +15,10 @@
     "transfer_day": 0
   },
   "automatic_anticipation_settings": {
-    "enabled": true,
-    "type": "1025",
-    "delay": 1
+    "enabled": false,
+    "type": "full",
+    "volume_percentage": 0,
+    "delay": 365
   },
   "default_bank_account": {
     "id": "ba_fixtureBankAcct01",

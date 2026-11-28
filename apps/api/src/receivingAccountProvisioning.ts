@@ -130,7 +130,7 @@ export interface ReceivingProvisioningProvider {
   readonly policyVersion: string;
   readonly recipients: Pick<
     PagarmeRecipientClient,
-    "createRecipient" | "findRecipientByCode"
+    "createRecipient" | "findRecipientByCode" | "applyAutomaticAnticipation"
   >;
 }
 interface Options {
@@ -161,8 +161,9 @@ export interface ReceivingProvisioningFailureEvent {
   readonly level: "warn" | "error";
   /**
    * `pagarme_recipient_platform_permission_denied` follows the failure when
-   * Pagar.me refuses a setting of the Entrelaços account itself (such as the
-   * automatic anticipation parameters): only an operator can fix it.
+   * Pagar.me refuses an action the Entrelaços account itself is not allowed
+   * (412 `action_forbidden`): only an operator can fix it. Automatic
+   * anticipation is no longer sent on create, so it cannot cause this.
    */
   readonly event:
     | "receiving.provisioning.failed"
@@ -188,7 +189,7 @@ export interface ReceivingProvisioningFailureEvent {
  */
 const DEFINITIVE_REJECTIONS = new Set([400, 412, 422]);
 /** A refusal of the platform account's permission, not of the payload. */
-const PLATFORM_PERMISSION = /action_forbidden|anticipation/i;
+const PLATFORM_PERMISSION = /action_forbidden/i;
 /** The contract bound of one field message shown to the holder. */
 const PROVIDER_FIELD_MESSAGE_LIMIT = 240;
 /** The provider reason the holder can act on, free of submitted values. */
@@ -794,6 +795,18 @@ export function createReceivingAccountProvisioning(options?: Options): {
               current();
               if (found) {
                 if (found.code !== nomination.accountId) return unavailable();
+                // The lost create may have answered before its anticipation
+                // PATCH: try it once more. It never changes the outcome; the
+                // client observes a failure.
+                try {
+                  await recipients.applyAutomaticAnticipation(
+                    found.id,
+                    nomination.accountId,
+                  );
+                } catch {
+                  /* Anticipation is best effort; the recipient is kept. */
+                }
+                current();
                 prepared = readReceivingProvisioningResult({
                   accountReference: found.id,
                   recipientReference: found.id,
