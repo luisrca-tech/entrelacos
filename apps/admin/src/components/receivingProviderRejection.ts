@@ -24,10 +24,11 @@ export type LabeledProviderRejection = {
 };
 
 /**
- * Pagar.me refusing a platform setting of the Entrelaços account (such as the
- * automatic anticipation parameters), not data the couple typed.
+ * Pagar.me refusing an action the Entrelaços account is not allowed (412
+ * `action_forbidden`), not data the couple typed. Automatic anticipation is
+ * applied after the create, so it no longer reaches this refusal.
  */
-const PLATFORM_PERMISSION = /action_forbidden|anticipation/i;
+const PLATFORM_PERMISSION = /action_forbidden/i;
 
 /** The bound of a provider message the API already applies (#89). */
 const PROVIDER_DETAIL_LIMIT = 240;

@@ -11,6 +11,8 @@ import {
   createPagarmeHttpClient,
   type PagarmeHttpClient,
   type PagarmeHttpClientOptions,
+  PagarmeRejectedError,
+  PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
 import {
   pagarmeLegacyWithdrawalIdPattern,
@@ -135,6 +137,9 @@ export interface PagarmeRecipientClient {
    * the `recipient:<code>` idempotency key; a later one, made only after a
    * recorded definitive refusal or a confirmed absence, uses
    * `recipient:<code>:<attempt>` so a cached refusal is not replayed.
+   *
+   * Every successful create is followed by `applyAutomaticAnticipation`; its
+   * failure never fails the create.
    */
   createRecipient(
     code: string,
@@ -147,6 +152,15 @@ export interface PagarmeRecipientClient {
    * code, or null once every page proved it absent. Any doubt throws.
    */
   findRecipientByCode(code: string): Promise<PagarmeRecipient | null>;
+  /**
+   * PATCH /recipients/{id}/automatic-anticipation-settings with the D+1
+   * setting. Never throws: a refusal, unknown outcome or invalid input emits
+   * `pagarme_recipient_anticipation_not_applied` and answers false.
+   */
+  applyAutomaticAnticipation(
+    recipientId: string,
+    recipientCode: string,
+  ): Promise<boolean>;
   getBalance(recipientId: string): Promise<PagarmeRecipientBalance>;
   createWithdrawal(
     recipientId: string,
@@ -476,6 +490,10 @@ const RECIPIENT_REFERENCE_POINT_FALLBACK = "Sem referência";
  * Automatic anticipation type "1025" with a delay of 1, the setting Pagar.me
  * accepted in production on 2026-11-25. Its dashboard shows this delay as
  * "D+1 (2 dias)", so `delay: 1` is the two-day term, not one day.
+ *
+ * It is applied by a PATCH after the create, never in POST /recipients: the
+ * sandbox refuses the whole create with 412 `action_forbidden` (minimum delay
+ * 29) and accepts it without the block (2026-11-28).
  */
 const RECIPIENT_ANTICIPATION_TYPE = "1025";
 const RECIPIENT_ANTICIPATION_DELAY_DAYS = 1;
@@ -540,25 +558,34 @@ function recipientBody(recipientCode: string, input: PagarmeRecipientInput) {
       transfer_interval: "Daily",
       transfer_day: 0,
     },
-    automatic_anticipation_settings: {
-      enabled: true,
-      type: RECIPIENT_ANTICIPATION_TYPE,
-      delay: RECIPIENT_ANTICIPATION_DELAY_DAYS,
-    },
   };
 }
+
+/** PII-free operational events of the recipient client. */
+export type PagarmeRecipientClientEvent =
+  | {
+      level: "warn";
+      event: "pagarme_transfer_list_item_skipped";
+      operation: "listWithdrawals";
+      count: number;
+    }
+  | {
+      /** "error" when Pagar.me refused it: only an operator can fix it. */
+      level: "warn" | "error";
+      event: "pagarme_recipient_anticipation_not_applied";
+      operation: "applyAutomaticAnticipation";
+      outcome: "rejected" | "unknown" | "invalid";
+      status?: number;
+      providerCode?: string;
+      reason?: PagarmeUnknownOutcomeError["reason"];
+    };
 
 export type PagarmeRecipientClientOptions = (
   | PagarmeHttpClientOptions
   | { http: PagarmeHttpClient }
 ) & {
   /** Receives PII-free operational events; defaults to the structured log. */
-  observe?(event: {
-    level: "warn";
-    event: string;
-    operation: string;
-    count: number;
-  }): void;
+  observe?(event: PagarmeRecipientClientEvent): void;
 };
 
 export function createPagarmeRecipientClient(
@@ -610,7 +637,78 @@ export function createPagarmeRecipientClient(
             body.register_information.document)
       )
         return invalid();
+      await client.applyAutomaticAnticipation(recipient.id, recipientCode);
       return recipient;
+    },
+    async applyAutomaticAnticipation(recipientId, recipientCode) {
+      const notApplied = (
+        details: Omit<
+          Extract<
+            PagarmeRecipientClientEvent,
+            { event: "pagarme_recipient_anticipation_not_applied" }
+          >,
+          "event" | "operation" | "level"
+        >,
+      ) => {
+        try {
+          observe({
+            level: details.outcome === "rejected" ? "error" : "warn",
+            event: "pagarme_recipient_anticipation_not_applied",
+            operation: "applyAutomaticAnticipation",
+            ...details,
+          });
+        } catch {
+          /* Logging never changes the recipient outcome. */
+        }
+        return false;
+      };
+      let id: string;
+      let key: string;
+      try {
+        id = readPagarmeRecipientId(recipientId);
+        key = `recipient-anticipation:${code(recipientCode)}`;
+      } catch {
+        return notApplied({ outcome: "invalid" });
+      }
+      try {
+        // A settings update: repeating it with the same body is harmless.
+        await http.request(
+          "PATCH",
+          `/recipients/${id}/automatic-anticipation-settings`,
+          {
+            body: {
+              enabled: true,
+              type: RECIPIENT_ANTICIPATION_TYPE,
+              delay: RECIPIENT_ANTICIPATION_DELAY_DAYS,
+            },
+            idempotencyKey: key,
+          },
+        );
+        return true;
+      } catch (error) {
+        if (error instanceof PagarmeRejectedError)
+          return notApplied({
+            outcome: "rejected",
+            status: error.status,
+            ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+          });
+        if (error instanceof PagarmeUnknownOutcomeError) {
+          // The answer body is not needed: a 2xx means the update applied.
+          if (
+            error.reason === "invalid_response" &&
+            error.status !== null &&
+            error.status >= 200 &&
+            error.status < 300
+          )
+            return true;
+          return notApplied({
+            outcome: "unknown",
+            reason: error.reason,
+            ...(error.status === null ? {} : { status: error.status }),
+          });
+        }
+        return notApplied({ outcome: "unknown" });
+      }
     },
     async getRecipient(recipientId) {
       const id = readPagarmeRecipientId(recipientId);

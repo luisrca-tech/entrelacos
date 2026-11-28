@@ -4,6 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createPagarmeHttpClient,
   PagarmeRejectedError,
   PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
@@ -458,6 +459,87 @@ describe("Pagar.me withdrawal dispatch", () => {
       providerReference:
         observation.outcome === "REJECTED" ? observation.providerReference : "",
     });
+  });
+
+  /** The refusal the real http client raises for a provider answer. */
+  async function providerRejection(status: number, body: string) {
+    const http = createPagarmeHttpClient({
+      secretKey: "sk_test_fixtureSecret0123456789",
+      fetch: async () =>
+        new Response(body, {
+          status,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    const error = await http
+      .request("POST", "/transfers", { body: {} })
+      .catch((caught: unknown) => caught);
+    if (!(error instanceof PagarmeRejectedError))
+      throw new Error("expected a rejection");
+    return error;
+  }
+
+  it("fails a 403 insufficient-balance refusal (sandbox 2026-11-28) like any definitive 4xx", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      await providerRejection(
+        403,
+        readFileSync(
+          new URL(
+            "./__fixtures__/pagarme/error-403-insufficient-balance.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    expect(observation).toMatchObject({
+      outcome: "REJECTED",
+      reason: "PAGARME_WITHDRAWAL_FAILED",
+      providerReference: expect.stringMatching(/^rejected_[a-f0-9]{32}$/),
+    });
+    const reference =
+      observation.outcome === "REJECTED" ? observation.proofReference : "";
+    await expect(
+      s.custody.loadTerminalFailureInTransaction(
+        s.tx as never,
+        s.original,
+        s.fence,
+        reference as string,
+      ),
+    ).resolves.toMatchObject({ outcome: "FAILED", feeCents: 0 });
+  });
+
+  it.each([
+    "SALDO INSUFICIENTE",
+    "saldo insuficiênte para a transferência",
+    "Insufficient balance",
+    "insufficient funds for this transfer",
+  ])("treats the 403 message %j as insufficient balance", async (message) => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(403, null, message),
+    );
+    await expect(
+      s.adapter.dispatch(s.original, s.fence),
+    ).resolves.toMatchObject({ outcome: "REJECTED" });
+  });
+
+  it.each([
+    ["no message", null],
+    ["an IP allow list refusal", "IP de origem não autorizado"],
+    ["a forbidden action", "action_forbidden"],
+    ["insufficient permission", "Insufficient permissions"],
+  ])("keeps any other 403 (%s) unresolved", async (_label, message) => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(403, null, message),
+    );
+    await expect(
+      s.adapter.dispatch(s.original, s.fence),
+    ).resolves.toMatchObject({ outcome: "UNRESOLVED" });
+    expect(s.stored.size).toBe(0);
   });
 
   it("keeps a 401/403/429 refusal unresolved (configuration or throttling, not a final answer)", async () => {

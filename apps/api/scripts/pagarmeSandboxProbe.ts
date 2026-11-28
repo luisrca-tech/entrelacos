@@ -7,7 +7,9 @@
  *   tsx scripts/pagarmeSandboxProbe.ts <command> [flags]
  *
  * - recipient [--repeat-idempotency]: creates an individual test recipient
- *   (automatic anticipation on, transfers off) and reads it back.
+ *   (transfers off), lets the client PATCH its automatic anticipation, then
+ *   prints whether that PATCH applied and the read-back
+ *   `automatic_anticipation_settings`.
  * - order [--recipient rp_...] [--method card|pix] [--installments 1-6]
  *   [--gift-cents n] [--no-split] [--repeat-idempotency]: creates a gift
  *   order with the D2 split (default R$ 100,00 in 6x on card
@@ -15,7 +17,8 @@
  *   sent vs. echoed, then one line per payable of each recipient. When the
  *   create outcome is unknown (e.g. a 500 on /orders), the charge is looked
  *   up with GET /charges?code=<checkoutId>. `--no-split` is Pix only: the
- *   simulator refuses Pix with split.
+ *   simulator refuses Pix with split. Without split no couple recipient is
+ *   needed, so `order --method pix --no-split` runs without `--recipient`.
  * - all: recipient (unless --recipient is given), then order.
  * - balance --recipient rp_...: available, waiting and transferred amounts.
  * - transfer --recipient rp_... --amount <cents>: POST /transfers with the
@@ -56,6 +59,7 @@ import {
 import {
   createPagarmeRecipientClient,
   type PagarmePayable,
+  type PagarmeRecipientClientEvent,
   type PagarmeRecipientInput,
 } from "../src/pagarmeRecipientClient";
 
@@ -358,6 +362,9 @@ function creationOrder(items: readonly unknown[]): string {
   return "mixed";
 }
 
+/** Couple id of a `--no-split` order without `--recipient`; never sent. */
+const NO_SPLIT_COUPLE_PLACEHOLDER = "rp_probeNoSplitCouple";
+
 /** The simulator refuses Pix with split, so `--no-split` drops it. */
 function withoutSplit(request: PagarmeOrderRequest): PagarmeOrderRequest {
   return {
@@ -422,7 +429,11 @@ export async function runPagarmeSandboxProbe(
     secretKey: settings.secretKey,
     fetch,
   });
-  const recipients = createPagarmeRecipientClient({ http });
+  const recipientEvents: PagarmeRecipientClientEvent[] = [];
+  const recipients = createPagarmeRecipientClient({
+    http,
+    observe: (event) => recipientEvents.push(event),
+  });
   const orders = createPagarmeOrderClient({
     secretKey: settings.secretKey,
     http,
@@ -435,13 +446,31 @@ export async function runPagarmeSandboxProbe(
   if (command === "recipient" || (command === "all" && !coupleRecipientId)) {
     const code = `probe-${randomUUID()}`;
     const input = sandboxRecipientInput(code);
+    recipientEvents.length = 0;
     const created = await recipients.createRecipient(code, input);
+    const notApplied = recipientEvents.find(
+      (event) => event.event === "pagarme_recipient_anticipation_not_applied",
+    );
     const read = await recipients.getRecipient(created.id);
     coupleRecipientId = created.id;
     // A pass-through account has no Pagar.me identity check to open; the
     // status and kyc_details still tell whether the recipient is active.
     log(
       `recipient ${created.id} status=${read.status} kyc=${read.kyc.status ?? "none"}`,
+    );
+    const readBack = rawRecord(
+      await http.request("GET", `/recipients/${created.id}`),
+    ).automatic_anticipation_settings;
+    const anticipation =
+      readBack && typeof readBack === "object" && !Array.isArray(readBack)
+        ? (readBack as Record<string, unknown>)
+        : {};
+    const applied =
+      notApplied && "outcome" in notApplied
+        ? `no outcome=${notApplied.outcome} status=${notApplied.status ?? "none"} code=${notApplied.providerCode ?? "none"}`
+        : "yes";
+    log(
+      `anticipation applied=${applied} read_back enabled=${typeof anticipation.enabled === "boolean" ? anticipation.enabled : "none"} type=${typeof anticipation.type === "string" && /^[a-z0-9_]{1,16}$/.test(anticipation.type) ? anticipation.type : "none"} delay=${rawInteger(anticipation.delay)} volume_percentage=${rawInteger(anticipation.volume_percentage)}`,
     );
     if (args.repeatIdempotency) {
       try {
@@ -538,7 +567,7 @@ export async function runPagarmeSandboxProbe(
   }
 
   if (command === "order" || command === "all") {
-    if (!coupleRecipientId)
+    if (!coupleRecipientId && args.split)
       fail("order needs --recipient rp_... or a new recipient");
     const method = args.method === "pix" ? "PIX" : "CREDIT_CARD";
     const cardToken =
@@ -570,7 +599,9 @@ export async function runPagarmeSandboxProbe(
         phone: "11987654321",
       },
       platformRecipientId: settings.platformRecipientId,
-      coupleRecipientId,
+      // Without split the couple id is dropped from the body with the split,
+      // so a placeholder satisfies the builder.
+      coupleRecipientId: coupleRecipientId ?? NO_SPLIT_COUPLE_PLACEHOLDER,
       splitMode: GIFT_PLATFORM_TARIFFS.couplesSplitMode,
     });
     const request = args.split ? built : withoutSplit(built);
@@ -615,7 +646,7 @@ export async function runPagarmeSandboxProbe(
       ["platform", settings.platformRecipientId],
       ["couple", coupleRecipientId],
     ] as const)
-      await logPayables(who, recipientId, charge.id);
+      if (recipientId) await logPayables(who, recipientId, charge.id);
     log(
       "If the couple total equals C, charge_total is right; if each installment equals C, switch to per_installment.",
     );

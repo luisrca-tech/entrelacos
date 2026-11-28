@@ -72,8 +72,11 @@ const input: PagarmeRecipientInput = {
 };
 
 describe("Pagar.me recipient client", () => {
-  it("creates an individual recipient with the couple's own bank account, manual transfers and D+1 automatic anticipation", async () => {
-    const fetch = respond([200, fixture("recipient-created")]);
+  it("creates an individual recipient with the couple's own bank account and manual transfers, without an anticipation block", async () => {
+    const fetch = respond(
+      [200, fixture("recipient-created")],
+      [200, fixture("recipient-active")],
+    );
     const client = createPagarmeRecipientClient({ secretKey, fetch });
     const recipient = await client.createRecipient(
       "receiving-account-1",
@@ -123,12 +126,8 @@ describe("Pagar.me recipient client", () => {
         transfer_interval: "Daily",
         transfer_day: 0,
       },
-      automatic_anticipation_settings: {
-        enabled: true,
-        type: "1025",
-        delay: 1,
-      },
     });
+    expect(request.body).not.toHaveProperty("automatic_anticipation_settings");
     expect(recipient).toEqual({
       id: "rp_fixtureRecipient01",
       code: "receiving-account-1",
@@ -194,22 +193,28 @@ describe("Pagar.me recipient client", () => {
   it("repeats the same code and idempotency key so a retry cannot create a second recipient", async () => {
     const fetch = respond(
       [200, fixture("recipient-created")],
+      [200, fixture("recipient-active")],
       [200, fixture("recipient-created")],
+      [200, fixture("recipient-active")],
     );
     const client = createPagarmeRecipientClient({ secretKey, fetch });
     const first = await client.createRecipient("receiving-account-1", input);
     const second = await client.createRecipient("receiving-account-1", input);
     expect(second.id).toBe(first.id);
-    expect(call(fetch, 1).headers.get("idempotency-key")).toBe(
+    // Each create is followed by its anticipation PATCH.
+    expect(call(fetch, 2).method).toBe("POST");
+    expect(call(fetch, 2).headers.get("idempotency-key")).toBe(
       call(fetch, 0).headers.get("idempotency-key"),
     );
-    expect(call(fetch, 1).body.code).toBe(call(fetch, 0).body.code);
+    expect(call(fetch, 2).body.code).toBe(call(fetch, 0).body.code);
   });
 
   it("uses a new idempotency key for a later dispatch attempt and keeps the first one", async () => {
     const fetch = respond(
       [200, fixture("recipient-created")],
+      [200, fixture("recipient-active")],
       [200, fixture("recipient-created")],
+      [200, fixture("recipient-active")],
     );
     const client = createPagarmeRecipientClient({ secretKey, fetch });
     await client.createRecipient("receiving-account-1", input);
@@ -217,14 +222,251 @@ describe("Pagar.me recipient client", () => {
     expect(call(fetch, 0).headers.get("idempotency-key")).toBe(
       "recipient:receiving-account-1",
     );
-    expect(call(fetch, 1).headers.get("idempotency-key")).toBe(
+    expect(call(fetch, 2).headers.get("idempotency-key")).toBe(
       "recipient:receiving-account-1:2",
     );
-    expect(call(fetch, 1).body.code).toBe("receiving-account-1");
+    expect(call(fetch, 2).body.code).toBe("receiving-account-1");
     await expect(
       client.createRecipient("receiving-account-1", input, 0),
     ).rejects.toThrow();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  describe("applying D+1 automatic anticipation after the create", () => {
+    const anticipationPath = `${PAGARME_API_BASE_URL}/recipients/rp_fixtureRecipient01/automatic-anticipation-settings`;
+    const posts = (fetch: ReturnType<typeof respond>) =>
+      fetch.mock.calls.filter(([, init]) => init?.method === "POST").length;
+    const patches = (fetch: ReturnType<typeof respond>) =>
+      fetch.mock.calls
+        .map((_, index) => call(fetch, index))
+        .filter((request) => request.method === "PATCH");
+
+    it("sends the anticipation PATCH with the exact path, body and key", async () => {
+      const fetch = respond(
+        [200, fixture("recipient-created")],
+        [200, fixture("recipient-active")],
+      );
+      const observe = vi.fn();
+      const recipient = await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        observe,
+      }).createRecipient("receiving-account-1", input);
+      expect(recipient.id).toBe("rp_fixtureRecipient01");
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const request = call(fetch, 1);
+      expect(request.url).toBe(anticipationPath);
+      expect(request.method).toBe("PATCH");
+      expect(request.body).toEqual({ enabled: true, type: "1025", delay: 1 });
+      expect(request.headers.get("idempotency-key")).toBe(
+        "recipient-anticipation:receiving-account-1",
+      );
+      expect(observe).not.toHaveBeenCalled();
+    });
+
+    it("keeps the created recipient and reports a PII-free event when Pagar.me refuses the PATCH", async () => {
+      const fetch = respond(
+        [200, fixture("recipient-created")],
+        [
+          412,
+          JSON.stringify({
+            message:
+              "The automatic anticipation settings could not be updated. MARIA DA SILVA 12345678909",
+          }),
+        ],
+      );
+      const observe = vi.fn();
+      const recipient = await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        observe,
+      }).createRecipient("receiving-account-1", input);
+      expect(recipient.id).toBe("rp_fixtureRecipient01");
+      expect(observe).toHaveBeenCalledExactlyOnceWith({
+        level: "error",
+        event: "pagarme_recipient_anticipation_not_applied",
+        operation: "applyAutomaticAnticipation",
+        outcome: "rejected",
+        status: 412,
+      });
+      const logged = JSON.stringify(observe.mock.calls);
+      for (const value of ["MARIA", "12345678909", "receiving-account-1"])
+        expect(logged).not.toContain(value);
+    });
+
+    it("forwards the provider code of a refused PATCH", async () => {
+      const fetch = respond(
+        [200, fixture("recipient-created")],
+        [412, JSON.stringify({ code: "action_forbidden", message: "no" })],
+      );
+      const observe = vi.fn();
+      await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        observe,
+      }).createRecipient("receiving-account-1", input);
+      expect(observe).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          outcome: "rejected",
+          status: 412,
+          providerCode: "action_forbidden",
+        }),
+      );
+    });
+
+    it.each([
+      ["a server error", async () => new Response("{}", { status: 503 })],
+      [
+        "a network failure",
+        async (): Promise<Response> => {
+          throw new Error("socket hang up");
+        },
+      ],
+    ])(
+      "keeps the created recipient when the PATCH outcome is unknown after %s",
+      async (_label, anticipation) => {
+        const fetch = respond([200, fixture("recipient-created")]);
+        fetch.mockImplementationOnce(
+          async () =>
+            new Response(fixture("recipient-created"), { status: 200 }),
+        );
+        fetch.mockImplementationOnce(anticipation);
+        const observe = vi.fn();
+        const recipient = await createPagarmeRecipientClient({
+          secretKey,
+          fetch,
+          observe,
+        }).createRecipient("receiving-account-1", input);
+        expect(recipient.id).toBe("rp_fixtureRecipient01");
+        expect(observe).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            level: "warn",
+            event: "pagarme_recipient_anticipation_not_applied",
+            outcome: "unknown",
+          }),
+        );
+      },
+    );
+
+    it("keeps the created recipient when the PATCH times out", async () => {
+      const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
+        init?.method === "POST"
+          ? new Response(fixture("recipient-created"), { status: 200 })
+          : new Promise<Response>((_resolve, reject) =>
+              init?.signal?.addEventListener("abort", () =>
+                reject(new Error("aborted")),
+              ),
+            ),
+      );
+      const observe = vi.fn();
+      const recipient = await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        timeoutMs: 5,
+        observe,
+      }).createRecipient("receiving-account-1", input);
+      expect(recipient.id).toBe("rp_fixtureRecipient01");
+      expect(observe).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ outcome: "unknown", reason: "timeout" }),
+      );
+    });
+
+    it("treats an unreadable 2xx PATCH answer as applied", async () => {
+      const fetch = respond([200, fixture("recipient-created")], [200, ""]);
+      const observe = vi.fn();
+      await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        observe,
+      }).createRecipient("receiving-account-1", input);
+      expect(patches(fetch)).toHaveLength(1);
+      expect(observe).not.toHaveBeenCalled();
+    });
+
+    it("never fails the create when the observer throws", async () => {
+      const fetch = respond([200, fixture("recipient-created")], [412, "{}"]);
+      const recipient = await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        observe: () => {
+          throw new Error("sink down");
+        },
+      }).createRecipient("receiving-account-1", input);
+      expect(recipient.id).toBe("rp_fixtureRecipient01");
+    });
+
+    it("sends no PATCH when the create fails or answers another recipient", async () => {
+      const refused = respond([422, fixture("error-422-validation")]);
+      await expect(
+        createPagarmeRecipientClient({
+          secretKey,
+          fetch: refused,
+        }).createRecipient("receiving-account-1", input),
+      ).rejects.toThrow(PagarmeRejectedError);
+      expect(refused).toHaveBeenCalledOnce();
+      const other = JSON.parse(fixture("recipient-created"));
+      other.code = "receiving-account-2";
+      const mismatched = respond([200, JSON.stringify(other)]);
+      await expect(
+        createPagarmeRecipientClient({
+          secretKey,
+          fetch: mismatched,
+        }).createRecipient("receiving-account-1", input),
+      ).rejects.toThrow();
+      expect(mismatched).toHaveBeenCalledOnce();
+    });
+
+    it("tries the PATCH again on every successful create, replay or later attempt", async () => {
+      const fetch = respond(
+        [200, fixture("recipient-created")],
+        [200, fixture("recipient-active")],
+        [200, fixture("recipient-created")],
+        [200, fixture("recipient-active")],
+        [200, fixture("recipient-created")],
+        [200, fixture("recipient-active")],
+      );
+      const client = createPagarmeRecipientClient({ secretKey, fetch });
+      await client.createRecipient("receiving-account-1", input);
+      await client.createRecipient("receiving-account-1", input);
+      await client.createRecipient("receiving-account-1", input, 2);
+      expect(posts(fetch)).toBe(3);
+      const sent = patches(fetch);
+      expect(sent).toHaveLength(3);
+      for (const request of sent) {
+        expect(request.url).toBe(anticipationPath);
+        expect(request.headers.get("idempotency-key")).toBe(
+          "recipient-anticipation:receiving-account-1",
+        );
+      }
+    });
+
+    it("applies anticipation to a recovered recipient and answers whether it was applied", async () => {
+      const fetch = respond(
+        [200, fixture("recipient-active")],
+        [412, JSON.stringify({ message: "minimum is 29" })],
+      );
+      const client = createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+        observe: vi.fn(),
+      });
+      expect(
+        await client.applyAutomaticAnticipation(
+          "rp_fixtureRecipient01",
+          "receiving-account-1",
+        ),
+      ).toBe(true);
+      expect(
+        await client.applyAutomaticAnticipation(
+          "rp_fixtureRecipient01",
+          "receiving-account-1",
+        ),
+      ).toBe(false);
+      expect(await client.applyAutomaticAnticipation("not-an-id", "code")).toBe(
+        false,
+      );
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("refuses a recipient answer bound to another code or document", async () => {

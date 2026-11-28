@@ -89,6 +89,23 @@ export function readPagarmeBalanceObservation(
 const rejectedWithdrawalReference = /^rejected_[a-f0-9]{32}$/;
 /** 4xx that answer the command itself; auth, conflict and throttling do not. */
 const definitiveRejections = new Set([400, 404, 412, 422]);
+/**
+ * POST /transfers answers 403 `{"message":"Saldo insuficiente."}` for a
+ * recipient without available balance, creating nothing (sandbox,
+ * 2026-11-28). Only that 403 is final; any other 403 stays uncertain.
+ */
+const insufficientBalance =
+  /\bsaldo insuficiente\b|\binsufficient (?:balance|funds)\b/;
+
+function isDefinitiveRejection(error: PagarmeRejectedError): boolean {
+  if (definitiveRejections.has(error.status)) return true;
+  if (error.status !== 403 || error.providerMessage === null) return false;
+  const message = error.providerMessage
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+  return insufficientBalance.test(message);
+}
 
 /** One key per withdrawal operation; every retry of it reuses the key. */
 export function pagarmeWithdrawalIdempotencyKey(
@@ -256,7 +273,7 @@ export function createPagarmeWithdrawalAdapter(
     } catch (error) {
       if (
         !(error instanceof PagarmeRejectedError) ||
-        !definitiveRejections.has(error.status)
+        !isDefinitiveRejection(error)
       )
         throw error;
       return localRejection(original);
