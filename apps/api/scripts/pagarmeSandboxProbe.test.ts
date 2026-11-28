@@ -232,6 +232,68 @@ describe("Pagar.me sandbox probe", () => {
     expect(output).not.toContain(env.PAGARME_SECRET_KEY);
   });
 
+  it("prints that anticipation was applied and the read-back settings", async () => {
+    const fetch = fakePagarme();
+    const { exitCode, output } = await runCli(["recipient"], fetch);
+    expect(exitCode).toBe(0);
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(String(patch?.[0])).toMatch(
+      /\/recipients\/rp_\w+\/automatic-anticipation-settings$/,
+    );
+    expect(output).toMatch(
+      /anticipation applied=yes read_back enabled=true type=1025 delay=1 volume_percentage=none/,
+    );
+  });
+
+  it("prints why anticipation was not applied and keeps the recipient", async () => {
+    const fetch = fakePagarme((url, method) =>
+      method === "PATCH" &&
+      url.pathname.endsWith("/automatic-anticipation-settings")
+        ? json(
+            {
+              message:
+                "The automatic anticipation settings could not be updated.",
+            },
+            412,
+          )
+        : url.pathname.includes("/recipients/") && method === "GET"
+          ? json(fixture("recipient-created"))
+          : undefined,
+    );
+    const { exitCode, output } = await runCli(["recipient"], fetch);
+    expect(exitCode).toBe(0);
+    expect(output).toMatch(/recipient rp_\S+ status=/);
+    expect(output).toMatch(
+      /anticipation applied=no outcome=rejected status=412 code=none read_back enabled=false type=full delay=365 volume_percentage=0/,
+    );
+  });
+
+  it("sends a Pix order without split and without --recipient", async () => {
+    const fetch = fakePagarme((url, method) =>
+      method === "POST" && url.pathname.endsWith("/orders")
+        ? json(fixture("order-pix-pending"))
+        : undefined,
+    );
+    const { exitCode, output } = await runCli(
+      ["order", "--method", "pix", "--no-split"],
+      fetch,
+    );
+    expect(exitCode).toBe(0);
+    expect(postsTo(fetch, "/recipients")).toHaveLength(0);
+    const [order] = postsTo(fetch, "/orders");
+    const body = JSON.parse(String(order?.[1]?.body));
+    expect(body.payments[0]).not.toHaveProperty("split");
+    expect(JSON.stringify(body)).not.toContain("rp_probe");
+    expect(output).toMatch(/payables platform rp_platformFixture01/);
+    expect(output).not.toMatch(/payables couple/);
+  });
+
+  it("still needs a recipient for an order with split", async () => {
+    const { exitCode, output } = await runCli(["order"], fakePagarme());
+    expect(exitCode).toBe(1);
+    expect(output).toMatch(/order needs --recipient/);
+  });
+
   it("sends a Pix order without split when --no-split is given", async () => {
     const fetch = fakePagarme((url, method) =>
       method === "POST" && url.pathname.endsWith("/orders")
