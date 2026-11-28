@@ -104,8 +104,8 @@ transfer --recipient rp_... --amount <cents>
 transfers --recipient rp_...
 ```
 
-- `recipient` creates an individual recipient (automatic anticipation on, transfers off) and prints its status and `kyc_details` status.
-- `order` places a gift (default R$ 100,00 in 6x by card, Pix in one installment) with the split and prints each recipient's payables for the charge, with amounts, fees and payment dates. `--no-split` is accepted only with `--method pix`.
+- `recipient` creates an individual recipient (transfers off), prints its status and `kyc_details` status, whether the anticipation PATCH applied and the read-back `automatic_anticipation_settings`.
+- `order` places a gift (default R$ 100,00 in 6x by card, Pix in one installment) with the split and prints each recipient's payables for the charge, with amounts, fees and payment dates. `--no-split` is accepted only with `--method pix`, and then needs no `--recipient`.
 - `--repeat-idempotency` re-POSTs the same body with the same `Idempotency-Key` and prints `SAME`, `DIFFERENT` or `ERROR`.
 - `balance`, `transfer` and `transfers` read a recipient's balance, request a transfer and list its transfers.
 
@@ -123,9 +123,17 @@ Confirmed in the sandbox (2026-11-25):
 - `POST /orders` did not honour `Idempotency-Key` while the orders service answered 500: two POSTs with the same key each answered 500 and each created a separate paid charge. The app posts an order once per checkout attempt and reconciles an unknown outcome with `GET /orders?code=`; never re-POST an order to resolve an unknown outcome.
 - Real charge bodies (card paid, Pix) match the webhook and worker fixtures under `apps/api/src/__fixtures__/pagarme/` field path for field path.
 
+Confirmed in the sandbox (2026-11-28):
+
+- `POST /recipients` with `automatic_anticipation_settings` `{enabled: true, type: "1025", delay: 1}` answers 412 `action_forbidden` ("… the minimum is 29"). Without the block it answers 200 (`re_cmx0z62p1003t0l9txz8ulbkx`), status `active`, echoing the default `{enabled: false, type: "full", volume_percentage: 0, delay: 365}`.
+- `PATCH /recipients/{id}/automatic-anticipation-settings` with `delay: 1` answers 412 ("The automatic anticipation settings could not be updated."); with `delay: 29` it answers 200 and the recipient reads back `{enabled: true, type: "1025", delay: 29}`. The sandbox minimum delay is 29.
+- Split card orders to that recipient were paid and echoed the split exactly (`or_AqyX6KvfZF30Ylm4` 6x, `or_kGEV2qAUz6SDJyoP` 1x).
+
+Recipient creation is therefore two steps: `POST /recipients` without anticipation, then the PATCH with `type: "1025"`, `delay: 1` (`Idempotency-Key: recipient-anticipation:<code>`), also retried when a lost create is recovered by code. A failed PATCH never fails the create: the recipient is kept and the API logs `pagarme_recipient_anticipation_not_applied` (error when refused, warn when the outcome is unknown) with only the status and provider code. The operator then sets anticipation in the dashboard. In the sandbox every PATCH with `delay: 1` fails this way.
+
 Still open:
 
-- D+1 payable dates and who carries the anticipation fee. `POST /recipients` with our `automatic_anticipation_settings` (`enabled: true`, `type: "1025"`, `delay: 1`) answers 412 `action_forbidden` ("this company doesn't have permission to change the anticipation parameters from default values") on the sandbox account, so no sandbox recipient has D+1, and `GET /payables` answered 500. In production the dashboard accepted 1025 / delay 1 for an existing recipient; the first recipient created through the API in production is the real check. For this 412 the admin shows a platform-permission message with the support link, and the API logs `pagarme_recipient_platform_permission_denied` at error level.
+- Production via API: the dashboard accepted 1025 / delay 1 on 2026-11-25, but the PATCH with `delay: 1` is unverified until the first real recipient; check its `automatic_anticipation_settings` and the absence of the event. D+1 payable dates and who carries the anticipation fee also stay open. A 412 `action_forbidden` on create still shows the platform-permission message with the support link and logs `pagarme_recipient_platform_permission_denied`.
 - Transfers. `POST /transfers` and `GET /transfers/{id}` answer 401 "IP de origem não autorizado a realizar essa operação." (Pagar.me IP Allow List), so these stay open: whether a transfer's `fee` is charged on top of `amount` (assumed) or deducted from it; which recipient id format `source_id` echoes (any of the recipient's own ids is accepted; an unlisted id leaves the hold to an operator); and the sort order and `x-cursor-nextpage` paging of `GET /transfers` (only the first page is read today). In production the API's egress IP must be on the Pagar.me allow list before couples can withdraw; a 401 keeps the hold and raises the unresolved-withdrawal alert after an hour.
 - `POST /orders` idempotency when the orders service is healthy (only tested during the 500 outage).
 
