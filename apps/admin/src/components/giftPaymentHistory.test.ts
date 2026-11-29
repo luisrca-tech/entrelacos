@@ -14,7 +14,9 @@ import { proxyApiRequest } from "../server/apiProxy";
 import {
   createGiftPaymentHistoryController,
   createGiftPaymentHistorySession,
+  HISTORY_READ_WINDOW_MS,
   type HistoryPorts,
+  MAX_HISTORY_READS_PER_WINDOW,
 } from "./giftPaymentHistory";
 import { createPanelActorOwner } from "./panelActor";
 
@@ -157,7 +159,11 @@ async function fixture(
     access: structuredClone(access) as SiteAccess | null,
     sessionEpoch: owner.getSnapshot().sessionEpoch,
   };
-  const ports = { owner, request, now: () => now };
+  let time = now;
+  const ports = { owner, request, now: () => time };
+  const advance = (ms: number) => {
+    time += ms;
+  };
   const onState = vi.fn();
   const session = createGiftPaymentHistorySession();
   const controller = createGiftPaymentHistoryController(
@@ -170,7 +176,16 @@ async function fixture(
     controller.dispose();
     owner.dispose();
   });
-  return { controller, owner, scope, ports, request, onState, session };
+  return {
+    controller,
+    owner,
+    scope,
+    ports,
+    request,
+    onState,
+    session,
+    advance,
+  };
 }
 
 describe("private gift payment history", () => {
@@ -596,7 +611,7 @@ describe("private gift payment history", () => {
     };
     expect(await f.controller.loadMoreDetail("order-z", "gh1.2")).toBe(false);
   });
-  it("charges64 dispatched reads including failures/duplicates and denies65 before restart mutates bookkeeping", async () => {
+  it("charges a burst of dispatched reads including failures and denies the next one before restart mutates bookkeeping", async () => {
     let reply: unknown = { history: page([purchase()], "gh1.first") };
     let failure = false;
     const request = vi.fn(async () => {
@@ -605,22 +620,50 @@ describe("private gift payment history", () => {
     });
     const f = await fixture(request);
     await f.controller.loadFirstIndex();
-    for (let i = 1; i < 64; i++) {
+    for (let i = 1; i < MAX_HISTORY_READS_PER_WINDOW; i++) {
       failure = i % 3 === 0;
       reply = { history: page([purchase()], `gh1.${i}`) };
       await f.controller.restartIndex();
     }
     const before = f.controller.getState();
-    expect(before.admissions).toBe(64);
+    expect(before.admissions).toBe(MAX_HISTORY_READS_PER_WINDOW);
     expect(await f.controller.restartIndex()).toBe(false);
     expect(await f.controller.retryFailedRead()).toBe(false);
-    expect(request).toHaveBeenCalledTimes(64);
+    expect(request).toHaveBeenCalledTimes(MAX_HISTORY_READS_PER_WINDOW);
     expect(f.controller.getState()).toMatchObject({
       status: "local_limit",
-      admissions: 64,
+      admissions: MAX_HISTORY_READS_PER_WINDOW,
       purchases: before.purchases,
       nextIndexCursor: before.nextIndexCursor,
     });
+  });
+  it("allows reads again once the burst window has passed", async () => {
+    const request = vi.fn(async () => ({ history: page([purchase()]) }));
+    const f = await fixture(request);
+    await f.controller.loadFirstIndex();
+    for (let i = 1; i < MAX_HISTORY_READS_PER_WINDOW; i++)
+      await f.controller.restartIndex();
+    expect(await f.controller.restartIndex()).toBe(false);
+    f.advance(HISTORY_READ_WINDOW_MS - 1);
+    expect(await f.controller.restartIndex()).toBe(false);
+    f.advance(1);
+    expect(await f.controller.restartIndex()).toBe(true);
+    expect(request).toHaveBeenCalledTimes(MAX_HISTORY_READS_PER_WINDOW + 1);
+    expect(f.controller.getState()).toMatchObject({
+      status: "ready",
+      admissions: MAX_HISTORY_READS_PER_WINDOW + 1,
+    });
+  });
+  it("keeps allowing paced reads beyond the burst size", async () => {
+    const request = vi.fn(async () => ({ history: page([purchase()]) }));
+    const f = await fixture(request);
+    await f.controller.loadFirstIndex();
+    const pace = HISTORY_READ_WINDOW_MS / MAX_HISTORY_READS_PER_WINDOW;
+    for (let i = 1; i < 3 * MAX_HISTORY_READS_PER_WINDOW; i++) {
+      f.advance(pace);
+      expect(await f.controller.restartIndex()).toBe(true);
+    }
+    expect(request).toHaveBeenCalledTimes(3 * MAX_HISTORY_READS_PER_WINDOW);
   });
   it("preserves holder facts/admissions through same-owner controller and port replacement", async () => {
     const f = await fixture();
@@ -1082,9 +1125,10 @@ describe("private gift payment history", () => {
     await f.controller.loadFirstIndex();
     reply = { history: detail({ retainedPayments: [] }) };
     await f.controller.openPurchase("order-z");
-    for (let i = 2; i < 64; i++) await f.controller.restartDetail("order-z");
+    for (let i = 2; i < MAX_HISTORY_READS_PER_WINDOW; i++)
+      await f.controller.restartDetail("order-z");
     expect(f.controller.getState()).toMatchObject({
-      admissions: 64,
+      admissions: MAX_HISTORY_READS_PER_WINDOW,
       detail: { receipts: [receipt()] },
     });
     let fail = true;
@@ -1101,13 +1145,13 @@ describe("private gift payment history", () => {
     const masked = f.controller.getState();
     expect(masked.status).toBe("unavailable");
     expect(f.controller.getState()).toMatchObject({
-      admissions: 64,
+      admissions: MAX_HISTORY_READS_PER_WINDOW,
       detail: { receipts: [receipt()] },
     });
     expect(await f.controller.restartDetail("order-z")).toBe(false);
-    expect(request).toHaveBeenCalledTimes(64);
+    expect(request).toHaveBeenCalledTimes(MAX_HISTORY_READS_PER_WINDOW);
     expect(f.controller.getState()).toMatchObject({
-      admissions: 64,
+      admissions: MAX_HISTORY_READS_PER_WINDOW,
       status: "local_limit",
       detail: { receipts: [receipt()] },
     });
@@ -1573,24 +1617,24 @@ describe("default bounded history transport", () => {
       await f.router.close();
     }
   });
-  it("denies encoded read65 before navigation reset without refunding64 charges", async () => {
+  it("denies an encoded read past the burst before navigation reset without refunding charges", async () => {
     const f = await encodedBridge("order:a..b");
     try {
       expect(await f.controller.loadFirstIndex()).toBe(true);
       expect(await f.controller.openPurchase(f.original.orderId)).toBe(true);
-      for (let read = 2; read < 64; read++)
+      for (let read = 2; read < MAX_HISTORY_READS_PER_WINDOW; read++)
         expect(await f.controller.restartDetail(f.original.orderId)).toBe(true);
       const before = f.controller.getState();
-      expect(before.admissions).toBe(64);
+      expect(before.admissions).toBe(MAX_HISTORY_READS_PER_WINDOW);
       expect(await f.controller.restartDetail(f.original.orderId)).toBe(false);
       expect(f.controller.getState()).toMatchObject({
         status: "local_limit",
-        admissions: 64,
+        admissions: MAX_HISTORY_READS_PER_WINDOW,
         detail: before.detail,
         nextDetailCursor: before.nextDetailCursor,
       });
-      expect(f.reads).toHaveBeenCalledTimes(64);
-      expect(f.fetcher).toHaveBeenCalledTimes(128);
+      expect(f.reads).toHaveBeenCalledTimes(MAX_HISTORY_READS_PER_WINDOW);
+      expect(f.fetcher).toHaveBeenCalledTimes(2 * MAX_HISTORY_READS_PER_WINDOW);
     } finally {
       f.controller.dispose();
       await f.controller.whenSettled();

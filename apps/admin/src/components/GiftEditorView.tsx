@@ -356,7 +356,7 @@ function PublishChecklist({
   );
 }
 
-function GuestPreviewPrice({
+export function GuestPreviewPrice({
   estimate,
 }: {
   estimate: GiftPricingEstimate | null;
@@ -370,9 +370,9 @@ function GuestPreviewPrice({
     );
   return (
     <p className="m-0 text-lg font-bold text-admin-text">
-      A partir de {formatPrice(startingAtCents)}
+      {formatPrice(startingAtCents)}
       <span className="block text-sm font-normal text-admin-text-secondary">
-        Taxas incluídas no valor
+        No Pix, com taxas incluídas
       </span>
     </p>
   );

@@ -18,7 +18,10 @@ import {
   panelActorOwner,
 } from "./panelActor";
 
-export const MAX_OWNER_READ_ADMISSIONS = 64;
+// Reads only hit our database, so this is a burst guard against runaway
+// client loops, not a quota: paced use is never blocked.
+export const MAX_HISTORY_READS_PER_WINDOW = 20;
+export const HISTORY_READ_WINDOW_MS = 60_000;
 export const HISTORY_FEEDBACK_MS = 45_000;
 export type HistoryViewerScope = {
   siteId: string;
@@ -86,6 +89,7 @@ type Holder = {
   authority: Authority;
   wireScope: GiftPurchaseHistoryScope | null;
   admissions: number;
+  recentReadTimes: number[];
   initialAttempted: boolean;
   lastTime: number;
   status: Status;
@@ -251,6 +255,7 @@ function newHolder(captured: Authority): Holder {
     authority: captured,
     wireScope: null,
     admissions: 0,
+    recentReadTimes: [],
     initialAttempted: false,
     lastTime: captured.time,
     status: "idle",
@@ -309,6 +314,7 @@ class HistorySession {
       previous.details.clear();
       previous.reads.clear();
       previous.admissions = 0;
+      previous.recentReadTimes = [];
       previous.selected = null;
       previous.failed = null;
       previous.index = navigation();
@@ -714,7 +720,10 @@ export function createGiftPaymentHistoryController(
       (!stream.loaded || stream.cursor !== read.cursor)
     )
       return Promise.resolve(false);
-    if (holder.admissions >= MAX_OWNER_READ_ADMISSIONS) {
+    holder.recentReadTimes = holder.recentReadTimes.filter(
+      (time) => holder.lastTime - time < HISTORY_READ_WINDOW_MS,
+    );
+    if (holder.recentReadTimes.length >= MAX_HISTORY_READS_PER_WINDOW) {
       holder.status = "local_limit";
       session.emit();
       return Promise.resolve(false);
@@ -760,6 +769,7 @@ export function createGiftPaymentHistoryController(
         session.emit();
         if (!valid()) return;
         holder.admissions++;
+        holder.recentReadTimes.push(holder.lastTime);
         if (read.orderId === null) holder.initialAttempted = true;
         if (read.restart) {
           if (read.orderId === null) holder.index = navigation();

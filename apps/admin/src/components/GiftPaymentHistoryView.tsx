@@ -184,14 +184,12 @@ export function useGiftPaymentHistory(
     ...masked,
     status: native ? "unavailable" : "denied",
   };
-  const limited = state.admissions >= 64;
   return {
     bound,
     active,
     state,
     allowed: state.status !== "denied",
-    limited,
-    disabled: !active || state.busy || limited,
+    disabled: !active || state.busy,
   };
 }
 
@@ -271,7 +269,7 @@ const methods: [GiftPurchaseMethodFilter, string][] = [
 export function GiftPaymentHistoryView(
   props: HistoryViewerScope & { ports?: HistoryPorts; totals?: PaymentTotals },
 ) {
-  const { bound, active, state, allowed, limited, disabled } =
+  const { bound, active, state, allowed, disabled } =
     useGiftPaymentHistory(props);
   const detail = state.detail;
   const filterId = useId();
@@ -369,10 +367,10 @@ export function GiftPaymentHistoryView(
           Consultando o histórico de presentes…
         </p>
       )}
-      {(state.status === "local_limit" || limited) && (
+      {state.status === "local_limit" && (
         <p role="status" className="m-0 text-sm text-admin-text-secondary">
-          Limite local de consultas atingido. O histórico retido permanece
-          disponível.
+          Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo. O
+          histórico já carregado continua disponível.
         </p>
       )}
       {(state.status === "unavailable" || state.status === "conflict") && (
@@ -770,12 +768,9 @@ export function GiftPaymentHistoryView(
           Sobre os dados deste histórico
         </summary>
         <p className="mt-2 mb-0 max-w-3xl leading-[1.55]">
-          Situação financeira atual não confirmada. Consultas separadas não
-          comprovam saldo, estornos ou crédito bancário. A busca e os filtros
-          consideram somente os presentes carregados nesta consulta.
-        </p>
-        <p className="mt-2 mb-0">
-          Consultas deste contexto: {state.admissions} de 64.
+          Aqui aparecem os presentes comprados e o andamento de cada pagamento.
+          O saldo disponível e os saques ficam na visão geral de Recebimentos. A
+          busca e os filtros valem para os presentes já carregados na lista.
         </p>
       </details>
     </section>

@@ -301,8 +301,9 @@ describe("mounted gift history", () => {
       "Crédito registrado para vocês: R$",
     );
     expect(document.body.textContent).toContain(
-      "Situação financeira atual não confirmada",
+      "O saldo disponível e os saques ficam na visão geral de Recebimentos.",
     );
+    expect(document.body.textContent).not.toContain("Consultas deste contexto");
     expect(document.body.textContent).toContain("Data não registrada");
     expect(document.body.textContent).toContain("0,00");
     expect(document.body.textContent).toContain("110,00");
@@ -385,7 +386,7 @@ describe("mounted gift history", () => {
     await act(async () => f.owner.invalidate(false));
     expect(document.body.textContent).not.toMatch(/Lua de mel|R\$/);
   });
-  it("rebinds same-object ports until an authoritative refresh or resetting64 admissions", async () => {
+  it("rebinds same-object ports until an authoritative refresh resets admissions", async () => {
     const f = await mounted(true);
     f.ports.request = vi.fn(async () => ({ history: { ...page, items: [] } }));
     await f.render();
@@ -393,7 +394,7 @@ describe("mounted gift history", () => {
     await click(f.node, "Atualizar lista");
     expect(document.body.textContent).not.toContain("Lua de mel privada");
     expect(f.ports.request).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain("2 de 64");
+    expect(document.body.textContent).not.toContain("de 64");
   });
   it("masks late native-getter access changes in the committed DOM before effects", async () => {
     let exercised = 0;
@@ -497,7 +498,7 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Crédito registrado para vocês",
     );
-    expect(document.body.textContent).toContain("2 de 64");
+    expect(document.body.textContent).not.toContain("de 64");
     expect(request).toHaveBeenCalledTimes(2);
   });
 });
