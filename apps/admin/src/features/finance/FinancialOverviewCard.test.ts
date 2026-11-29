@@ -112,6 +112,10 @@ describe("financial overview card", () => {
   it("keeps unknown/stale available funds distinct from recorded receipts and labels sandbox", () => {
     const html = render();
     expect(html).toContain("Presentes recebidos");
+    expect(html).toContain(
+      "em presentes pagos pelos convidados: você recebe 100% do presente.",
+    );
+    expect(html).not.toContain("já liberados");
     expect(html).toContain("103,00");
     expect(html).toContain("100,00");
     expect(html).toContain("Saldo indisponível");

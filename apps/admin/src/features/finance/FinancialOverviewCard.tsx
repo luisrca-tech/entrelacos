@@ -256,7 +256,7 @@ export function FinancialOverviewCard({
             {formatCents(flow.releasedGrossCents)}
           </p>
           <p className="m-0 text-sm leading-[1.5] text-admin-text">
-            em presentes já liberados: você recebe 100% do presente.
+            em presentes pagos pelos convidados: você recebe 100% do presente.
             {current.awaitingReleaseCents > 0 && (
               <>
                 {" "}

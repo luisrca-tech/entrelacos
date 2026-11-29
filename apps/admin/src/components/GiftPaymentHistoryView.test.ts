@@ -453,8 +453,9 @@ describe("mounted gift history", () => {
       },
     } as typeof f.props);
     expect(document.body.textContent).toMatch(
-      /Pago pelos convidadosR\$\s10,00/,
+      /Pago pelos convidadosR\$\s10,00em presentes já pagos/,
     );
+    expect(document.body.textContent).not.toContain("já liberados");
     expect(document.body.textContent).toMatch(/Você recebeR\$\s534,81/);
   });
   it("does not traverse empty fresh cursors automatically", async () => {
