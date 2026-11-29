@@ -637,7 +637,7 @@ describe("transient financial password proof lifecycle", () => {
   it.each([
     [new ApiError(409, "PROVIDER_MODE_UNAVAILABLE"), "unavailable"],
     [new ApiError(503, "REAUTHENTICATION_UNAVAILABLE"), "unavailable"],
-    [new ApiError(403, "RECENT_AUTH_REQUIRED"), "error"],
+    [new ApiError(403, "RECENT_AUTH_REQUIRED"), "invalid_password"],
     [new ApiError(403, "MEMBERSHIP_DENIED"), "denied"],
     [new ApiError(401, "UNAUTHORIZED"), "session_expired"],
     [new ApiError(429, "REAUTHENTICATION_RATE_LIMITED"), "rate_limited"],

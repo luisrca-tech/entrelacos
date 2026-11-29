@@ -4089,7 +4089,7 @@ describe("actual React withdrawal DOM", () => {
       }
     },
   );
-  it("reports a rejected password through toast without inline notification blocks", async () => {
+  it("reports a rejected password inside the password dialog without page notification blocks", async () => {
     const error = vi.spyOn(toast, "error");
     const f = await fixture(openContext());
     try {
@@ -4109,11 +4109,14 @@ describe("actual React withdrawal DOM", () => {
           new Event("submit", { bubbles: true, cancelable: true }),
         ),
       );
-      expect(error).toHaveBeenCalledWith(
-        "Não foi possível confirmar a senha. Confira os dados e tente novamente.",
-      );
+      expect(
+        input.closest('[role="dialog"]')?.querySelector('[role="alert"]')
+          ?.textContent,
+      ).toBe("Senha incorreta. Tente novamente.");
+      expect(error).not.toHaveBeenCalled();
       expect(node.querySelector('[role="alert"], [role="status"]')).toBeNull();
       expect(input.value).toBe("");
+      expect(input.disabled).toBe(false);
     } finally {
       f.cleanup();
     }

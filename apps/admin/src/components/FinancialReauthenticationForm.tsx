@@ -164,7 +164,12 @@ function FinancialReauthenticationRuntime(props: Props) {
                 ? "Senha confirmada. Agora confirme os termos do saque."
                 : "Senha confirmada. Agora confirme o destino Pix.",
             );
-          } else if (result.status !== "idle" && result.status !== "loading")
+          } else if (
+            // The dialog shows failures inline: a toast sits behind the modal.
+            !props.dialog &&
+            result.status !== "idle" &&
+            result.status !== "loading"
+          )
             toast.error(messages[result.status]);
         });
       }}
@@ -210,6 +215,7 @@ const messages: Record<
     "Confirmação de senha indisponível. Nenhuma confirmação foi concluída.",
   error:
     "Não foi possível confirmar a senha. Confira os dados e tente novamente.",
+  invalid_password: "Senha incorreta. Tente novamente.",
   expired:
     "Esta confirmação não está mais válida. Confirme sua senha novamente.",
   consumed:
@@ -304,31 +310,39 @@ export function FinancialReauthenticationView({
           )}
         </>
       )}
-      {feedback !== "toast" && current.status !== "idle" && (
-        <p
-          id={`${id}-status`}
-          role={
-            ["error", "denied", "session_expired", "rate_limited"].includes(
-              current.status,
-            )
-              ? "alert"
-              : "status"
-          }
-          className="m-0 text-admin-text-secondary"
-        >
-          {current.status === "verified" ? (
-            <>
-              Senha confirmada para esta finalidade. Confirmação válida até{" "}
-              <time dateTime={current.expiresAt}>
-                {expiryFormatter.format(new Date(current.expiresAt))}
-              </time>
-              .
-            </>
-          ) : (
-            messages[current.status]
-          )}
-        </p>
-      )}
+      {current.status !== "idle" &&
+        (feedback !== "toast" ||
+          (dialog &&
+            current.status !== "loading" &&
+            current.status !== "verified")) && (
+          <p
+            id={`${id}-status`}
+            role={
+              [
+                "error",
+                "invalid_password",
+                "denied",
+                "session_expired",
+                "rate_limited",
+              ].includes(current.status)
+                ? "alert"
+                : "status"
+            }
+            className="m-0 text-admin-text-secondary"
+          >
+            {current.status === "verified" ? (
+              <>
+                Senha confirmada para esta finalidade. Confirmação válida até{" "}
+                <time dateTime={current.expiresAt}>
+                  {expiryFormatter.format(new Date(current.expiresAt))}
+                </time>
+                .
+              </>
+            ) : (
+              messages[current.status]
+            )}
+          </p>
+        )}
       {!restricted && (
         <form
           method="post"
