@@ -6152,3 +6152,137 @@ describe("deliberate withdrawal discovery paging", () => {
     }
   });
 });
+
+describe("withdrawal confirmation refused before any reservation", () => {
+  const token = `fr1.cHJvb2Y.${"A".repeat(43)}`;
+  function failPost(f: Awaited<ReturnType<typeof fixture>>, cause: unknown) {
+    const native = required(f.request.getMockImplementation());
+    f.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/withdrawals") && options?.method === "POST")
+        throw cause;
+      if (path.endsWith("/financial-reauthentication"))
+        return {
+          reauthenticationToken: token,
+          expiresAt: new Date(start + 300000).toISOString(),
+        };
+      return native(path, options);
+    });
+  }
+  it.each([
+    "INSUFFICIENT_FUNDS",
+    "FEE_QUOTE_UNAVAILABLE",
+    "PROVIDER_BALANCE_UNAVAILABLE",
+    "FINANCIAL_EVENTS_UNRESOLVED",
+    "PREVIEW_EXPIRED",
+  ])(
+    "treats a 409 %s as a definitive failure that keeps the marker",
+    async (code) => {
+      const error = vi.spyOn(toast, "error");
+      const f = await fixture(openContext());
+      try {
+        await f.controller.refresh();
+        failPost(f, new ApiError(409, code));
+        expect(await f.controller.act("CONFIRM_NEW", () => token, true)).toBe(
+          false,
+        );
+        const state = f.controller.getState();
+        expect(state.uncertain).toBe(false);
+        expect(state.status).toBe("ready");
+        expect(state.refusal).toBe(code);
+        expect(state.request?.state).toBe("OPEN");
+        expect(f.storage.data.size).toBe(1);
+        expect(f.storage.removeItem).not.toHaveBeenCalled();
+        expect(f.controller.canSeal()).toBe(true);
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error.mock.calls[0]?.[0]).not.toContain(
+          "Consulte a solicitação",
+        );
+      } finally {
+        f.cleanup();
+      }
+    },
+  );
+  it.each([
+    ["503 WITHDRAWAL_UNAVAILABLE", new ApiError(503, "WITHDRAWAL_UNAVAILABLE")],
+    ["409 DESTINATION_UNVERIFIED", new ApiError(409, "DESTINATION_UNVERIFIED")],
+    ["409 REQUEST_CONFLICT", new ApiError(409, "REQUEST_CONFLICT")],
+    ["403 RECENT_AUTH_REQUIRED", new ApiError(403, "RECENT_AUTH_REQUIRED")],
+    ["503 INSUFFICIENT_FUNDS", new ApiError(503, "INSUFFICIENT_FUNDS")],
+    ["a network error", new TypeError("Failed to fetch")],
+    ["a timeout", new DOMException("Timed out", "TimeoutError")],
+  ])("keeps uncertainty after %s", async (_label, cause) => {
+    const f = await fixture(openContext());
+    try {
+      await f.controller.refresh();
+      failPost(f, cause);
+      await f.controller.act("CONFIRM_NEW", () => token, true);
+      const state = f.controller.getState();
+      expect(state.uncertain).toBe(true);
+      expect(state.refusal).toBeNull();
+      expect(f.storage.data.size).toBe(1);
+      expect(f.controller.canSeal()).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+  async function confirmInDom(f: Awaited<ReturnType<typeof fixture>>) {
+    const { node } = await mount(f);
+    const input = required(
+      document.querySelector<HTMLInputElement>('input[type="password"]'),
+    );
+    input.value = "synthetic-password";
+    await act(async () =>
+      required(input.closest("form")).dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      ),
+    );
+    await act(async () =>
+      required(
+        node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
+      ).click(),
+    );
+    await act(async () =>
+      required(
+        [...node.querySelectorAll("button")].find(
+          (button) => button.textContent === "Confirmar solicitação de saque",
+        ),
+      ).click(),
+    );
+    return node;
+  }
+  it("shows an inline insufficient-funds refusal with no verification copy", async () => {
+    const f = await fixture(openContext());
+    try {
+      failPost(f, new ApiError(409, "INSUFFICIENT_FUNDS"));
+      const node = await confirmInDom(f);
+      const status = [...node.querySelectorAll('[role="status"]')].map(
+        (item) => item.textContent,
+      );
+      expect(status).toContain(
+        "Saldo insuficiente para o valor solicitado e a taxa. Nada foi reservado. Encerre a solicitação sem reserva para consultar uma nova prévia com outro valor.",
+      );
+      expect(node.textContent).not.toContain("em verificação");
+      const close = required(
+        [...node.querySelectorAll("button")].find(
+          (button) => button.textContent === "Encerrar solicitação",
+        ),
+      );
+      expect(close.disabled).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("keeps the verification copy after a service failure", async () => {
+    const f = await fixture(openContext());
+    try {
+      failPost(f, new ApiError(503, "WITHDRAWAL_UNAVAILABLE"));
+      const node = await confirmInDom(f);
+      expect(node.textContent).toContain(
+        "Resultado em verificação. Consulte a situação.",
+      );
+      expect(node.textContent).not.toContain("Nada foi reservado");
+    } finally {
+      f.cleanup();
+    }
+  });
+});
