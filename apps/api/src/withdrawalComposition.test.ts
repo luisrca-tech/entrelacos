@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { withdrawalIntentSchema } from "@entrelacos/contracts";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -349,5 +350,103 @@ describe("withdrawal history ports", () => {
     await expect(reading).resolves.toEqual([]);
     await closing;
     expect(closed).toBe(true);
+  });
+});
+
+describe("withdrawal decoration of a previous provider's account", () => {
+  const live = {
+    ...config,
+    mode: "live" as const,
+    providerMode: "live" as const,
+    applicationEnvironment: "production" as const,
+    secretKey: "sk_live_fixture",
+  };
+  const intent = {
+    id: "withdrawal-legacy",
+    siteId: "site-1",
+    amountCents: 10_000,
+    feeCents: 367,
+    netCents: 9_633,
+    currency: "BRL" as const,
+    destinationVersion: 1,
+    state: "COMPLETED" as const,
+    createdAt: "2026-10-01T12:00:00.000Z",
+    updatedAt: "2026-10-01T12:05:00.000Z",
+    mode: "live" as const,
+  };
+  // Mirrors a completed withdrawal recorded by the legacy ASAAS custody: one
+  // WITHDRAWAL operation with gross-budget fee semantics and a stored proof
+  // that the Pagar.me custody cannot read.
+  function legacyDatabase(provider: string) {
+    const execute = vi.fn(async (query: SQL) => {
+      const text = new PgDialect().sqlToQuery(query).sql;
+      if (text.includes("withdrawal_provider_observation"))
+        return {
+          rows: [
+            {
+              payload: {
+                version: 1,
+                original: {
+                  correlation: {
+                    withdrawalId: intent.id,
+                    siteId: intent.siteId,
+                    accountId: "account-legacy",
+                    environment: "live",
+                    amountCents: intent.amountCents,
+                  },
+                },
+                fence: { leaseOwner: "legacy-owner", leaseToken: "legacy" },
+                observation: { status: "DONE", value: 96.33 },
+              },
+            },
+          ],
+        };
+      return {
+        rows: [
+          {
+            reference: "asaas-withdrawal:legacy-receipt",
+            snapshot: {
+              feeQuote: { feeSemantics: "MAXIMUM_WITH_MINIMUM_NET" },
+            },
+            provider,
+          },
+        ],
+      };
+    });
+    return {
+      execute,
+      transaction: vi.fn(async (run: (tx: unknown) => unknown) =>
+        run({ execute }),
+      ),
+    };
+  }
+
+  it("returns a completed legacy ASAAS withdrawal without Pagar.me settlement", async () => {
+    const composition = createWithdrawalComposition(live, {
+      db: legacyDatabase("ASAAS") as never,
+    });
+    try {
+      const decorated = await composition.decorateIntent(intent);
+      expect(decorated).toEqual({
+        ...intent,
+        feeSemantics: "MAXIMUM_WITH_MINIMUM_NET",
+      });
+      expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
+    } finally {
+      await composition.close();
+    }
+  });
+
+  it("still refuses a completed Pagar.me withdrawal whose proof does not verify", async () => {
+    const composition = createWithdrawalComposition(live, {
+      db: legacyDatabase("PAGARME") as never,
+    });
+    try {
+      await expect(composition.decorateIntent(intent)).rejects.toMatchObject({
+        code: "WITHDRAWAL_UNAVAILABLE",
+      });
+    } finally {
+      await composition.close();
+    }
   });
 });

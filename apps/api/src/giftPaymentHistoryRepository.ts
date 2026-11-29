@@ -307,10 +307,23 @@ function original(
   );
   let bound = false;
   if (producers.length > 1) return historyUnavailable();
-  if (
+  const provisioned =
     producers.length === 1 &&
-    producers[0].provisioning_version === "receiving.account-provisioning.v1"
+    producers[0].provisioning_version === "receiving.account-provisioning.v1";
+  const storedProvider = provisioned
+    ? object(producers[0].provision).provider
+    : undefined;
+  // A previous provider's account was provisioned under that provider's own
+  // rules, which the Pagar.me record reader cannot (and must not) accept. Its
+  // purchases stay listed read-only as UNBOUND; a record naming any other
+  // provider than the account's is still an integrity failure.
+  if (
+    provisioned &&
+    typeof storedProvider === "string" &&
+    storedProvider !== "PAGARME"
   ) {
+    if (storedProvider !== account.provider) return historyUnavailable();
+  } else if (provisioned) {
     const operation = producers[0];
     const record = readReceivingProvisioningRecord({
       version: operation.provisioning_version,

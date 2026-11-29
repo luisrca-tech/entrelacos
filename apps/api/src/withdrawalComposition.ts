@@ -689,9 +689,10 @@ export function createWithdrawalComposition(
       const row = one<{
         reference: string;
         snapshot: WithdrawalReservationSnapshot;
+        provider: string;
       }>(
         await tx.execute(
-          sql`SELECT w.receipt_reference AS reference,op.request_snapshot AS snapshot FROM withdrawal_intent w JOIN financial_operation op ON op.withdrawal_intent_id=w.id AND op.site_id=w.site_id AND op.account_id=w.account_id AND op.environment=w.environment AND op.kind='WITHDRAWAL' WHERE w.id=${intent.id} AND w.site_id=${intent.siteId} AND w.environment=${mode}`,
+          sql`SELECT w.receipt_reference AS reference,op.request_snapshot AS snapshot,ra.provider AS provider FROM withdrawal_intent w JOIN financial_operation op ON op.withdrawal_intent_id=w.id AND op.site_id=w.site_id AND op.account_id=w.account_id AND op.environment=w.environment AND op.kind='WITHDRAWAL' JOIN receiving_account ra ON ra.id=w.account_id AND ra.site_id=w.site_id AND ra.environment::text=w.environment::text WHERE w.id=${intent.id} AND w.site_id=${intent.siteId} AND w.environment=${mode}`,
         ),
       );
       if (
@@ -700,7 +701,9 @@ export function createWithdrawalComposition(
         )
       )
         return intent;
-      if (intent.state !== "COMPLETED")
+      // The settlement comes from a Pagar.me custody proof. A previous
+      // provider's withdrawal keeps its stored amounts, read-only, without it.
+      if (intent.state !== "COMPLETED" || row.provider !== "PAGARME")
         return { ...intent, feeSemantics: row.snapshot.feeQuote.feeSemantics };
       const proof = await loadProof(tx, intent.id, row.reference);
       if (

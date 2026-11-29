@@ -809,6 +809,110 @@ describe("bounded historical purchase stored reader", () => {
     await v.repository.close();
   });
 
+  function legacyAsaasAccount(v: Awaited<ReturnType<typeof fixture>>) {
+    const snapshot = v.tables.gift_quote_record[0].snapshot as Record<
+      string,
+      Record<string, unknown>
+    >;
+    snapshot.receiving.provider = "ASAAS";
+    snapshot.pricing.provider = "ASAAS";
+    v.tables.receiving_account[0].provider = "ASAAS";
+    const operation = v.tables.financial_operation[0];
+    const record = operation.request_snapshot as {
+      provision: Record<string, unknown>;
+    };
+    operation.request_snapshot = {
+      ...record,
+      provision: { ...record.provision, provider: "ASAAS" },
+    };
+  }
+
+  it("lists a purchase of a legacy ASAAS account read-only as UNBOUND", async () => {
+    const v = await fixture();
+    legacyAsaasAccount(v);
+    try {
+      const page = await v.repository.readPurchasePage(v.scope, null);
+      expect(page.history.items).toHaveLength(1);
+      expect(page.history.items[0]).toMatchObject({
+        orderId: "order-one",
+        binding: "UNBOUND",
+      });
+      const detail = await v.repository.readPurchaseDetailPage(
+        v.scope,
+        "order-one",
+        null,
+      );
+      expect(detail.history.originalPurchase.binding).toBe("UNBOUND");
+      expect(detail.history.currentKnowledge).toBe("UNAVAILABLE");
+      expect(detail.history.retainedPayments).toEqual([]);
+    } finally {
+      await v.repository.close();
+    }
+  });
+
+  it.each([
+    [
+      "a legacy provisioning record naming a different provider",
+      (v: Awaited<ReturnType<typeof fixture>>) => {
+        legacyAsaasAccount(v);
+        const operation = v.tables.financial_operation[0];
+        const record = operation.request_snapshot as {
+          provision: Record<string, unknown>;
+        };
+        record.provision.provider = "OTHERPSP";
+      },
+    ],
+    [
+      "a legacy ASAAS provisioning record on a Pagar.me account",
+      (v: Awaited<ReturnType<typeof fixture>>) => {
+        const operation = v.tables.financial_operation[0];
+        const record = operation.request_snapshot as {
+          provision: Record<string, unknown>;
+        };
+        operation.request_snapshot = {
+          ...record,
+          provision: { ...record.provision, provider: "ASAAS" },
+        };
+      },
+    ],
+    [
+      "a malformed Pagar.me provisioning fingerprint",
+      (v: Awaited<ReturnType<typeof fixture>>) => {
+        const operation = v.tables.financial_operation[0];
+        const record = operation.request_snapshot as {
+          provision: Record<string, unknown>;
+        };
+        operation.request_snapshot = {
+          ...record,
+          provision: { ...record.provision, inputFingerprint: "not-hex" },
+        };
+      },
+    ],
+    [
+      "a Pagar.me provisioning record with an unknown field",
+      (v: Awaited<ReturnType<typeof fixture>>) => {
+        const operation = v.tables.financial_operation[0];
+        const record = operation.request_snapshot as {
+          provision: Record<string, unknown>;
+        };
+        operation.request_snapshot = {
+          ...record,
+          provision: { ...record.provision, extra: true },
+        };
+      },
+    ],
+  ])("still refuses the purchase index for %s", async (_name, change) => {
+    const v = await fixture();
+    change(v);
+    try {
+      await expect(
+        v.repository.readPurchasePage(v.scope, null),
+      ).rejects.toMatchObject({ message: "Purchase history unavailable" });
+    } finally {
+      await v.repository.close();
+    }
+  });
+
   it.each([
     [2, "PROVIDER_ABSENT", true],
     [1, "PROVIDER_ABSENT", false],
