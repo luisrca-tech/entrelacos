@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
 import { adminStyles } from "../lib/adminStyles";
 import { apiRequest } from "../lib/apiClient";
+import { newPasswordHint, newPasswordLengthError } from "../lib/passwordLength";
 import { AdminButton } from "./AdminButton";
 import { AuthLayout } from "./AuthLayout";
 import { hasValidAccessToken, readAccessTokenFromHash } from "./accessToken";
@@ -32,6 +33,11 @@ export function AccessForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const lengthError = newPasswordLengthError(String(form.get("password")));
+    if (lengthError) {
+      toast.error(lengthError);
+      return;
+    }
     if (form.get("password") !== form.get("confirmation")) {
       toast.error("As senhas precisam ser iguais.");
       return;
@@ -102,7 +108,6 @@ export function AccessForm({
                   name="password"
                   autoComplete="new-password"
                   minLength={6}
-                  maxLength={10}
                   required
                 />
               </div>
@@ -113,12 +118,11 @@ export function AccessForm({
                   name="confirmation"
                   autoComplete="new-password"
                   minLength={6}
-                  maxLength={10}
                   required
                 />
               </div>
               <p className="text-[0.87rem] leading-[1.6] text-admin-text-secondary">
-                Use de 6 a 10 caracteres.
+                {newPasswordHint}
               </p>
               <AdminButton
                 tone="primary"

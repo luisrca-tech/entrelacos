@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_VERIFY_MAX_LENGTH,
+} from "./password";
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const instant = z
@@ -181,7 +186,14 @@ export const siteTeamInviteResponseSchema = z
   .object({ invitation: siteTeamInvitationSchema, token: teamToken })
   .strict();
 export const siteTeamAcceptInputSchema = z
-  .object({ token: teamToken, password: z.string().min(6).max(10).optional() })
+  .object({
+    token: teamToken,
+    password: z
+      .string()
+      .min(PASSWORD_MIN_LENGTH)
+      .max(PASSWORD_MAX_LENGTH)
+      .optional(),
+  })
   .strict();
 export const siteTeamAcceptResponseSchema = z.object({ siteId: id }).strict();
 export const siteTeamRevokeInputSchema = z.object({}).strict();
@@ -871,7 +883,7 @@ export const financialReauthenticationActionSchema = z.enum([
 export const financialReauthenticationInputSchema = z
   .object({
     action: financialReauthenticationActionSchema,
-    password: z.string().min(1).max(200),
+    password: z.string().min(1).max(PASSWORD_VERIFY_MAX_LENGTH),
   })
   .strict();
 export const financialReauthenticationResponseSchema = z

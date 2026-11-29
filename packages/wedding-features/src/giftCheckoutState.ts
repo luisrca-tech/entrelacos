@@ -49,6 +49,8 @@ export type GiftCheckoutEvent =
       type: "SELECT_METHOD";
       method: GiftQuote["method"];
       installmentCount?: number;
+      /** Click time; lets re-selecting the current method keep a live quote. */
+      now?: string;
     }
   | { type: "QUOTE_RESOLVED"; quote: GiftQuote; revision: number }
   | { type: "QUOTE_FAILED"; message: string; revision: number }
@@ -118,6 +120,17 @@ export function giftCheckoutReducer(
       if (!parsed.success) return state;
       const installmentCount = event.installmentCount ?? 1;
       const sameMethod = parsed.data === state.method;
+      // Re-clicking the selected method keeps the chosen installments and the
+      // quote; only an expired quote (or another phase) asks for a new one.
+      if (
+        sameMethod &&
+        event.installmentCount === undefined &&
+        (state.phase === "QUOTING" ||
+          (state.phase === "READY" &&
+            state.quote !== null &&
+            Date.parse(event.now ?? "") < Date.parse(state.quote.expiresAt)))
+      )
+        return state;
       if (
         installmentCount !== 1 &&
         (!sameMethod ||

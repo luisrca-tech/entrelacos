@@ -179,7 +179,7 @@ describe("Block 2 public contracts", () => {
     ).toThrow();
   });
 
-  it("limits the first-access password to 6-10 characters", () => {
+  it("limits the first-access password to 6-128 characters", () => {
     const token = "a".repeat(43);
     expect(
       publicAccessConsumeInputSchema.parse({
@@ -190,9 +190,9 @@ describe("Block 2 public contracts", () => {
     expect(
       publicAccessConsumeInputSchema.parse({
         token,
-        password: "a".repeat(10),
+        password: "a".repeat(128),
       }).password,
-    ).toHaveLength(10);
+    ).toHaveLength(128);
     expect(() =>
       publicAccessConsumeInputSchema.parse({
         token,
@@ -202,7 +202,7 @@ describe("Block 2 public contracts", () => {
     expect(() =>
       publicAccessConsumeInputSchema.parse({
         token,
-        password: "a".repeat(11),
+        password: "a".repeat(129),
       }),
     ).toThrow();
   });

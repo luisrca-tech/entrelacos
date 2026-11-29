@@ -1,6 +1,7 @@
 import parsePhoneNumber, { AsYouType } from "libphonenumber-js";
 import { z } from "zod";
 import { siteAccessSchema } from "./internalGifts";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./password";
 
 export * from "./adminOrigin";
 export * from "./giftCommission";
@@ -9,6 +10,7 @@ export * from "./giftPricingV2";
 export * from "./giftTariffs";
 export * from "./internalGifts";
 export * from "./ownerFinance";
+export * from "./password";
 
 const strictObject = <T extends z.ZodRawShape>(shape: T) =>
   z.object(shape).strict();
@@ -474,7 +476,7 @@ export const adminMutationResponseSchema = strictObject({
 
 export const publicAccessConsumeInputSchema = strictObject({
   token: opaqueTokenSchema,
-  password: z.string().min(6).max(10),
+  password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
 });
 export type PublicAccessConsumeInput = z.infer<
   typeof publicAccessConsumeInputSchema

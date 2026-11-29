@@ -206,6 +206,19 @@ describe("transparent card checkout form", () => {
     expect(labels.join(" ")).not.toContain("7x");
   });
 
+  it("keeps 6x and the previous options selected while the 6x quote loads", () => {
+    render({ installmentCount: 6, loading: true });
+    const select = container.querySelector<HTMLSelectElement>(
+      'select:not([name="billing-state"])',
+    );
+    expect(select?.value).toBe("6");
+    expect(select?.options).toHaveLength(6);
+    expect(select?.selectedOptions[0]?.textContent).toMatch(
+      /^6x de R\$\s*19,08 · total R\$\s*114,50$/,
+    );
+    expect(container.textContent).toContain("Atualizando a cotação…");
+  });
+
   it("collects the card and the buyer and hands them over only on submit", () => {
     const onConfirm = render();
     for (const label of [

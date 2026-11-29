@@ -1,4 +1,7 @@
-import { financialReauthenticationResponseSchema } from "@entrelacos/contracts";
+import {
+  financialReauthenticationResponseSchema,
+  PASSWORD_VERIFY_MAX_LENGTH,
+} from "@entrelacos/contracts";
 import {
   Dialog,
   DialogDescription,
@@ -216,6 +219,7 @@ const messages: Record<
   error:
     "Não foi possível confirmar a senha. Confira os dados e tente novamente.",
   invalid_password: "Senha incorreta. Tente novamente.",
+  password_too_long: `A senha pode ter no máximo ${PASSWORD_VERIFY_MAX_LENGTH} caracteres.`,
   expired:
     "Esta confirmação não está mais válida. Confirme sua senha novamente.",
   consumed:
@@ -321,6 +325,7 @@ export function FinancialReauthenticationView({
               [
                 "error",
                 "invalid_password",
+                "password_too_long",
                 "denied",
                 "session_expired",
                 "rate_limited",
@@ -362,7 +367,6 @@ export function FinancialReauthenticationView({
               id={`${id}-password`}
               name="password"
               autoComplete="current-password"
-              maxLength={200}
               required
               disabled={disabled}
               aria-describedby={`${id}-hint`}

@@ -11,7 +11,6 @@ describe("PasswordInput", () => {
         name: "password",
         autoComplete: "current-password",
         required: true,
-        maxLength: 200,
       }),
     );
 
@@ -21,7 +20,8 @@ describe("PasswordInput", () => {
     expect(markup).toContain('name="password"');
     expect(markup).toContain('autoComplete="current-password"');
     expect(markup).toContain("required");
-    expect(markup).toContain('maxLength="200"');
+    // Password fields validate length on submit instead of truncating input.
+    expect(markup).not.toMatch(/maxlength/i);
     expect(markup).toContain("pr-11!");
     expect(markup).toContain('type="button"');
     expect(markup).toContain('aria-label="Mostrar senha"');
