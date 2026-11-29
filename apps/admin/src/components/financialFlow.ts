@@ -9,7 +9,8 @@ export type FinancialFlowSegmentId =
   | "withdrawn"
   | "pending"
   | "refunded"
-  | "available";
+  | "available"
+  | "unconfirmed";
 
 export type FinancialFlowSegment = {
   id: FinancialFlowSegmentId;
@@ -18,7 +19,10 @@ export type FinancialFlowSegment = {
 };
 
 // Splits the money the overview tracks into the parts shown in the flow bar.
-// An unknown provider balance is left out instead of being shown as zero.
+// The segments add up to what guests paid for released gifts, plus what still
+// awaits release and any funded platform adjustment. Without a current
+// provider balance, the couple's remaining recorded net is shown as not yet
+// confirmed instead of being dropped or shown as an available zero.
 export function financialFlow(overview: FinancialOverview) {
   const availableCents =
     overview.availability === "CURRENT" ? overview.availableCents : null;
@@ -62,6 +66,18 @@ export function financialFlow(overview: FinancialOverview) {
       id: "available",
       label: "Disponível para saque",
       cents: availableCents,
+    });
+  else
+    segments.push({
+      id: "unconfirmed",
+      label: "Saldo ainda não confirmado",
+      cents: Math.max(
+        0,
+        overview.netReceivedCents -
+          overview.withdrawnCents -
+          overview.pendingCommitmentsCents -
+          overview.refundedCents,
+      ),
     });
   return {
     segments,

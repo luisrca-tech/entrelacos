@@ -59,6 +59,7 @@ export const segmentColors: Record<FinancialFlowSegmentId, string> = {
   pending: "bg-admin-pending",
   refunded: "bg-admin-danger",
   available: "bg-admin-success",
+  unconfirmed: "bg-admin-success/40",
 };
 
 export function OverviewNotice({
@@ -322,22 +323,6 @@ export function FinancialFlowCard({
             </div>
           </div>
         ))}
-        {flow.availableCents === null && (
-          <div className="flex min-w-0 items-start gap-2.5">
-            <span
-              aria-hidden="true"
-              className="mt-[3px] size-3 shrink-0 rounded-[3px] border border-dashed border-admin-border-strong"
-            />
-            <div className="grid min-w-0 gap-0.5">
-              <dt className="text-[13px] text-admin-text-secondary">
-                Disponível para saque
-              </dt>
-              <dd className="m-0 text-[15px] font-bold text-admin-text-secondary">
-                Indisponível
-              </dd>
-            </div>
-          </div>
-        )}
       </dl>
     </section>
   );
