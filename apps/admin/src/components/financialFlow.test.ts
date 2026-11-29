@@ -57,7 +57,7 @@ describe("financial flow", () => {
       });
       expect(flow.availableCents).toBeNull();
       expect(flow.segments.map(({ id }) => id)).not.toContain("available");
-      expect(flow.totalCents).toBe(53019);
+      expect(flow.totalCents).toBe(53600);
     }
   });
 });
@@ -107,4 +107,151 @@ it("accounts for the installment surcharge in combined quoted fees", () => {
       totalCents: 10600,
     }),
   ).toBe(10000);
+});
+
+const sum = (flow: ReturnType<typeof financialFlow>) =>
+  flow.segments.reduce((total, { cents }) => total + cents, 0);
+
+describe("financial flow reconciliation", () => {
+  const unconfirmedDev: FinancialOverview = {
+    ...overview,
+    nominalReceivedCents: 15000,
+    netReceivedCents: 15000,
+    processingCents: 2478,
+    commissionCents: 300,
+    awaitingReleaseCents: 0,
+    availableCents: null,
+    withdrawnCents: 0,
+    synchronizedAt: null,
+    availability: "UNKNOWN",
+  };
+
+  it("keeps the couple's unconfirmed balance in its own segment", () => {
+    const flow = financialFlow(unconfirmedDev);
+    expect(
+      flow.segments.map(({ id, label, cents }) => [id, label, cents]),
+    ).toEqual([
+      ["awaiting", "Aguardando liberação", 0],
+      ["fees", "Taxas", 2778],
+      ["withdrawn", "Já sacado", 0],
+      ["unconfirmed", "Saldo ainda não confirmado", 15000],
+    ]);
+    expect(flow.availableCents).toBeNull();
+    expect(flow.releasedGrossCents).toBe(17778);
+    expect(flow.totalCents).toBe(17778);
+    expect(sum(flow)).toBe(17778);
+  });
+
+  it("subtracts withdrawals, holds and refunds from the unconfirmed balance", () => {
+    const flow = financialFlow({
+      ...unconfirmedDev,
+      availability: "STALE",
+      synchronizedAt: "2026-11-04T09:31:00.000Z",
+      awaitingReleaseCents: 4000,
+      withdrawnCents: 3000,
+      pendingCommitmentsCents: 1000,
+      refundedCents: 500,
+    });
+    expect(flow.segments.map(({ id, cents }) => [id, cents])).toEqual([
+      ["awaiting", 4000],
+      ["fees", 2778],
+      ["withdrawn", 3000],
+      ["pending", 1000],
+      ["refunded", 500],
+      ["unconfirmed", 10500],
+    ]);
+    expect(sum(flow)).toBe(flow.releasedGrossCents + 4000);
+  });
+
+  it("keeps the provider-confirmed balance when it is current", () => {
+    const flow = financialFlow({
+      ...unconfirmedDev,
+      withdrawnCents: 3000,
+      refundedCents: 500,
+      availableCents: 11500,
+      synchronizedAt: "2026-11-04T09:31:00.000Z",
+      availability: "CURRENT",
+    });
+    expect(flow.segments.map(({ id }) => id)).toEqual([
+      "awaiting",
+      "fees",
+      "withdrawn",
+      "refunded",
+      "available",
+    ]);
+    expect(flow.segments.at(-1)).toEqual({
+      id: "available",
+      label: "Disponível para saque",
+      cents: 11500,
+    });
+    expect(flow.availableCents).toBe(11500);
+    expect(sum(flow)).toBe(17778);
+  });
+
+  it("counts a funded platform adjustment as tracked money beyond the gifts", () => {
+    const flow = financialFlow({
+      ...unconfirmedDev,
+      netReceivedCents: 15050,
+      platformAdjustmentFundedCents: 50,
+      platformAdjustmentOwedCents: 25,
+    });
+    expect(flow.releasedGrossCents).toBe(17778);
+    expect(flow.segments.at(-1)).toMatchObject({
+      id: "unconfirmed",
+      cents: 15050,
+    });
+    expect(flow.totalCents).toBe(17828);
+  });
+
+  it("never shows a negative unconfirmed balance", () => {
+    const flow = financialFlow({
+      ...unconfirmedDev,
+      withdrawnCents: 16000,
+    });
+    expect(flow.segments.find(({ id }) => id === "unconfirmed")?.cents).toBe(0);
+  });
+
+  it.each([
+    ["UNKNOWN", {}],
+    ["STALE", { withdrawnCents: 2000, refundedCents: 300 }],
+    ["UNKNOWN", { pendingCommitmentsCents: 1200, awaitingReleaseCents: 900 }],
+    [
+      "STALE",
+      {
+        netReceivedCents: 15100,
+        platformAdjustmentFundedCents: 100,
+        withdrawnCents: 700,
+      },
+    ],
+    ["CURRENT", { withdrawnCents: 2000, availableCents: 13000 }],
+    [
+      "CURRENT",
+      {
+        withdrawnCents: 2000,
+        pendingCommitmentsCents: 1000,
+        refundedCents: 500,
+        awaitingReleaseCents: 800,
+        availableCents: 11500,
+      },
+    ],
+  ] as const)(
+    "reconciles every segment to what guests paid plus funded adjustments (%s)",
+    (availability, change) => {
+      const value: FinancialOverview = {
+        ...unconfirmedDev,
+        ...change,
+        availability,
+        ...(availability === "CURRENT"
+          ? { synchronizedAt: "2026-11-04T09:31:00.000Z" }
+          : { availableCents: null }),
+      };
+      const flow = financialFlow(value);
+      const expected =
+        flow.releasedGrossCents +
+        value.awaitingReleaseCents +
+        (value.platformAdjustmentFundedCents ?? 0);
+      expect(sum(flow)).toBe(expected);
+      expect(flow.totalCents).toBe(expected);
+    },
+  );
 });

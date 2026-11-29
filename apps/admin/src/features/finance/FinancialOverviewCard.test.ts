@@ -169,6 +169,24 @@ describe("financial overview card", () => {
     expect(busy).toContain("7,00");
   });
 
+  it("shows where an unconfirmed balance went so the flow adds up to the gifts", () => {
+    const html = render({
+      overview: {
+        ...overview,
+        nominalReceivedCents: 15000,
+        netReceivedCents: 15000,
+        processingCents: 2478,
+        commissionCents: 300,
+        awaitingReleaseCents: 0,
+      },
+    });
+    expect(html).toContain("R$\u00a0177,78");
+    expect(html).toContain("Total acompanhado: R$\u00a0177,78");
+    expect(html).toContain("Saldo ainda não confirmado");
+    expect(html).toContain("R$\u00a0150,00");
+    expect(html).not.toMatch(/Disponível para saque<\/dt>/);
+  });
+
   it("rejects contradictory, cross-site or private financial response fields", () => {
     for (const invalid of [
       { ...overview, siteId: "site-b" },

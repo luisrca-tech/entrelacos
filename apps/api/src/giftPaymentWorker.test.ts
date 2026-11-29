@@ -124,6 +124,16 @@ describe("gift payment worker", () => {
     );
   });
 
+  it("reports a failed claim distinctly from a deferred event", async () => {
+    const values = harness();
+    values.inbox.claimNext.mockRejectedValue(new Error("connection lost"));
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "CLAIM_FAILED",
+    });
+    expect(values.inbox.defer).not.toHaveBeenCalled();
+    expect(values.inbox.complete).not.toHaveBeenCalled();
+  });
+
   it("defers (retries) when Pagar.me cannot be read, posting nothing", async () => {
     const values = harness();
     values.orders.getOrder.mockRejectedValue(
