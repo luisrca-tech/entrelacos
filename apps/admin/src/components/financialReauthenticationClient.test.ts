@@ -470,6 +470,15 @@ describe("transient financial password proof lifecycle", () => {
     expect(controller.consumeProof()).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
+  it("refuses a password longer than 200 characters without requesting", async () => {
+    const request = vi.fn(async () => proof);
+    const { controller } = setup(request);
+    await controller.submit("a".repeat(201));
+    expect(controller.getState()).toEqual({ status: "password_too_long" });
+    expect(request).not.toHaveBeenCalled();
+    await controller.submit("a".repeat(200));
+    expect(request).toHaveBeenCalledTimes(1);
+  });
   it("ignores duplicate submission while the first confirmation is pending", async () => {
     let resolve!: (value: typeof proof) => void;
     const request = vi.fn(

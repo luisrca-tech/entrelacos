@@ -1364,3 +1364,84 @@ describe("team acceptance actual React DOM with synthetic native transport", () 
     expect(view.container.querySelector('input[name="password"]')).toBeNull();
   });
 });
+
+describe("team acceptance password length", () => {
+  async function submitPassword(
+    container: HTMLElement,
+    password: string,
+    email?: string,
+  ) {
+    const input = container.querySelector<HTMLInputElement>(
+      'input[name="password"]',
+    );
+    const form = input?.closest("form");
+    if (!input || !form) throw new Error("Expected real password form");
+    const emailInput = form.querySelector<HTMLInputElement>(
+      'input[name="email"]',
+    );
+    if (email && emailInput) emailInput.value = email;
+    await act(async () => {
+      input.value = password;
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+  }
+
+  it("does not cap typing in the new or existing password field", async () => {
+    const f = await mounted();
+    await click(f.container, "Primeiro acesso");
+    expect(f.container.textContent).toContain(
+      "Crie sua senha (6 a 128 caracteres)",
+    );
+    const field = () =>
+      f.container.querySelector<HTMLInputElement>('input[name="password"]');
+    expect(field()?.hasAttribute("maxlength")).toBe(false);
+    await click(f.container, "Já tenho acesso");
+    expect(field()?.hasAttribute("maxlength")).toBe(false);
+  });
+
+  it.each([11, 128])(
+    "submits a %i character new password in full",
+    async (size) => {
+      const f = await mounted();
+      await click(f.container, "Primeiro acesso");
+      const password = "Ab1!".repeat(32).slice(0, size);
+      await submitPassword(f.container, password);
+      expect(posts(f.request)).toEqual([
+        [invitationPath, { method: "POST", body: { token, password } }],
+      ]);
+    },
+  );
+
+  it("refuses a 129 character new password with a visible message", async () => {
+    const f = await mounted();
+    await click(f.container, "Primeiro acesso");
+    await submitPassword(f.container, "a".repeat(129));
+    expect(f.container.querySelector('[role="alert"]')?.textContent).toBe(
+      "A senha pode ter no máximo 128 caracteres.",
+    );
+    expect(posts(f.request)).toHaveLength(0);
+  });
+
+  it("refuses a 5 character new password with a visible message", async () => {
+    const f = await mounted();
+    await click(f.container, "Primeiro acesso");
+    await submitPassword(f.container, "a".repeat(5));
+    expect(f.container.querySelector('[role="alert"]')?.textContent).toBe(
+      "A senha precisa ter pelo menos 6 caracteres.",
+    );
+    expect(posts(f.request)).toHaveLength(0);
+  });
+
+  it("refuses an existing password longer than 200 characters before signing in", async () => {
+    const f = await mounted();
+    await click(f.container, "Já tenho acesso");
+    await submitPassword(f.container, "a".repeat(201), "helper@example.test");
+    expect(f.container.querySelector('[role="alert"]')?.textContent).toBe(
+      "A senha pode ter no máximo 200 caracteres.",
+    );
+    expect(posts(f.request, signInPath)).toHaveLength(0);
+    expect(posts(f.request)).toHaveLength(0);
+  });
+});

@@ -2,6 +2,7 @@ import {
   financialReauthenticationActionSchema,
   financialReauthenticationInputSchema,
   financialReauthenticationResponseSchema,
+  PASSWORD_VERIFY_MAX_LENGTH,
   type SiteAccess,
   siteAccessSchema,
   siteIdSchema,
@@ -33,6 +34,7 @@ export type FinancialReauthenticationState =
         | "unavailable"
         | "error"
         | "invalid_password"
+        | "password_too_long"
         | "expired"
         | "consumed"
         | "session_expired"
@@ -191,6 +193,11 @@ export function createFinancialReauthenticationController(
       )
         return;
       clearProof();
+      // No stored password is longer, so do not send one that cannot match.
+      if (password.length > PASSWORD_VERIFY_MAX_LENGTH) {
+        publish({ status: "password_too_long" });
+        return;
+      }
       const requestRevision = ++revision;
       publish({ status: "loading" });
       if (!current() || revision !== requestRevision) return;

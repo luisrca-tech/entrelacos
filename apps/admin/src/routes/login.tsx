@@ -9,6 +9,7 @@ import {
 } from "../components/panelActor";
 import { adminStyles } from "../lib/adminStyles";
 import { apiRequest, safePanelReturn } from "../lib/apiClient";
+import { currentPasswordLengthError } from "../lib/passwordLength";
 
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -40,6 +41,7 @@ function LoginPage() {
   const [hydrated, setHydrated] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [lengthError, setLengthError] = useState<string | null>(null);
   const authActions = useRef<ReturnType<
     typeof createPanelAuthenticationActions
   > | null>(null);
@@ -60,6 +62,11 @@ function LoginPage() {
     const actions = authActions.current;
     if (!actions) return;
     setFailed(false);
+    const invalidLength = currentPasswordLengthError(
+      String(form.get("password") ?? ""),
+    );
+    setLengthError(invalidLength);
+    if (invalidLength) return;
     setPending(true);
     await submitPanelSignIn(
       actions,
@@ -87,6 +94,11 @@ function LoginPage() {
             Use seu e-mail e sua senha para cuidar dos detalhes do casamento.
           </p>
         </header>
+        {lengthError && (
+          <p role="alert" className={adminStyles.authError}>
+            {lengthError}
+          </p>
+        )}
         {failed && (
           <p role="alert" className={adminStyles.authError}>
             Não foi possível entrar. Confira o e-mail e a senha ou solicite um
@@ -113,7 +125,6 @@ function LoginPage() {
               name="password"
               autoComplete="current-password"
               required
-              maxLength={200}
             />
           </div>
           <AdminButton

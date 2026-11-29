@@ -536,7 +536,7 @@ describe("financial password confirmation form", () => {
       'action="/api/v1/sites/wedding-a/financial-reauthentication"',
     );
     expect(html).toMatch(/autocomplete="current-password"/i);
-    expect(html).toMatch(/maxlength="200"/i);
+    expect(html).not.toMatch(/maxlength/i);
     expect(html).toContain('type="password"');
     expect(html).toContain("Confirmar senha");
     expect(html).toContain(

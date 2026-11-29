@@ -1,6 +1,8 @@
 import {
   type MeResponse,
   meResponseSchema,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
   siteTeamInviteInputSchema,
 } from "@entrelacos/contracts";
 import { Input, PasswordInput } from "@entrelacos/ui";
@@ -14,6 +16,10 @@ import {
 } from "react";
 import { adminStyles } from "../lib/adminStyles";
 import { ApiError, apiRequest } from "../lib/apiClient";
+import {
+  currentPasswordLengthError,
+  newPasswordLengthError,
+} from "../lib/passwordLength";
 import { AdminButton } from "./AdminButton";
 import { AuthLayout } from "./AuthLayout";
 import { hasValidAccessToken, readAccessTokenFromHash } from "./accessToken";
@@ -636,6 +642,7 @@ export function TeamInvitationAcceptance({
     token.current.value = "";
   livePorts.current = ports;
   const [state, setState] = useState<TeamAcceptanceState>(emptyAcceptanceState);
+  const [lengthError, setLengthError] = useState("");
   useEffect(() => {
     if (!token.current.captured) {
       token.current = {
@@ -719,6 +726,7 @@ export function TeamInvitationAcceptance({
     )
       return;
     if (password.current) password.current.value = "";
+    setLengthError("");
     controller?.setMode(next);
   }
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -732,6 +740,13 @@ export function TeamInvitationAcceptance({
     if (!mode) return;
     const form = new FormData(event.currentTarget);
     const submittedPassword = String(form.get("password") ?? "");
+    // Keep the typed value so the guest can fix a length they did not see.
+    const invalidLength =
+      mode === "new"
+        ? newPasswordLengthError(submittedPassword)
+        : currentPasswordLengthError(submittedPassword);
+    setLengthError(invalidLength ?? "");
+    if (invalidLength) return;
     if (password.current) password.current.value = "";
     void controller?.accept(
       mode === "new"
@@ -804,9 +819,9 @@ export function TeamInvitationAcceptance({
               deste casamento. O financeiro e os recebimentos ficam reservados
               ao casal.
             </p>
-            {error && (
+            {(lengthError || error) && (
               <p role="alert" className={adminStyles.alert}>
-                {error}
+                {lengthError || error}
               </p>
             )}
             {sessionUnavailable ? (
@@ -900,7 +915,7 @@ export function TeamInvitationAcceptance({
                     <div className="grid gap-2">
                       <label htmlFor="team-accept-password">
                         {mode === "new"
-                          ? "Crie sua senha (6 a 10 caracteres)"
+                          ? `Crie sua senha (${PASSWORD_MIN_LENGTH} a ${PASSWORD_MAX_LENGTH} caracteres)`
                           : "Sua senha atual"}
                       </label>
                       <PasswordInput
@@ -908,8 +923,7 @@ export function TeamInvitationAcceptance({
                         id="team-accept-password"
                         name="password"
                         required
-                        minLength={mode === "new" ? 6 : 1}
-                        maxLength={mode === "new" ? 10 : 200}
+                        minLength={mode === "new" ? PASSWORD_MIN_LENGTH : 1}
                         autoComplete={
                           mode === "new" ? "new-password" : "current-password"
                         }
