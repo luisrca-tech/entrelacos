@@ -5,6 +5,7 @@ import type {
   GiftQuote,
   PublicGiftItem,
 } from "@entrelacos/contracts";
+import { allocateGiftInstallmentCents } from "@entrelacos/contracts";
 import { describe, expect, it } from "vitest";
 import {
   createGiftCheckoutState,
@@ -1315,5 +1316,119 @@ describe("guest-facing payment follow-up", () => {
     expect(giftCheckoutReducer(unresolved, { type: "SETTLED" })).toBe(
       unresolved,
     );
+  });
+});
+
+describe("re-selecting the current payment method", () => {
+  const installmentOptions = [1, 2, 3, 4, 5, 6].map((count) => {
+    const totalCents = quote.totalCents + 100 * (count - 1);
+    return {
+      installmentCount: count,
+      installmentCents: allocateGiftInstallmentCents(totalCents, count),
+      installmentSurchargeCents: totalCents - quote.totalCents,
+      totalCents,
+    };
+  });
+  const cardQuote = (count: number): GiftQuote => ({
+    ...quote,
+    id: `quote-card-${count}`,
+    method: "CREDIT_CARD",
+    feeAllocation: "BUYER_GROSS_UP",
+    settlementVersion: "PLATFORM_FEE_GUARANTEE_V1",
+    processingCents:
+      quote.processingCents +
+      installmentOptions[count - 1].installmentSurchargeCents,
+    ...installmentOptions[count - 1],
+    installmentOptions,
+  });
+  const beforeExpiry = "2026-10-12T18:01:00.000Z";
+  function cardReady(): GiftCheckoutState {
+    const state = giftCheckoutReducer(selected(), {
+      type: "SELECT_METHOD",
+      method: "CREDIT_CARD",
+    });
+    return giftCheckoutReducer(state, {
+      type: "QUOTE_RESOLVED",
+      quote: cardQuote(1),
+      revision: state.revision,
+    });
+  }
+  function sixWhileQuoting(): GiftCheckoutState {
+    return giftCheckoutReducer(cardReady(), {
+      type: "SELECT_METHOD",
+      method: "CREDIT_CARD",
+      installmentCount: 6,
+    });
+  }
+
+  it("keeps 6x and the previous options while the 6x quote loads", () => {
+    const state = sixWhileQuoting();
+    expect(state).toMatchObject({ phase: "QUOTING", installmentCount: 6 });
+    expect(state.quote?.installmentOptions).toEqual(installmentOptions);
+  });
+
+  it("re-selecting CREDIT_CARD keeps 6x and the quote", () => {
+    const quoting = sixWhileQuoting();
+    expect(
+      giftCheckoutReducer(quoting, {
+        type: "SELECT_METHOD",
+        method: "CREDIT_CARD",
+        now: beforeExpiry,
+      }),
+    ).toBe(quoting);
+    const ready = giftCheckoutReducer(quoting, {
+      type: "QUOTE_RESOLVED",
+      quote: cardQuote(6),
+      revision: quoting.revision,
+    });
+    expect(ready).toMatchObject({
+      phase: "READY",
+      installmentCount: 6,
+      quote: { id: "quote-card-6" },
+    });
+    expect(
+      giftCheckoutReducer(ready, {
+        type: "SELECT_METHOD",
+        method: "CREDIT_CARD",
+        now: beforeExpiry,
+      }),
+    ).toBe(ready);
+  });
+
+  it("still refreshes an expired or failed quote when the method is re-selected", () => {
+    const ready = cardReady();
+    const expired = giftCheckoutReducer(ready, {
+      type: "SELECT_METHOD",
+      method: "CREDIT_CARD",
+      now: quote.expiresAt,
+    });
+    expect(expired).toMatchObject({
+      phase: "QUOTING",
+      quote: null,
+      revision: ready.revision + 1,
+    });
+    const failed = giftCheckoutReducer(expired, {
+      type: "QUOTE_FAILED",
+      message: "Tente novamente.",
+      revision: expired.revision,
+    });
+    expect(
+      giftCheckoutReducer(failed, {
+        type: "SELECT_METHOD",
+        method: "CREDIT_CARD",
+        now: beforeExpiry,
+      }),
+    ).toMatchObject({ phase: "QUOTING", revision: failed.revision + 1 });
+  });
+
+  it("switching to the other method still asks for a new quote", () => {
+    const ready = cardReady();
+    expect(
+      giftCheckoutReducer(ready, {
+        type: "SELECT_METHOD",
+        method: "PIX",
+        now: beforeExpiry,
+      }),
+    ).toMatchObject({ phase: "QUOTING", method: "PIX", quote: null });
   });
 });

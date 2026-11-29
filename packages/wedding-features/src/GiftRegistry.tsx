@@ -368,7 +368,12 @@ function GiftRegistryRuntime({
     installmentCount?: number,
   ) {
     setOperationError("");
-    dispatch({ type: "SELECT_METHOD", method, installmentCount });
+    dispatch({
+      type: "SELECT_METHOD",
+      method,
+      installmentCount,
+      now: new Date().toISOString(),
+    });
   }
   async function recover(manual = false) {
     if (!api || !recovering || !state.pending || recoveryInFlight.current)
