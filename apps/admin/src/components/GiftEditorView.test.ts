@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   GiftEditorView,
+  GuestPreviewPrice,
   getReorderedGiftIds,
   parseGiftPriceToCents,
   runGiftMutationWhenReady,
@@ -105,6 +106,18 @@ describe("gift editor view", () => {
     },
   );
 
+  it("previews the guest price as the plain Pix total, without a starting-at prefix", () => {
+    const html = renderToStaticMarkup(
+      createElement(GuestPreviewPrice, {
+        estimate: { startingAtCents: 12800 } as Parameters<
+          typeof GuestPreviewPrice
+        >[0]["estimate"],
+      }),
+    );
+    expect(html).toMatch(/R\$\s*128,00/);
+    expect(html).not.toContain("A partir de");
+    expect(html).toContain("No Pix, com taxas incluídas");
+  });
   it("parses BRL decimals into exact safe integer cents", () => {
     expect(parseGiftPriceToCents("12,34")).toBe(1_234);
     expect(parseGiftPriceToCents("12.34")).toBe(1_234);

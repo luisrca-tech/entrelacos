@@ -155,12 +155,12 @@ export function GiftCatalogView({
                     <p className="m-0 text-template-ink">
                       {startingAtCents === null
                         ? `Valor: ${currencyFormatter.format(gift.nominalCents / 100)}`
-                        : `A partir de ${currencyFormatter.format(startingAtCents / 100)}`}
+                        : currencyFormatter.format(startingAtCents / 100)}
                       {mode !== "demonstration" && (
                         <span className="block text-sm text-template-muted">
                           {startingAtCents === null
                             ? "Pix ou cartão à vista · mesmo preço final"
-                            : "Taxas incluídas no valor"}
+                            : "No Pix, com taxas incluídas"}
                         </span>
                       )}
                     </p>

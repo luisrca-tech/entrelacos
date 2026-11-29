@@ -187,7 +187,7 @@ describe("gift catalog view", () => {
 beforeEach(() => vi.stubGlobal("__APP_ENV__", "development"));
 afterEach(() => vi.unstubAllGlobals());
 
-it("shows the starting price with fees from the server, without exposing the nominal amount", () => {
+it("shows the price with fees from the server, without a starting-at prefix or the nominal amount", () => {
   const html = renderToStaticMarkup(
     createElement(GiftCatalogView, {
       gifts: [
@@ -205,8 +205,9 @@ it("shows the starting price with fees from the server, without exposing the nom
       onSelect: vi.fn(),
     }),
   );
-  expect(html).toMatch(/A partir de R\$\s*128,00/);
-  expect(html).toContain("Taxas incluídas no valor");
+  expect(html).toMatch(/R\$\s*128,00/);
+  expect(html).not.toContain("A partir de");
+  expect(html).toContain("No Pix, com taxas incluídas");
   expect(html).not.toContain("123,45");
   expect(html).not.toContain("Preço indisponível");
   expect(html).not.toContain('disabled=""');
