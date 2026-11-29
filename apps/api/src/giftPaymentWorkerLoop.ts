@@ -1,4 +1,7 @@
-import type { GiftPaymentWorker } from "./giftPaymentWorker";
+import type {
+  GiftPaymentWorker,
+  GiftPaymentWorkerResult,
+} from "./giftPaymentWorker";
 
 export interface GiftPaymentWorkerLoopOptions {
   worker: GiftPaymentWorker;
@@ -24,6 +27,33 @@ interface OwnedRun {
     timer: ReturnType<typeof setTimeout>;
     resolve(): void;
   };
+}
+
+const nonProgressKinds: readonly GiftPaymentWorkerResult["kind"][] = [
+  "IDLE",
+  "RETRY",
+  "CLAIM_FAILED",
+  "UNRESOLVED",
+];
+
+/**
+ * Merges concurrent steps into one loop result. Precedence: progress, then a
+ * deferred item (also progress, but it consults the schedule), then a
+ * failure (a rejected step counts as a failed claim), then IDLE.
+ */
+export function combineGiftPaymentWorkerResults(
+  results: readonly PromiseSettledResult<GiftPaymentWorkerResult>[],
+): GiftPaymentWorkerResult {
+  const completed = results.map((result) =>
+    result.status === "fulfilled"
+      ? result.value
+      : ({ kind: "CLAIM_FAILED" } as const),
+  );
+  return (
+    completed.find(({ kind }) => !nonProgressKinds.includes(kind)) ??
+    completed.find(({ kind }) => kind === "RETRY") ??
+    completed.find(({ kind }) => kind !== "IDLE") ?? { kind: "IDLE" }
+  );
 }
 
 function releaseWait(run: OwnedRun) {
@@ -61,12 +91,18 @@ export function createGiftPaymentWorkerLoop(
         try {
           const { kind } = await processNextReceivedPayment();
           if (run.stopping) break;
-          if (kind === "IDLE" || kind === "RETRY" || kind === "UNRESOLVED") {
+          // A failed claim or defer leaves delayMs unset and backs off.
+          if (kind === "IDLE" || kind === "RETRY") {
             const dueAt = await nextDueAt();
             const untilDueMs = dueAt === null ? 0 : dueAt - Date.now();
             if (untilDueMs > 0) delayMs = Math.min(untilDueMs, idleDelayMs);
-            else if (dueAt === null && kind === "IDLE") delayMs = idleDelayMs;
-          } else {
+            else if (kind === "RETRY") {
+              // Deferring an item is progress: drain the remaining due work.
+              delayMs = 0;
+            } else if (dueAt === null) delayMs = idleDelayMs;
+            // IDLE with work already due means the claim skipped it (e.g. it
+            // is leased elsewhere): back off instead of spinning.
+          } else if (kind !== "CLAIM_FAILED" && kind !== "UNRESOLVED") {
             delayMs = 0;
           }
         } catch {

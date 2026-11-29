@@ -4,6 +4,7 @@ import type {
   GiftPaymentWorkerResult,
 } from "./giftPaymentWorker";
 import {
+  combineGiftPaymentWorkerResults,
   createGiftPaymentWorkerLoop,
   type GiftPaymentWorkerLoop,
   type GiftPaymentWorkerLoopOptions,
@@ -369,7 +370,7 @@ describe("private received payment worker loop", () => {
 
   it.each([
     { kind: "IDLE", delay: 100 },
-    { kind: "RETRY", delay: 20 },
+    { kind: "CLAIM_FAILED", delay: 20 },
     { kind: "UNRESOLVED", delay: 20 },
   ] as const)(
     "waits the configured $delay ms after $kind",
@@ -420,13 +421,13 @@ describe("private received payment worker loop", () => {
     },
   );
 
-  it("uses deterministic capped backoff across retries, unresolved results and rejected steps", async () => {
+  it("uses deterministic capped backoff across failed claims, unresolved results and rejected steps", async () => {
     const values = fixture();
     values.processNextReceivedPayment
-      .mockResolvedValueOnce({ kind: "RETRY" })
+      .mockResolvedValueOnce({ kind: "CLAIM_FAILED" })
       .mockResolvedValueOnce({ kind: "UNRESOLVED" })
       .mockRejectedValueOnce(new Error("unavailable"))
-      .mockResolvedValueOnce({ kind: "RETRY" });
+      .mockResolvedValueOnce({ kind: "CLAIM_FAILED" });
     const loop = createGiftPaymentWorkerLoop(values.options);
     loop.start();
     await settle();
@@ -448,9 +449,9 @@ describe("private received payment worker loop", () => {
     async (kind) => {
       const values = fixture();
       values.processNextReceivedPayment
-        .mockResolvedValueOnce({ kind: "RETRY" })
+        .mockResolvedValueOnce({ kind: "CLAIM_FAILED" })
         .mockResolvedValueOnce({ kind })
-        .mockResolvedValueOnce({ kind: "RETRY" });
+        .mockResolvedValueOnce({ kind: "CLAIM_FAILED" });
       const loop = createGiftPaymentWorkerLoop(values.options);
       loop.start();
       await settle();
@@ -481,7 +482,13 @@ describe("private received payment worker loop", () => {
     await loop.stop();
   });
 
-  it.each(["IDLE", "RETRY", "UNRESOLVED", ...progressKinds] as const)(
+  it.each([
+    "IDLE",
+    "RETRY",
+    "UNRESOLVED",
+    "CLAIM_FAILED",
+    ...progressKinds,
+  ] as const)(
     "interrupts only its actually owned %s timer and memoizes shutdown",
     async (kind) => {
       const values = fixture();
@@ -536,5 +543,314 @@ describe("private received payment worker loop", () => {
     await stopped;
     expect(drained).toBe(true);
     expect(values.processNextReceivedPayment).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("payment worker loop with overdue deferred work", () => {
+  const retryDelayMs = 5_000;
+  const maxRetryDelayMs = 30 * 60_000;
+  const idleDelayMs = 30 * 60_000;
+  const drainWindowMs = 200;
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function productionCadence(
+    step: GiftPaymentWorker["processNextReceivedPayment"],
+    nextDueAt: GiftPaymentWorkerLoopOptions["nextDueAt"],
+  ) {
+    const processNextReceivedPayment = vi.fn(step);
+    const loop = createGiftPaymentWorkerLoop({
+      worker: { processNextReceivedPayment },
+      nextDueAt,
+      idleDelayMs,
+      retryDelayMs,
+      maxRetryDelayMs,
+    });
+    return { loop, processNextReceivedPayment };
+  }
+
+  async function expectBackoff(
+    calls: ReturnType<typeof vi.fn>,
+    delays: readonly number[],
+  ) {
+    for (const delay of delays) {
+      const before = calls.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(calls).toHaveBeenCalledTimes(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toHaveBeenCalledTimes(before + 1);
+    }
+  }
+
+  it("drains overdue deferred items back-to-back and reaches a later webhook", async () => {
+    const overdue = 26;
+    const kinds: string[] = [];
+    let index = 0;
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => {
+        const kind =
+          index < overdue ? "RETRY" : index === overdue ? "POSTED" : "IDLE";
+        index++;
+        kinds.push(kind);
+        return { kind };
+      },
+      async () => (index <= overdue ? Date.now() - 60_000 : null),
+    );
+    loop.start();
+    // Far less than the first 5 s backoff step; zero-delay timers may be
+    // clamped to a few milliseconds when nested.
+    await vi.advanceTimersByTimeAsync(drainWindowMs);
+    expect(kinds).toEqual([
+      ...Array.from({ length: overdue }, () => "RETRY"),
+      "POSTED",
+      "IDLE",
+    ]);
+    await vi.advanceTimersByTimeAsync(idleDelayMs);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(overdue + 3);
+    await loop.stop();
+  });
+
+  it("treats a dead-lettered item with more due work as progress", async () => {
+    const results: GiftPaymentWorkerResult["kind"][] = [
+      "DEAD_LETTER",
+      "RETRY",
+      "DEAD_LETTER",
+      "POSTED",
+    ];
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: results.shift() ?? "IDLE" }),
+      async () => (results.length ? Date.now() - 1 : null),
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(drainWindowMs);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(5);
+    await loop.stop();
+  });
+
+  it("resets the backoff once a deferred item shows the claim works again", async () => {
+    const results: GiftPaymentWorkerResult["kind"][] = [
+      "CLAIM_FAILED",
+      "CLAIM_FAILED",
+      "RETRY",
+      "CLAIM_FAILED",
+    ];
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: results.shift() ?? "IDLE" }),
+      async () => Date.now() - 1,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(1);
+    await expectBackoff(processNextReceivedPayment, [5_000, 10_000]);
+    await vi.advanceTimersByTimeAsync(drainWindowMs);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(5_000 - 2 * drainWindowMs);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(2 * drainWindowMs);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(5);
+    await loop.stop();
+  });
+
+  it.each([
+    ["a failed claim", "CLAIM_FAILED"],
+    ["a failed defer", "UNRESOLVED"],
+  ] as const)("backs off %s even while work is due", async (_label, kind) => {
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind }),
+      async () => Date.now() - 1,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(1);
+    await expectBackoff(
+      processNextReceivedPayment,
+      [5_000, 10_000, 20_000, 40_000],
+    );
+    await loop.stop();
+  });
+
+  it("backs off a failed defer even when the next deadline is far away", async () => {
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: "UNRESOLVED" }),
+      async () => Date.now() + 10 * 60_000,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expectBackoff(processNextReceivedPayment, [5_000, 10_000]);
+    await loop.stop();
+  });
+
+  it("backs off a thrown step and a failed deadline read", async () => {
+    const thrown = productionCadence(
+      async () => {
+        throw new Error("database unavailable");
+      },
+      async () => Date.now() - 1,
+    );
+    thrown.loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expectBackoff(
+      thrown.processNextReceivedPayment,
+      [5_000, 10_000, 20_000],
+    );
+    await thrown.loop.stop();
+
+    const unreadable = productionCadence(
+      async () => ({ kind: "RETRY" }),
+      async () => {
+        throw new Error("database unavailable");
+      },
+    );
+    unreadable.loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expectBackoff(
+      unreadable.processNextReceivedPayment,
+      [5_000, 10_000, 20_000],
+    );
+    await unreadable.loop.stop();
+  });
+
+  it("caps the failure backoff at the configured maximum", async () => {
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: "CLAIM_FAILED" }),
+      async () => null,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expectBackoff(
+      processNextReceivedPayment,
+      [
+        5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 320_000, 640_000,
+        1_280_000, 1_800_000, 1_800_000,
+      ],
+    );
+    await loop.stop();
+  });
+
+  it("waits the idle delay when nothing is scheduled", async () => {
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: "IDLE" }),
+      async () => null,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expectBackoff(processNextReceivedPayment, [idleDelayMs, idleDelayMs]);
+    await loop.stop();
+  });
+
+  it("does not spin when the schedule is due but nothing can be claimed", async () => {
+    // E.g. a row leased by another instance is due yet skipped by the claim.
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: "IDLE" }),
+      async () => Date.now() - 1,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expectBackoff(processNextReceivedPayment, [5_000, 10_000]);
+    await loop.stop();
+  });
+
+  it("wakes immediately during a failure backoff and resets it after progress", async () => {
+    const results: GiftPaymentWorkerResult["kind"][] = [
+      "CLAIM_FAILED",
+      "CLAIM_FAILED",
+      "POSTED",
+      "CLAIM_FAILED",
+    ];
+    const { loop, processNextReceivedPayment } = productionCadence(
+      async () => ({ kind: results.shift() ?? "IDLE" }),
+      async () => null,
+    );
+    loop.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(2);
+    loop.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(processNextReceivedPayment).toHaveBeenCalledTimes(4);
+    await expectBackoff(processNextReceivedPayment, [5_000]);
+    await loop.stop();
+  });
+});
+
+describe("combined payment worker step", () => {
+  const fulfilled = (
+    kind: GiftPaymentWorkerResult["kind"],
+  ): PromiseSettledResult<GiftPaymentWorkerResult> => ({
+    status: "fulfilled",
+    value: { kind },
+  });
+  const rejected: PromiseSettledResult<GiftPaymentWorkerResult> = {
+    status: "rejected",
+    reason: new Error("database unavailable"),
+  };
+
+  it.each([
+    {
+      name: "deferred webhook, idle sweep",
+      results: [fulfilled("RETRY"), fulfilled("IDLE")],
+      kind: "RETRY",
+    },
+    {
+      name: "deferred webhook, failed sweep",
+      results: [fulfilled("RETRY"), rejected],
+      kind: "RETRY",
+    },
+    {
+      name: "posted webhook, failed sweep",
+      results: [fulfilled("POSTED"), rejected],
+      kind: "POSTED",
+    },
+    {
+      name: "failed defer, observed sweep",
+      results: [fulfilled("UNRESOLVED"), fulfilled("OBSERVED")],
+      kind: "OBSERVED",
+    },
+    {
+      name: "idle webhook, failed sweep",
+      results: [fulfilled("IDLE"), rejected],
+      kind: "CLAIM_FAILED",
+    },
+    {
+      name: "failed claim, idle sweep",
+      results: [fulfilled("CLAIM_FAILED"), fulfilled("IDLE")],
+      kind: "CLAIM_FAILED",
+    },
+    {
+      name: "failed defer, idle sweep",
+      results: [fulfilled("UNRESOLVED"), fulfilled("IDLE")],
+      kind: "UNRESOLVED",
+    },
+    {
+      name: "deferred webhook, failed claim",
+      results: [fulfilled("RETRY"), fulfilled("CLAIM_FAILED")],
+      kind: "RETRY",
+    },
+    {
+      name: "deferred webhook, observed sweep",
+      results: [fulfilled("RETRY"), fulfilled("OBSERVED")],
+      kind: "OBSERVED",
+    },
+    {
+      name: "failed claim, deferred sweep",
+      results: [fulfilled("CLAIM_FAILED"), fulfilled("RETRY")],
+      kind: "RETRY",
+    },
+    {
+      name: "both idle",
+      results: [fulfilled("IDLE"), fulfilled("IDLE")],
+      kind: "IDLE",
+    },
+    {
+      name: "both failed",
+      results: [rejected, rejected],
+      kind: "CLAIM_FAILED",
+    },
+  ] as const)("reports $kind for $name", ({ results, kind }) => {
+    expect(combineGiftPaymentWorkerResults(results)).toEqual({ kind });
   });
 });

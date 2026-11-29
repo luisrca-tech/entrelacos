@@ -21,7 +21,9 @@ export interface GiftPaymentWorkerResult {
     | "DUPLICATE"
     | "NO_REGRESSION"
     | "RETRY"
-    | "UNRESOLVED";
+    | "UNRESOLVED"
+    /** The claim itself failed (e.g. database unavailable); nothing was deferred. */
+    | "CLAIM_FAILED";
 }
 
 export interface GiftPaymentWorker {
@@ -142,7 +144,7 @@ export function createGiftPaymentWorker(
     try {
       claim = await take();
     } catch {
-      return { kind: "RETRY" };
+      return { kind: "CLAIM_FAILED" };
     }
     if (claim === null) return { kind: "IDLE" };
     try {

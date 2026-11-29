@@ -19,7 +19,10 @@ import {
 import { createGiftPaymentPostingRepository } from "./giftPaymentPostingRepository";
 import { createGiftPaymentReconciliation } from "./giftPaymentReconciliation";
 import { createGiftPaymentWorker } from "./giftPaymentWorker";
-import { createGiftPaymentWorkerLoop } from "./giftPaymentWorkerLoop";
+import {
+  combineGiftPaymentWorkerResults,
+  createGiftPaymentWorkerLoop,
+} from "./giftPaymentWorkerLoop";
 import { previewGiftPricing } from "./giftPricingPreview";
 import { findPublishedGiftForQuote } from "./giftQuoteLookup";
 import { createGiftQuoteRepository } from "./giftQuoteRepository";
@@ -353,20 +356,11 @@ export function createGiftPaymentComposition(
   const loop = (options.createWorkerLoop ?? createGiftPaymentWorkerLoop)({
     worker: {
       async processNextReceivedPayment() {
-        const results = await Promise.allSettled([
-          worker.processNextReceivedPayment(),
-          reconciliation.processNextReceivedPayment(),
-        ]);
-        const completed = results.flatMap((result) =>
-          result.status === "fulfilled" ? [result.value] : [],
-        );
-        if (results.some(({ status }) => status === "rejected"))
-          completed.push({ kind: "RETRY" });
-        return (
-          completed.find(
-            ({ kind }) => !["IDLE", "RETRY", "UNRESOLVED"].includes(kind),
-          ) ??
-          completed.find(({ kind }) => kind !== "IDLE") ?? { kind: "IDLE" }
+        return combineGiftPaymentWorkerResults(
+          await Promise.allSettled([
+            worker.processNextReceivedPayment(),
+            reconciliation.processNextReceivedPayment(),
+          ]),
         );
       },
     },
