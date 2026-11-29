@@ -187,6 +187,26 @@ describe("financial overview card", () => {
     expect(html).not.toMatch(/Disponível para saque<\/dt>/);
   });
 
+  it("shows the net Pagar.me has not released yet when the current balance is zero", () => {
+    const html = render({
+      overview: {
+        ...overview,
+        nominalReceivedCents: 45000,
+        netReceivedCents: 45000,
+        processingCents: 2928,
+        commissionCents: 900,
+        awaitingReleaseCents: 0,
+        availableCents: 0,
+        synchronizedAt: "2026-11-04T09:31:00.000Z",
+        availability: "CURRENT",
+      },
+    });
+    expect(html).toContain("Total acompanhado: R$\u00a0488,28");
+    expect(html).toContain("Ainda não liberado pela Pagar.me");
+    expect(html).toContain("R$\u00a0450,00");
+    expect(html).toContain("bg-admin-success/40");
+  });
+
   it("rejects contradictory, cross-site or private financial response fields", () => {
     for (const invalid of [
       { ...overview, siteId: "site-b" },
