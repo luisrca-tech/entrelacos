@@ -421,7 +421,7 @@ describe("assessor invitation acceptance", () => {
     expect(setCredential).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, "short", "password-too-long"])(
+  it.each([undefined, "short", "a".repeat(129)])(
     "requires a valid activation password for a new account",
     async (password) => {
       const { db, inserted } = fixture({ existingUser: null });

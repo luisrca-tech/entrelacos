@@ -1,4 +1,5 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { PASSWORD_VERIFY_MAX_LENGTH } from "@entrelacos/contracts";
 import {
   account,
   session,
@@ -49,7 +50,8 @@ function authConfiguration(options: AuthFactoryOptions) {
       enabled: true,
       disableSignUp: true,
       autoSignIn: false,
-      maxPasswordLength: 200,
+      // Sign-in must keep accepting every password stored so far (up to 200).
+      maxPasswordLength: PASSWORD_VERIFY_MAX_LENGTH,
     },
     user: {
       additionalFields: {
