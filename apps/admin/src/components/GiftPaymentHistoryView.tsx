@@ -223,7 +223,7 @@ function Totals({
         {
           label: "Pago pelos convidados",
           value: flow ? formatCents(flow.releasedGrossCents) : pending,
-          hint: flow ? "em presentes já liberados" : null,
+          hint: flow ? "em presentes já pagos" : null,
           tone: flow ? "text-admin-text" : "text-xl text-admin-text-secondary",
         },
         {

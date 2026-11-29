@@ -75,11 +75,52 @@ export type WithdrawalSetupState = {
   request: WithdrawalRequestStatus | null;
   acknowledgment: WithdrawalIntent | null;
   uncertain: boolean;
+  refusal: WithdrawalRefusal | null;
   busy: boolean;
   proofRevision: number;
   discovery: Discovery;
 };
 type Action = "CONFIRM_NEW" | "RECOVER_EXISTING" | "SEAL";
+// POST /withdrawals raises these 409 codes only on the creation path, inside
+// the reservation transaction or before it, so no intent or hold exists after
+// them. Other codes (for example DESTINATION_UNVERIFIED, REQUEST_CONFLICT or
+// RECENT_AUTH_REQUIRED) can also follow an existing or committed reservation.
+const withdrawalRefusals = [
+  "INSUFFICIENT_FUNDS",
+  "FEE_QUOTE_UNAVAILABLE",
+  "PROVIDER_BALANCE_UNAVAILABLE",
+  "FINANCIAL_EVENTS_UNRESOLVED",
+  "PREVIEW_EXPIRED",
+] as const;
+type WithdrawalRefusal = (typeof withdrawalRefusals)[number];
+function withdrawalRefusal(cause: unknown): WithdrawalRefusal | null {
+  return cause instanceof ApiError &&
+    cause.status === 409 &&
+    (withdrawalRefusals as readonly string[]).includes(cause.code)
+    ? (cause.code as WithdrawalRefusal)
+    : null;
+}
+const withdrawalErrors: Record<string, string> = {
+  RECENT_AUTH_REQUIRED: "Confirme sua senha antes de continuar.",
+  FEE_QUOTE_UNAVAILABLE:
+    "Não foi possível consultar a taxa. Consulte a situação antes de tentar novamente.",
+  PROVIDER_BALANCE_UNAVAILABLE:
+    "Não foi possível verificar o saldo. Consulte a situação novamente.",
+  INSUFFICIENT_FUNDS: "Saldo insuficiente para o valor solicitado e a taxa.",
+  DESTINATION_UNVERIFIED:
+    "Confira o destino em Recebimento antes de solicitar o saque.",
+  FINANCIAL_EVENTS_UNRESOLVED:
+    "Existem movimentações em verificação. Aguarde e consulte a situação.",
+  REQUEST_CONFLICT:
+    "Os termos mudaram. Consulte a solicitação original antes de continuar.",
+  PREVIEW_EXPIRED:
+    "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
+};
+function refusalText(refusal: WithdrawalRefusal) {
+  return refusal === "PREVIEW_EXPIRED"
+    ? `${withdrawalErrors[refusal]} Nada foi reservado.`
+    : `${withdrawalErrors[refusal]} Nada foi reservado. Encerre a solicitação sem reserva para consultar uma nova prévia com outro valor.`;
+}
 type Discovery = {
   status: "idle" | "loading" | "ready" | "unavailable";
   requests: WithdrawalRequestStatus[];
@@ -118,6 +159,7 @@ export function createWithdrawalSetupController(
     request: null,
     acknowledgment: null,
     uncertain: false,
+    refusal: null,
     busy: false,
     proofRevision: 0,
     discovery: emptyDiscovery(),
@@ -301,27 +343,10 @@ export function createWithdrawalSetupController(
       if (!current() || revision !== expectedRevision) return;
     }
     if (!succeeded) {
-      const errors: Record<string, string> = {
-        RECENT_AUTH_REQUIRED: "Confirme sua senha antes de continuar.",
-        FEE_QUOTE_UNAVAILABLE:
-          "Não foi possível consultar a taxa. Consulte a situação antes de tentar novamente.",
-        PROVIDER_BALANCE_UNAVAILABLE:
-          "Não foi possível verificar o saldo. Consulte a situação novamente.",
-        INSUFFICIENT_FUNDS:
-          "Saldo insuficiente para o valor solicitado e a taxa.",
-        DESTINATION_UNVERIFIED:
-          "Confira o destino em Recebimento antes de solicitar o saque.",
-        FINANCIAL_EVENTS_UNRESOLVED:
-          "Existem movimentações em verificação. Aguarde e consulte a situação.",
-        REQUEST_CONFLICT:
-          "Os termos mudaram. Consulte a solicitação original antes de continuar.",
-        PREVIEW_EXPIRED:
-          "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
-      };
       toast.error(
         state.status === "storage_unavailable"
           ? "Não foi possível preservar a referência. As ações estão bloqueadas."
-          : (cause instanceof ApiError && errors[cause.code]) ||
+          : (cause instanceof ApiError && withdrawalErrors[cause.code]) ||
               (action === "PREVIEW"
                 ? "Não foi possível consultar a prévia. Consulte a situação antes de tentar novamente."
                 : action === "REFRESH"
@@ -531,6 +556,7 @@ export function createWithdrawalSetupController(
       ...state,
       request: next,
       acknowledgment: null,
+      refusal: null,
       uncertain:
         next.state === "UNRESOLVED" ||
         (next.state === "EXISTING" && next.withdrawal.state === "UNKNOWN"),
@@ -1490,7 +1516,7 @@ export function createWithdrawalSetupController(
       return false;
     }
     busy = true;
-    publish({ ...state, busy: true });
+    publish({ ...state, busy: true, refusal: null });
     let dispatched = false;
     let succeeded = false;
     let failure: unknown;
@@ -1608,8 +1634,24 @@ export function createWithdrawalSetupController(
     } catch (cause) {
       failure = cause;
       if (current() && revision === active) {
-        if (dispatched) publish({ ...state, uncertain: true });
-        fail(cause);
+        const refusal =
+          dispatched && action === "CONFIRM_NEW"
+            ? withdrawalRefusal(cause)
+            : null;
+        if (refusal) {
+          // The request stays OPEN; its marker remains until it is sealed.
+          discard();
+          publish({
+            ...state,
+            status: "ready",
+            uncertain: false,
+            refusal,
+            proofRevision: state.proofRevision + 1,
+          });
+        } else {
+          if (dispatched) publish({ ...state, uncertain: true });
+          fail(cause);
+        }
       }
       return false;
     } finally {
@@ -1724,6 +1766,7 @@ export function WithdrawalSetup(
         request: null,
         acknowledgment: null,
         uncertain: false,
+        refusal: null,
         busy: false,
         proofRevision: 0,
         discovery: emptyDiscovery(),
@@ -1758,6 +1801,7 @@ function WithdrawalSetupRuntime({
     request: null,
     acknowledgment: null,
     uncertain: false,
+    refusal: null,
     busy: false,
     proofRevision: 0,
     discovery: emptyDiscovery(),
@@ -1930,6 +1974,14 @@ function WithdrawalSetupView({
       )}
       {state.uncertain && !withdrawal && (
         <p className={muted}>Resultado em verificação. Consulte a situação.</p>
+      )}
+      {state.refusal && !state.uncertain && (
+        <p
+          role="status"
+          className="m-0 rounded-xl bg-admin-canvas px-4 py-3 text-sm leading-[1.5] text-admin-text"
+        >
+          {refusalText(state.refusal)}
+        </p>
       )}
       {preview && (
         <div className="grid min-w-0 gap-3 border-t border-admin-subtle pt-[18px]">
