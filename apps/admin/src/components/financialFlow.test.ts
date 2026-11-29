@@ -255,3 +255,127 @@ describe("financial flow reconciliation", () => {
     },
   );
 });
+
+describe("financial flow against the provider balance", () => {
+  // Dev site: three credited gifts (17778 + 15525 + 15525 = 48828 gross,
+  // 3828 fees, 45000 net) while Pagar.me still holds funds as waiting_funds.
+  const devGifts: FinancialOverview = {
+    ...overview,
+    nominalReceivedCents: 45000,
+    netReceivedCents: 45000,
+    processingCents: 2928,
+    commissionCents: 900,
+    awaitingReleaseCents: 0,
+    availableCents: 0,
+    pendingCommitmentsCents: 0,
+    withdrawnCents: 0,
+    refundedCents: 0,
+    availability: "CURRENT",
+  };
+  const rows = (flow: ReturnType<typeof financialFlow>) =>
+    flow.segments.map(({ id, label, cents }) => [id, label, cents]);
+
+  it("keeps the unconfirmed balance when the provider balance is not current (A)", () => {
+    for (const availability of ["UNKNOWN", "STALE"] as const) {
+      const flow = financialFlow({
+        ...devGifts,
+        availability,
+        availableCents: null,
+      });
+      expect(rows(flow)).toEqual([
+        ["awaiting", "Aguardando liberação", 0],
+        ["fees", "Taxas", 3828],
+        ["withdrawn", "Já sacado", 0],
+        ["unconfirmed", "Saldo ainda não confirmado", 45000],
+      ]);
+      expect(flow.releasedGrossCents).toBe(48828);
+      expect(flow.totalCents).toBe(48828);
+      expect(sum(flow)).toBe(48828);
+    }
+  });
+
+  it("splits the remainder into available and not yet released by Pagar.me (B)", () => {
+    const flow = financialFlow({ ...devGifts, availableCents: 16546 });
+    expect(rows(flow)).toEqual([
+      ["awaiting", "Aguardando liberação", 0],
+      ["fees", "Taxas", 3828],
+      ["withdrawn", "Já sacado", 0],
+      ["available", "Disponível para saque", 16546],
+      ["providerPending", "Ainda não liberado pela Pagar.me", 28454],
+    ]);
+    expect(flow.availableCents).toBe(16546);
+    expect(flow.totalCents).toBe(48828);
+    expect(sum(flow)).toBe(48828);
+  });
+
+  it("shows the whole net as not yet released when the provider holds it all (C)", () => {
+    const flow = financialFlow(devGifts);
+    expect(rows(flow)).toEqual([
+      ["awaiting", "Aguardando liberação", 0],
+      ["fees", "Taxas", 3828],
+      ["withdrawn", "Já sacado", 0],
+      ["available", "Disponível para saque", 0],
+      ["providerPending", "Ainda não liberado pela Pagar.me", 45000],
+    ]);
+    expect(flow.availableCents).toBe(0);
+    expect(flow.releasedGrossCents).toBe(48828);
+    expect(flow.totalCents).toBe(48828);
+    expect(sum(flow)).toBe(48828);
+  });
+
+  it("subtracts withdrawals, holds and refunds before splitting the remainder", () => {
+    const flow = financialFlow({
+      ...devGifts,
+      awaitingReleaseCents: 1000,
+      withdrawnCents: 10000,
+      pendingCommitmentsCents: 2000,
+      refundedCents: 3000,
+      availableCents: 5000,
+    });
+    expect(flow.segments.map(({ id, cents }) => [id, cents])).toEqual([
+      ["awaiting", 1000],
+      ["fees", 3828],
+      ["withdrawn", 10000],
+      ["pending", 2000],
+      ["refunded", 3000],
+      ["available", 5000],
+      ["providerPending", 25000],
+    ]);
+    expect(sum(flow)).toBe(48828 + 1000);
+  });
+
+  it("caps the available segment at the ledger remainder without hiding the real balance", () => {
+    const flow = financialFlow({
+      ...devGifts,
+      withdrawnCents: 30000,
+      availableCents: 20000,
+    });
+    expect(flow.segments.map(({ id, cents }) => [id, cents])).toEqual([
+      ["awaiting", 0],
+      ["fees", 3828],
+      ["withdrawn", 30000],
+      ["available", 15000],
+    ]);
+    expect(flow.availableCents).toBe(20000);
+    expect(flow.totalCents).toBe(48828);
+  });
+
+  it.each([0, 16546, 45000, 60000])(
+    "reconciles to the gross plus awaiting and funded adjustments (available %i)",
+    (availableCents) => {
+      const value: FinancialOverview = {
+        ...devGifts,
+        netReceivedCents: 45100,
+        platformAdjustmentFundedCents: 100,
+        awaitingReleaseCents: 700,
+        withdrawnCents: 1200,
+        availableCents,
+      };
+      const flow = financialFlow(value);
+      const expected = flow.releasedGrossCents + 700 + 100;
+      expect(flow.releasedGrossCents).toBe(48828);
+      expect(sum(flow)).toBe(expected);
+      expect(flow.totalCents).toBe(expected);
+    },
+  );
+});

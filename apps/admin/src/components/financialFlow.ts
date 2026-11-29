@@ -10,6 +10,7 @@ export type FinancialFlowSegmentId =
   | "pending"
   | "refunded"
   | "available"
+  | "providerPending"
   | "unconfirmed";
 
 export type FinancialFlowSegment = {
@@ -20,12 +21,26 @@ export type FinancialFlowSegment = {
 
 // Splits the money the overview tracks into the parts shown in the flow bar.
 // The segments add up to what guests paid for released gifts, plus what still
-// awaits release and any funded platform adjustment. Without a current
-// provider balance, the couple's remaining recorded net is shown as not yet
-// confirmed instead of being dropped or shown as an available zero.
+// awaits release and any funded platform adjustment. The couple's remaining
+// recorded net (after withdrawals, holds and refunds) always closes the bar:
+// - without a current provider balance it is shown as not yet confirmed
+//   instead of being dropped or shown as an available zero;
+// - with a current balance, the part Pagar.me reports as available is shown
+//   as withdrawable and the rest as not yet released by Pagar.me (credited
+//   gifts the provider still holds as waiting funds).
+// A provider balance above the recorded remainder is capped in the bar so it
+// never exceeds what guests paid; the real balance stays in `availableCents`,
+// which the balance card shows.
 export function financialFlow(overview: FinancialOverview) {
   const availableCents =
     overview.availability === "CURRENT" ? overview.availableCents : null;
+  const remainderCents = Math.max(
+    0,
+    overview.netReceivedCents -
+      overview.withdrawnCents -
+      overview.pendingCommitmentsCents -
+      overview.refundedCents,
+  );
   const candidates: (FinancialFlowSegment & { always: boolean })[] = [
     {
       id: "awaiting",
@@ -58,27 +73,33 @@ export function financialFlow(overview: FinancialOverview) {
       always: false,
     },
   ];
+  if (availableCents === null)
+    candidates.push({
+      id: "unconfirmed",
+      label: "Saldo ainda não confirmado",
+      cents: remainderCents,
+      always: true,
+    });
+  else {
+    const withdrawableCents = Math.min(availableCents, remainderCents);
+    candidates.push(
+      {
+        id: "available",
+        label: "Disponível para saque",
+        cents: withdrawableCents,
+        always: true,
+      },
+      {
+        id: "providerPending",
+        label: "Ainda não liberado pela Pagar.me",
+        cents: remainderCents - withdrawableCents,
+        always: false,
+      },
+    );
+  }
   const segments: FinancialFlowSegment[] = candidates
     .filter(({ cents, always }) => always || cents > 0)
     .map(({ always: _always, ...segment }) => segment);
-  if (availableCents !== null)
-    segments.push({
-      id: "available",
-      label: "Disponível para saque",
-      cents: availableCents,
-    });
-  else
-    segments.push({
-      id: "unconfirmed",
-      label: "Saldo ainda não confirmado",
-      cents: Math.max(
-        0,
-        overview.netReceivedCents -
-          overview.withdrawnCents -
-          overview.pendingCommitmentsCents -
-          overview.refundedCents,
-      ),
-    });
   return {
     segments,
     availableCents,

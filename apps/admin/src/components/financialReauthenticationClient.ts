@@ -32,6 +32,7 @@ export type FinancialReauthenticationState =
         | "denied"
         | "unavailable"
         | "error"
+        | "invalid_password"
         | "expired"
         | "consumed"
         | "session_expired"
@@ -262,15 +263,20 @@ export function createFinancialReauthenticationController(
                     error.status === 403 &&
                     error.code !== "RECENT_AUTH_REQUIRED"
                   ? "denied"
-                  : error instanceof ApiError && error.status === 429
-                    ? "rate_limited"
-                    : error instanceof ApiError &&
-                        ((error.status === 409 &&
-                          error.code === "PROVIDER_MODE_UNAVAILABLE") ||
-                          (error.status === 503 &&
-                            error.code === "REAUTHENTICATION_UNAVAILABLE"))
-                      ? "unavailable"
-                      : "error",
+                  : // The endpoint answers a wrong password with this code.
+                    error instanceof ApiError &&
+                      error.status === 403 &&
+                      error.code === "RECENT_AUTH_REQUIRED"
+                    ? "invalid_password"
+                    : error instanceof ApiError && error.status === 429
+                      ? "rate_limited"
+                      : error instanceof ApiError &&
+                          ((error.status === 409 &&
+                            error.code === "PROVIDER_MODE_UNAVAILABLE") ||
+                            (error.status === 503 &&
+                              error.code === "REAUTHENTICATION_UNAVAILABLE"))
+                        ? "unavailable"
+                        : "error",
         });
       }
     },

@@ -59,6 +59,9 @@ export const segmentColors: Record<FinancialFlowSegmentId, string> = {
   pending: "bg-admin-pending",
   refunded: "bg-admin-danger",
   available: "bg-admin-success",
+  // Never shown together with "unconfirmed": both are the couple's money
+  // that cannot be withdrawn yet.
+  providerPending: "bg-admin-success/40",
   unconfirmed: "bg-admin-success/40",
 };
 

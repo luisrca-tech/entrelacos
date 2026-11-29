@@ -4,6 +4,7 @@ import { act, createElement, createRef, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../lib/apiClient";
 import {
   FinancialReauthenticationForm,
   type FinancialReauthenticationHandle,
@@ -182,6 +183,84 @@ describe("financial password confirmation form", () => {
       await act(async () => root.unmount());
       node.remove();
       success.mockRestore();
+    }
+  });
+  it("explains a wrong password inside the withdrawal dialog and allows a retry", async () => {
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    const node = document.createElement("div");
+    document.body.append(node);
+    const root = createRoot(node);
+    const ref = createRef<FinancialReauthenticationHandle>();
+    const token = `fr1.cHJvb2Y.${"A".repeat(43)}`;
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(403, "RECENT_AUTH_REQUIRED"))
+      .mockResolvedValueOnce({
+        reauthenticationToken: token,
+        expiresAt: new Date(now + 180000).toISOString(),
+      });
+    const failure = vi.spyOn(toast, "error");
+    const submit = async (password: string) => {
+      const input = document.querySelector<HTMLInputElement>(
+        '[role="dialog"] input[type="password"]',
+      );
+      if (!input) throw Error("Missing password dialog");
+      input.value = password;
+      await act(async () =>
+        input
+          .closest("form")
+          ?.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          ),
+      );
+    };
+    try {
+      await act(async () =>
+        root.render(
+          createElement(FinancialReauthenticationForm, {
+            ...scope,
+            action: "REQUEST_WITHDRAWAL",
+            guard,
+            request,
+            now: () => now,
+            ref,
+            dialog: true,
+            feedback: "toast",
+          }),
+        ),
+      );
+      await act(async () =>
+        node.querySelector<HTMLButtonElement>("button")?.click(),
+      );
+      await submit("wrong-password");
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog?.querySelector('[role="alert"]')?.textContent).toBe(
+        "Senha incorreta. Tente novamente.",
+      );
+      const input = dialog?.querySelector<HTMLInputElement>(
+        'input[type="password"]',
+      );
+      expect(input?.disabled).toBe(false);
+      expect(input?.value).toBe("");
+      expect(
+        dialog?.querySelector<HTMLButtonElement>('button[type="submit"]')
+          ?.disabled,
+      ).toBe(false);
+      expect(failure).not.toHaveBeenCalled();
+      expect(ref.current?.consumeProof()).toBeNull();
+      await submit("right-password");
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await act(async () => {
+        expect(ref.current?.consumeProof()).toBe(token);
+      });
+    } finally {
+      await act(async () => root.unmount());
+      node.remove();
+      failure.mockRestore();
     }
   });
   it.each(["CONFIGURE_RECEIVING", "REQUEST_WITHDRAWAL"] as const)(
