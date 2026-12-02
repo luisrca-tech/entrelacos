@@ -777,6 +777,9 @@ async function requestPair(
   requestId: string,
   mode: "sandbox" | "live",
   lock = false,
+  // Sealing only closes an uncreated request in this database. It may close an
+  // abandoned preview of a previous provider's account; nothing else may.
+  closing = false,
 ): Promise<{
   association: Association | null;
   native: WithdrawalReservationRecord | null;
@@ -821,7 +824,7 @@ async function requestPair(
       account.id !== accountId ||
       account.siteId !== authority.actor.siteId ||
       account.environment !== mode ||
-      account.provider !== "PAGARME" ||
+      (account.provider !== "PAGARME" && !closing) ||
       account.operatorUserId !== authority.actor.userId
     )
       return fail("RECIPIENT_REQUIRED", 403);
@@ -1073,16 +1076,22 @@ async function allNative(
   if (used.size !== operations.rows.length) return fail();
   return result;
 }
-async function unresolvedScope(
+/**
+ * Counts unresolved financial facts that block a NEW withdrawal hold for this
+ * operator. Only Pagar.me accounts count: a previous provider's leftovers can
+ * no longer be resolved by any worker and do not move the Pagar.me balance.
+ * Exported for database tests only.
+ */
+export async function unresolvedScope(
   reader: Reader,
   actor: FinancialActor,
   environment: string,
 ): Promise<number> {
   const result = await reader.execute(sql`SELECT (
-    (SELECT COUNT(*) FROM ${financialEventInbox} ev INNER JOIN ${receivingAccount} a ON a.id=ev.account_id AND a.site_id=ev.site_id AND a.environment=ev.environment WHERE ev.site_id=${actor.siteId} AND ev.environment=${environment} AND a.operator_user_id=${actor.userId} AND ev.authenticated_at IS NOT NULL AND ev.state<>'PROCESSED' AND ev.event_type ~ '^(PAYMENT|CHECKOUT|TRANSFER|REFUND|ORDER|CHARGE)_') +
-    (SELECT COUNT(*) FROM ${financialOperation} op INNER JOIN ${receivingAccount} a ON a.id=op.account_id AND a.site_id=op.site_id AND a.environment=op.environment WHERE op.site_id=${actor.siteId} AND op.environment=${environment} AND a.operator_user_id=${actor.userId} AND op.state='UNKNOWN') +
-    (SELECT COUNT(*) FROM ${withdrawalIntent} w INNER JOIN ${receivingAccount} a ON a.id=w.account_id AND a.site_id=w.site_id AND a.environment=w.environment WHERE w.site_id=${actor.siteId} AND w.environment=${environment} AND w.operator_user_id=${actor.userId} AND a.operator_user_id=${actor.userId} AND w.state='UNKNOWN') +
-    (SELECT COUNT(*) FROM ${giftPaymentRecord} p INNER JOIN ${receivingAccount} a ON a.id=p.account_id AND a.site_id=p.site_id AND a.environment=p.environment WHERE p.site_id=${actor.siteId} AND p.environment=${environment} AND a.operator_user_id=${actor.userId} AND ${unresolvedGiftPaymentSql})
+    (SELECT COUNT(*) FROM ${financialEventInbox} ev INNER JOIN ${receivingAccount} a ON a.id=ev.account_id AND a.site_id=ev.site_id AND a.environment=ev.environment WHERE ev.site_id=${actor.siteId} AND ev.environment=${environment} AND a.operator_user_id=${actor.userId} AND a.provider='PAGARME' AND ev.authenticated_at IS NOT NULL AND ev.state<>'PROCESSED' AND ev.event_type ~ '^(PAYMENT|CHECKOUT|TRANSFER|REFUND|ORDER|CHARGE)_') +
+    (SELECT COUNT(*) FROM ${financialOperation} op INNER JOIN ${receivingAccount} a ON a.id=op.account_id AND a.site_id=op.site_id AND a.environment=op.environment WHERE op.site_id=${actor.siteId} AND op.environment=${environment} AND a.operator_user_id=${actor.userId} AND a.provider='PAGARME' AND op.state='UNKNOWN') +
+    (SELECT COUNT(*) FROM ${withdrawalIntent} w INNER JOIN ${receivingAccount} a ON a.id=w.account_id AND a.site_id=w.site_id AND a.environment=w.environment WHERE w.site_id=${actor.siteId} AND w.environment=${environment} AND w.operator_user_id=${actor.userId} AND a.operator_user_id=${actor.userId} AND a.provider='PAGARME' AND w.state='UNKNOWN') +
+    (SELECT COUNT(*) FROM ${giftPaymentRecord} p INNER JOIN ${receivingAccount} a ON a.id=p.account_id AND a.site_id=p.site_id AND a.environment=p.environment WHERE p.site_id=${actor.siteId} AND p.environment=${environment} AND a.operator_user_id=${actor.userId} AND a.provider='PAGARME' AND ${unresolvedGiftPaymentSql})
   )::text AS "scopeUnresolvedCount"`);
   if (result.rows.length !== 1) return fail();
   return safeCount(result.rows[0].scopeUnresolvedCount);
@@ -1645,7 +1654,14 @@ export function createWithdrawalReservationRepository(
               true,
               requestId,
             );
-            let pair = await requestPair(tx, authority, requestId, mode, true);
+            let pair = await requestPair(
+              tx,
+              authority,
+              requestId,
+              mode,
+              true,
+              true,
+            );
             let revision = await scopeRevision(
               tx,
               authority.actor.siteId,
@@ -2015,7 +2031,7 @@ export function createWithdrawalReservationRepository(
             let balanceEffectsAfterObservationCount: number | null = null;
             let requireReceiving = (_at: Date): void => {};
             const requireResolvedOwnScope = async (): Promise<void> => {
-              // A NEW hold is denied by uncertainty in any retained account of
+              // A NEW hold is denied by uncertainty in any Pagar.me account of
               // this operator/site/environment, including UNKNOWN intent state
               // while the corresponding operation still says REQUESTED. Replay
               // and existing-only recovery do not invoke this creation gate.

@@ -28,6 +28,12 @@ import {
   readReceivingProvisioningRecord,
 } from "./receivingNomination";
 
+function required<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined)
+    throw new Error("Missing test fixture value");
+  return value;
+}
+
 const now = new Date("2026-10-12T12:00:00.000Z");
 
 describe("canonical nomination first request identity", () => {
@@ -1186,12 +1192,12 @@ describe("independent original holder evidence", () => {
         policyVersion: "foreign",
         requestId: "foreign",
       });
-      values.recentAuth.authenticatedAt!.setTime(0);
+      required(values.recentAuth.authenticatedAt).setTime(0);
       Object.assign(values.options, {
         policyVersion: "foreign",
         now: () => new Date(0),
       });
-      Object.assign(values.options.admission!, {
+      Object.assign(required(values.options.admission), {
         issuerId: "foreign",
         readAuthority: foreignRead,
       });
@@ -1243,7 +1249,7 @@ describe("independent original holder evidence", () => {
       } catch {
         mutationRejected = true;
       }
-      Object.assign(values.options.admission!, {
+      Object.assign(required(values.options.admission), {
         readAuthority: () => Promise.resolve(null),
       });
       return pending.promise;
@@ -1287,7 +1293,7 @@ describe("original native authentication capture", () => {
     values.options.now = () => {
       if (!invoked) {
         invoked = true;
-        values.recentAuth.authenticatedAt!.setTime(0);
+        required(values.recentAuth.authenticatedAt).setTime(0);
         Object.assign(values.recentAuth, { sessionId: "foreign" });
       }
       return new Date(now);
@@ -1297,9 +1303,13 @@ describe("original native authentication capture", () => {
   it("uses native Date values instead of a shadowed authentication getTime", async () => {
     const values = fixture();
     const shadow = vi.fn(() => 0);
-    Object.defineProperty(values.recentAuth.authenticatedAt!, "getTime", {
-      value: shadow,
-    });
+    Object.defineProperty(
+      required(values.recentAuth.authenticatedAt),
+      "getTime",
+      {
+        value: shadow,
+      },
+    );
     expect(await nominate(values)).toEqual(values.custody[0].context.draft);
     expect(shadow).not.toHaveBeenCalled();
   });
@@ -1447,7 +1457,7 @@ describe("genuine nomination settlement metadata", () => {
       let calls = 0;
       let originalReservation: ReceivingNominationSnapshot | null = null;
       if (stage === "authority")
-        Object.assign(values.options.admission!, {
+        Object.assign(required(values.options.admission), {
           readAuthority: () => {
             calls++;
             delivered = gate.promise;
@@ -1504,7 +1514,7 @@ describe("genuine nomination settlement metadata", () => {
       const decoration = poisonSettlementMetadata(gate.promise, kind);
       let delivered: Promise<unknown> | null = null;
       let calls = 0;
-      Object.assign(values.options.admission!, {
+      Object.assign(required(values.options.admission), {
         readAuthority: () => {
           calls++;
           delivered = gate.promise;
@@ -1543,7 +1553,7 @@ describe("genuine nomination settlement metadata", () => {
       const values = fixture();
       const gate = nativeSettlementGate<unknown>();
       let delivered: Promise<unknown> | null = null;
-      Object.assign(values.options.admission!, {
+      Object.assign(required(values.options.admission), {
         readAuthority: () => {
           delivered = gate.promise;
           return gate.promise;
@@ -1579,7 +1589,7 @@ describe("freshness after observable native settlement", () => {
       let delivered: Promise<unknown> | null = null;
       let original: ReceivingNominationSnapshot | null = null;
       if (stage === "authority")
-        Object.assign(values.options.admission!, {
+        Object.assign(required(values.options.admission), {
           readAuthority: () => {
             delivered = gate.promise;
             return gate.promise;

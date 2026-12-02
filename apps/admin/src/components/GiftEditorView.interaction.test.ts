@@ -61,7 +61,7 @@ async function enter(input: HTMLInputElement, value: string) {
 async function mount(gifts: GiftItem[] = [gift]) {
   const callbacks = {
     onRetry: vi.fn(),
-    onCreate: vi.fn(async () => {}),
+    onCreate: vi.fn(async () => undefined),
     onUpdate: vi.fn(async () => {}),
     onPublication: vi.fn(async () => {}),
     onReorder: vi.fn(async () => {}),
@@ -327,7 +327,7 @@ describe("focused gift catalog", () => {
           gifts,
           renderPreview,
           onRetry: vi.fn(),
-          onCreate: vi.fn(async () => {}),
+          onCreate: vi.fn(async () => undefined),
           onUpdate: vi.fn(async () => {}),
           onPublication: vi.fn(async () => {}),
           onReorder: vi.fn(async () => {}),

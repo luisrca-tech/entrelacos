@@ -60,7 +60,7 @@ export type GiftEditorViewProps = {
   busy?: boolean;
   onRetry: () => void;
   /** Resolves with the created gift so a kept photo can be attached to it. */
-  onCreate: (input: GiftCreateInput) => Promise<GiftItem | void>;
+  onCreate: (input: GiftCreateInput) => Promise<GiftItem | undefined>;
   /** Uploads and attaches a photo to an existing gift. */
   onUploadPhoto?: (giftId: string, file: File, alt: string) => Promise<void>;
   onUpdate: (giftId: string, input: GiftUpdateInput) => Promise<void>;

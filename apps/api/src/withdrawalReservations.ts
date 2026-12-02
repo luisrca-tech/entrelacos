@@ -212,6 +212,23 @@ export type WithdrawalStoredPresentation = Omit<
   WithdrawalVerifiedPresentation,
   "amountCents" | "currency"
 >;
+/**
+ * Reviewed Pix payout stored by the previous ASAAS custody. Pagar.me consents
+ * never carry it; it is read only so that legacy requests stay readable with
+ * their original hash.
+ */
+export interface LegacyWithdrawalPayout {
+  destinationId: string;
+  destinationVersion: number;
+  configurationHash: string;
+  reviewId: string;
+  holderId: string;
+  holderConsentId: string;
+  acceptThirdParty: boolean;
+  keyType: "CPF" | "CNPJ" | "EMAIL" | "PHONE" | "EVP";
+  maskedKey: string;
+  ownerName: string;
+}
 export interface WithdrawalConsentSnapshot {
   preview: WithdrawalPreview;
   scope: WithdrawalFeeScope;
@@ -224,6 +241,7 @@ export interface WithdrawalConsentSnapshot {
     evidenceObservedAt: string;
     bankObservedAt: string;
     operatorProfileUpdatedAt: string;
+    payout?: LegacyWithdrawalPayout;
   };
   feeQuote: WithdrawalReservationSnapshot["feeQuote"];
 }
@@ -232,6 +250,53 @@ export interface WithdrawalConsentRecord {
   previewHash: string;
   requestRevision: "1" | "2";
   state: "OPEN" | "COMMITTED" | "SEALED_NOT_CREATED";
+}
+
+const legacyPayoutKeys = [
+  "destinationId",
+  "destinationVersion",
+  "configurationHash",
+  "reviewId",
+  "holderId",
+  "holderConsentId",
+  "acceptThirdParty",
+  "keyType",
+  "maskedKey",
+  "ownerName",
+] as const;
+function readLegacyWithdrawalPayout(value: unknown): LegacyWithdrawalPayout {
+  const raw = exact(value, [...legacyPayoutKeys]);
+  for (const key of [
+    "destinationId",
+    "reviewId",
+    "holderId",
+    "holderConsentId",
+  ] as const)
+    id(raw[key]);
+  if (
+    !Number.isSafeInteger(raw.destinationVersion) ||
+    (raw.destinationVersion as number) < 1 ||
+    typeof raw.configurationHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(raw.configurationHash) ||
+    typeof raw.acceptThirdParty !== "boolean" ||
+    !["CPF", "CNPJ", "EMAIL", "PHONE", "EVP"].includes(String(raw.keyType)) ||
+    [raw.maskedKey, raw.ownerName].some(
+      (text) =>
+        typeof text !== "string" ||
+        !text.trim() ||
+        text.length > 120 ||
+        [...text].some(
+          (character) =>
+            character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+        ),
+    ) ||
+    !(raw.maskedKey as string).includes("***")
+  )
+    return deny("WITHDRAWAL_UNAVAILABLE");
+  // Same key order as the original custody, so the stored hash still matches.
+  return Object.freeze(
+    Object.fromEntries(legacyPayoutKeys.map((key) => [key, raw[key]])),
+  ) as unknown as LegacyWithdrawalPayout;
 }
 
 function canonicalStoredInstant(value: unknown): string {
@@ -286,6 +351,7 @@ export function readWithdrawalConsentSnapshot(
     const operatorUserId = id(raw.operatorUserId);
     const recipientReference = reference(raw.recipientReference);
     const p = exact(raw.presentation, [
+      ...(Object.hasOwn(record(raw.presentation), "payout") ? ["payout"] : []),
       ...Object.keys(scope),
       "source",
       "verification",
@@ -328,6 +394,9 @@ export function readWithdrawalConsentSnapshot(
       operatorProfileUpdatedAt: canonicalStoredInstant(
         p.operatorProfileUpdatedAt,
       ),
+      ...(p.payout === undefined
+        ? {}
+        : { payout: readLegacyWithdrawalPayout(p.payout) }),
       maskedDestination: preview.maskedDestination,
       operatorDisplayName: preview.operatorDisplayName,
     };
@@ -363,7 +432,11 @@ export function readWithdrawalConsentSnapshot(
       (f.feeSemantics !== undefined &&
         f.feeSemantics !== "MAXIMUM" &&
         f.feeSemantics !== "MAXIMUM_WITH_MINIMUM_NET") ||
-      preview.payoutRecipientName !== undefined ||
+      (presentation.payout === undefined
+        ? preview.payoutRecipientName !== undefined
+        : preview.payoutRecipientName !== presentation.payout.ownerName ||
+          preview.maskedDestination !==
+            `Pix ${presentation.payout.keyType}: ${presentation.payout.maskedKey}`) ||
       feeQuote.policyVersion !== preview.policyVersion ||
       !["provider", "simulation"].includes(feeQuote.provenance) ||
       (feeQuote.provenance === "simulation" && preview.mode !== "sandbox") ||

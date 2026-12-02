@@ -133,10 +133,10 @@ export function createPanelActorOwner(
           throw new Error("Invalid administrative session");
         if (expiresAt <= current) throw new ApiError(401, "UNAUTHORIZED");
         if (
-          retained &&
+          retained?.actor &&
           JSON.stringify(actor) === JSON.stringify(retained.actor)
         )
-          return retained.actor!;
+          return retained.actor;
         const immutable = immutableActor(actor);
         if (timer !== null) clearTimeout(timer);
         timer = null;

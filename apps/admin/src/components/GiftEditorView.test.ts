@@ -61,7 +61,7 @@ const gifts: GiftItem[] = [
 
 const callbacks = () => ({
   onRetry: vi.fn(),
-  onCreate: vi.fn(async (_input: GiftCreateInput) => {}),
+  onCreate: vi.fn(async (_input: GiftCreateInput) => undefined),
   onUpdate: vi.fn(async (_giftId: string, _input: GiftUpdateInput) => {}),
   onPublication: vi.fn(
     async (_giftId: string, _state: GiftItem["publicationState"]) => {},
