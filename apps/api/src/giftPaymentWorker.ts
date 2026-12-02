@@ -6,6 +6,7 @@ import type { GiftCheckoutIdentity } from "./giftCheckouts";
 import type { GiftPaymentInboxClaim } from "./giftPaymentInboxRepository";
 import type { GiftPaymentPostingRepository } from "./giftPaymentPostingRepository";
 import { GIFT_PAYMENT_RECONCILE_AFTER_MS } from "./giftPaymentReconciliation";
+import { logObservabilityEvent } from "./observability";
 import { PagarmeRejectedError } from "./pagarmeHttpClient";
 import type {
   PagarmeOrderClient,
@@ -75,6 +76,14 @@ export interface GiftPaymentWorkerOptions {
     accountId: string;
     environment: "sandbox" | "live";
   }): Promise<void>;
+  /** Receives PII-free operational events; defaults to the structured log. */
+  observe?(event: {
+    level: "warn";
+    event: "anticipation_check_schedule_failed";
+    operation: "scheduleAnticipationCheck";
+    siteId: string;
+    errorCode: "ANTICIPATION_CHECK_UNAVAILABLE";
+  }): void;
   now(): Date;
 }
 
@@ -166,6 +175,8 @@ export function createGiftPaymentWorker(
           throw new Deferred("PROVIDER_READ_UNAVAILABLE");
         }
         if (options.scheduleAnticipationCheck) {
+          // Best effort, like the check scheduled at recipient creation: the
+          // event never retries or dead-letters because of it.
           try {
             await options.scheduleAnticipationCheck({
               siteId: claim.siteId,
@@ -173,7 +184,17 @@ export function createGiftPaymentWorker(
               environment: claim.environment,
             });
           } catch {
-            throw new Deferred("ANTICIPATION_CHECK_UNAVAILABLE");
+            try {
+              (options.observe ?? logObservabilityEvent)({
+                level: "warn",
+                event: "anticipation_check_schedule_failed",
+                operation: "scheduleAnticipationCheck",
+                siteId: claim.siteId,
+                errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
+              });
+            } catch {
+              /* Logging never changes the event outcome. */
+            }
           }
         }
         await options.inbox.complete(claim, null);

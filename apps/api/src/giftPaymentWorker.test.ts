@@ -80,6 +80,7 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
   };
   const refreshReceiving = vi.fn(async () => {});
   const scheduleAnticipationCheck = vi.fn(async () => {});
+  const observe = vi.fn();
   const worker = createGiftPaymentWorker({
     inbox,
     checkouts,
@@ -87,6 +88,7 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
     posting,
     refreshReceiving,
     scheduleAnticipationCheck,
+    observe,
     now: () => new Date("2026-11-18T12:04:00.000Z"),
   });
   return {
@@ -97,6 +99,7 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
     checkouts,
     refreshReceiving,
     scheduleAnticipationCheck,
+    observe,
   };
 }
 
@@ -230,22 +233,29 @@ describe("gift payment worker", () => {
     );
   });
 
-  it("retries recipient.updated when scheduling the check fails", async () => {
+  it("completes recipient.updated and logs when scheduling the check fails", async () => {
     const values = harness(
       claim({
         eventType: "RECIPIENT_UPDATED",
         payload: { accountId: "rp_fixtureRecipient01" },
       }),
     );
-    values.scheduleAnticipationCheck.mockRejectedValueOnce(new Error("down"));
-    expect(await values.worker.processNextReceivedPayment()).toEqual({
-      kind: "RETRY",
-    });
-    expect(values.inbox.complete).not.toHaveBeenCalled();
-    expect(values.inbox.defer).toHaveBeenCalledWith(
-      expect.anything(),
-      "ANTICIPATION_CHECK_UNAVAILABLE",
+    values.scheduleAnticipationCheck.mockRejectedValueOnce(
+      new Error("relation does not exist"),
     );
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "OBSERVED",
+    });
+    // Best effort: the event never retries or dead-letters for the check.
+    expect(values.inbox.complete).toHaveBeenCalledOnce();
+    expect(values.inbox.defer).not.toHaveBeenCalled();
+    expect(values.observe).toHaveBeenCalledExactlyOnceWith({
+      level: "warn",
+      event: "anticipation_check_schedule_failed",
+      operation: "scheduleAnticipationCheck",
+      siteId: "site-1",
+      errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
+    });
   });
 
   it("is idle without events", async () => {

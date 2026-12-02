@@ -21,6 +21,7 @@ import {
   type ScheduledQueueProcessor,
   SETTLEMENT_CHECK_LEASE_MS,
 } from "./financialWorkSchedule";
+import { logObservabilityEvent } from "./observability";
 import { PagarmeRejectedError } from "./pagarmeHttpClient";
 import type { PagarmeRecipientClient } from "./pagarmeRecipientClient";
 import { scheduleRecipientAnticipationCheckNow } from "./recipientAnticipationCheck";
@@ -60,6 +61,117 @@ export async function insertCardSettlement(
       ${firstCardSettlementCheckAt(expectedReleaseOn).toISOString()}::timestamptz, ${at}::timestamptz, ${at}::timestamptz)
     ON CONFLICT (payment_id) DO NOTHING RETURNING id`);
   return result.rows.length === 1;
+}
+
+/**
+ * Inserts the release check of every credited card payment of the
+ * environment that has none: the same selection as the 0034 backfill. It
+ * covers credits posted while the table was missing (API deployed before
+ * Database CD) or by an older API after the migration ran. Idempotent;
+ * returns the number of rows inserted. Throws while the table is missing.
+ */
+export async function sweepMissingCardSettlements(
+  executor: Executor,
+  options: { environment: Environment; now: Date },
+): Promise<number> {
+  const result = await executor.execute(sql`WITH missing AS (
+      SELECT p.id, p.site_id, p.account_id, p.environment, p.provider_payment_reference,
+        p.split_provider_reference, p.observed_at,
+        (SELECT d::date FROM generate_series(
+            ((p.observed_at AT TIME ZONE 'America/Sao_Paulo')::date + 1)::timestamp,
+            ((p.observed_at AT TIME ZONE 'America/Sao_Paulo')::date + 7)::timestamp,
+            interval '1 day') AS d
+          WHERE extract(isodow FROM d) < 6 ORDER BY d OFFSET 1 LIMIT 1) AS expected_release_on
+      FROM gift_payment_record p
+      JOIN gift_order o ON o.site_id = p.site_id AND o.account_id = p.account_id
+        AND o.environment = p.environment AND o.id = p.order_id
+      JOIN gift_quote_record q ON q.site_id = o.site_id AND q.account_id = o.account_id
+        AND q.environment = o.environment AND q.id = o.quote_id
+      JOIN receiving_account a ON a.site_id = p.site_id AND a.id = p.account_id
+        AND a.environment = p.environment
+      WHERE p.environment = ${options.environment} AND a.provider = 'PAGARME' AND q.method = 'CREDIT_CARD'
+        AND p.verification_status = 'VERIFIED' AND p.provider_status = 'RECEIVED'
+        AND p.observed_at IS NOT NULL AND p.anticipation_cents IS NOT NULL
+        AND p.recipient_net_cents IS NOT NULL
+        AND p.split_provider_reference IS NOT NULL AND length(trim(p.split_provider_reference)) > 0
+        AND NOT EXISTS (SELECT 1 FROM ${giftCardSettlement} s WHERE s.payment_id = p.id)
+        AND EXISTS (SELECT 1 FROM financial_ledger_entry l
+          WHERE l.site_id = p.site_id AND l.account_id = p.account_id AND l.environment = p.environment
+            AND l.payment_id = p.id AND l.kind = 'GIFT_RECEIVED' AND l.direction = 'CREDIT'))
+    INSERT INTO ${giftCardSettlement} (id, site_id, account_id, environment, payment_id, charge_reference,
+      recipient_reference, captured_at, expected_release_on, next_check_at)
+    SELECT gen_random_uuid()::text, m.site_id, m.account_id, m.environment, m.id, m.provider_payment_reference,
+      m.split_provider_reference, m.observed_at, m.expected_release_on,
+      GREATEST(${options.now.toISOString()}::timestamptz,
+        (m.expected_release_on + time '10:00') AT TIME ZONE 'America/Sao_Paulo')
+    FROM missing m
+    ON CONFLICT (payment_id) DO NOTHING RETURNING id`);
+  return result.rows.length;
+}
+
+/**
+ * Runs the catch-up sweep on the first worker cycle and, after a failure
+ * (e.g. the table is not migrated yet), again on a later cycle at most every
+ * `retryAfterMs`. It never throws into the loop.
+ */
+export function createCardSettlementCatchUp(options: {
+  run(): Promise<number>;
+  now(): Date;
+  retryAfterMs: number;
+  observe?(event: {
+    level: "info" | "warn";
+    event: "card_settlement_sweep";
+    operation: "sweepMissingCardSettlements";
+    result: "inserted" | "failed";
+    count?: number;
+    errorCode?: "CARD_SETTLEMENT_UNAVAILABLE";
+  }): void;
+  onInserted?(): void;
+}) {
+  let done = false;
+  let retryAt = Number.NEGATIVE_INFINITY;
+  let running: Promise<void> | undefined;
+  const observe = options.observe ?? logObservabilityEvent;
+  function log(event: Parameters<NonNullable<typeof options.observe>>[0]) {
+    try {
+      observe(event);
+    } catch {
+      /* Logging never changes the sweep. */
+    }
+  }
+  return {
+    async maybeRun(): Promise<void> {
+      if (done || options.now().getTime() < retryAt) return;
+      running ??= (async () => {
+        try {
+          const count = await options.run();
+          done = true;
+          if (count > 0) {
+            log({
+              level: "info",
+              event: "card_settlement_sweep",
+              operation: "sweepMissingCardSettlements",
+              result: "inserted",
+              count,
+            });
+            options.onInserted?.();
+          }
+        } catch {
+          retryAt = options.now().getTime() + options.retryAfterMs;
+          log({
+            level: "warn",
+            event: "card_settlement_sweep",
+            operation: "sweepMissingCardSettlements",
+            result: "failed",
+            errorCode: "CARD_SETTLEMENT_UNAVAILABLE",
+          });
+        } finally {
+          running = undefined;
+        }
+      })();
+      await running;
+    },
+  };
 }
 
 export interface CardSettlementClaim {

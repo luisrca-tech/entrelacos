@@ -3,6 +3,7 @@ import {
   type CardSettlementClaim,
   type CardSettlementStore,
   type CardSettlementWrite,
+  createCardSettlementCatchUp,
   createCardSettlementProcessor,
 } from "./cardSettlementRepository";
 import { PagarmeUnknownOutcomeError } from "./pagarmeHttpClient";
@@ -227,5 +228,44 @@ describe("card settlement processor", () => {
     expect(store.claimNext).not.toHaveBeenCalled();
     expect(store.write).not.toHaveBeenCalled();
     expect(payables.listPayables).not.toHaveBeenCalled();
+  });
+});
+
+describe("card settlement catch-up sweep", () => {
+  it("runs once, retries a failure only after the interval and never throws", async () => {
+    let now = new Date("2026-12-03T13:00:00.000Z");
+    const run = vi
+      .fn<() => Promise<number>>()
+      .mockRejectedValueOnce(
+        new Error('relation "gift_card_settlement" does not exist'),
+      )
+      .mockResolvedValueOnce(2);
+    const observe = vi.fn();
+    const onInserted = vi.fn();
+    const catchUp = createCardSettlementCatchUp({
+      run,
+      now: () => now,
+      retryAfterMs: 600_000,
+      observe,
+      onInserted,
+    });
+    await expect(catchUp.maybeRun()).resolves.toBeUndefined();
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledOnce();
+    expect(observe).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        result: "failed",
+        errorCode: "CARD_SETTLEMENT_UNAVAILABLE",
+      }),
+    );
+    now = new Date(now.getTime() + 600_000);
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(onInserted).toHaveBeenCalledOnce();
+    expect(observe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ result: "inserted", count: 2 }),
+    );
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });

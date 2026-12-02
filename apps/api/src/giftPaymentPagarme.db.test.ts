@@ -27,7 +27,10 @@ import {
   expectedCardReleaseOn,
   firstCardSettlementCheckAt,
 } from "./cardSettlementCheck";
-import { createCardSettlementStore } from "./cardSettlementRepository";
+import {
+  createCardSettlementStore,
+  sweepMissingCardSettlements,
+} from "./cardSettlementRepository";
 import { resolveFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import { createFinancialOverviewRepository } from "./financialOverviewRepository";
 import { createGiftPaymentComposition } from "./giftPaymentComposition";
@@ -1146,6 +1149,53 @@ describe("card release and anticipation checks on PostgreSQL", () => {
       installments: [],
     });
     await app.close();
+  });
+
+  it("credits a card even when its release check cannot be written, and a later start-up sweep adds it once", async () => {
+    await parkCheckQueues();
+    // The API may be deployed before Database CD applies 0034.
+    await database().execute(
+      sql`ALTER TABLE gift_card_settlement RENAME TO gift_card_settlement_hidden`,
+    );
+    let card: Awaited<ReturnType<typeof creditedCard>>;
+    try {
+      card = await creditedCard();
+    } finally {
+      await database().execute(
+        sql`ALTER TABLE gift_card_settlement_hidden RENAME TO gift_card_settlement`,
+      );
+    }
+    const { fixture, app, payment } = card;
+    expect(await ledger(fixture.siteId)).toEqual([
+      expect.objectContaining({ kind: "GIFT_RECEIVED", direction: "CREDIT" }),
+    ]);
+    const inbox = await database()
+      .select({ state: financialEventInbox.state })
+      .from(financialEventInbox)
+      .where(eq(financialEventInbox.siteId, fixture.siteId));
+    expect(inbox.map((row) => row.state)).toEqual(["PROCESSED"]);
+    expect(await settlementOf(fixture.siteId)).toEqual([]);
+    await app.close();
+    // A later start runs the catch-up sweep on its first cycle.
+    const restarted = compose();
+    await drain(restarted.worker);
+    const rows = await settlementOf(fixture.siteId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      paymentId: payment.id,
+      state: "SCHEDULED",
+      expectedReleaseOn: card.expectedReleaseOn,
+      nextCheckAt: firstCardSettlementCheckAt(card.expectedReleaseOn),
+    });
+    await restarted.close();
+    // Running it again inserts nothing.
+    expect(
+      await sweepMissingCardSettlements(database(), {
+        environment: "sandbox",
+        now: new Date(),
+      }),
+    ).toBe(0);
+    expect(await settlementOf(fixture.siteId)).toHaveLength(1);
   });
 
   it("reaches RELEASED through ANTICIPATED with two Pagar.me reads", async () => {

@@ -9,8 +9,10 @@ import { receivingAccount, site } from "@entrelacos/database/schema";
 import { and, eq } from "drizzle-orm";
 import type { ApiOptions } from "./app";
 import {
+  createCardSettlementCatchUp,
   createCardSettlementProcessor,
   createCardSettlementStore,
+  sweepMissingCardSettlements,
 } from "./cardSettlementRepository";
 import { createGiftCheckoutRepository } from "./giftCheckoutRepository";
 import { createGiftCheckoutService } from "./giftCheckouts";
@@ -253,6 +255,14 @@ export function createGiftPaymentComposition(
     now,
     onRecipientCheckScheduled: () => anticipationChecks.markDue(),
   });
+  // Adds release checks missing because a credit was posted before 0034
+  // existed (or by an older API): first cycle, then retried while it fails.
+  const cardSettlementCatchUp = createCardSettlementCatchUp({
+    run: () => sweepMissingCardSettlements(db, { environment, now: now() }),
+    now,
+    retryAfterMs: 10 * 60_000,
+    onInserted: () => cardSettlements.markDue(),
+  });
   const worker = createGiftPaymentWorker({
     inbox,
     checkouts: checkoutRepository,
@@ -403,7 +413,9 @@ export function createGiftPaymentComposition(
           await Promise.allSettled([
             worker.processNextReceivedPayment(),
             reconciliation.processNextReceivedPayment(),
-            cardSettlements.processNext(),
+            cardSettlementCatchUp
+              .maybeRun()
+              .then(() => cardSettlements.processNext()),
             anticipationChecks.processNext(),
           ]),
         );
