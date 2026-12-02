@@ -233,7 +233,44 @@ describe("gift payment worker", () => {
     );
   });
 
-  it("completes recipient.updated and logs when scheduling the check fails", async () => {
+  it.each([
+    [
+      "the Postgres error",
+      Object.assign(new Error("undefined table"), { code: "42P01" }),
+    ],
+    [
+      "a query error wrapping it",
+      new Error("Failed query", {
+        cause: Object.assign(new Error("undefined table"), { code: "42P01" }),
+      }),
+    ],
+  ])(
+    "completes recipient.updated and logs when the check table is missing (%s)",
+    async (_label, error) => {
+      const values = harness(
+        claim({
+          eventType: "RECIPIENT_UPDATED",
+          payload: { accountId: "rp_fixtureRecipient01" },
+        }),
+      );
+      values.scheduleAnticipationCheck.mockRejectedValueOnce(error);
+      expect(await values.worker.processNextReceivedPayment()).toEqual({
+        kind: "OBSERVED",
+      });
+      // Migration 0034 not applied yet: the event does not retry for it.
+      expect(values.inbox.complete).toHaveBeenCalledOnce();
+      expect(values.inbox.defer).not.toHaveBeenCalled();
+      expect(values.observe).toHaveBeenCalledExactlyOnceWith({
+        level: "warn",
+        event: "anticipation_check_schedule_failed",
+        operation: "scheduleAnticipationCheck",
+        siteId: "site-1",
+        errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
+      });
+    },
+  );
+
+  it("retries recipient.updated when scheduling the check fails for another reason", async () => {
     const values = harness(
       claim({
         eventType: "RECIPIENT_UPDATED",
@@ -241,21 +278,17 @@ describe("gift payment worker", () => {
       }),
     );
     values.scheduleAnticipationCheck.mockRejectedValueOnce(
-      new Error("relation does not exist"),
+      Object.assign(new Error("connection terminated"), { code: "57P01" }),
     );
     expect(await values.worker.processNextReceivedPayment()).toEqual({
-      kind: "OBSERVED",
+      kind: "RETRY",
     });
-    // Best effort: the event never retries or dead-letters for the check.
-    expect(values.inbox.complete).toHaveBeenCalledOnce();
-    expect(values.inbox.defer).not.toHaveBeenCalled();
-    expect(values.observe).toHaveBeenCalledExactlyOnceWith({
-      level: "warn",
-      event: "anticipation_check_schedule_failed",
-      operation: "scheduleAnticipationCheck",
-      siteId: "site-1",
-      errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
-    });
+    expect(values.inbox.complete).not.toHaveBeenCalled();
+    expect(values.inbox.defer).toHaveBeenCalledWith(
+      expect.anything(),
+      "ANTICIPATION_CHECK_UNAVAILABLE",
+    );
+    expect(values.observe).not.toHaveBeenCalled();
   });
 
   it("is idle without events", async () => {

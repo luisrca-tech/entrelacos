@@ -89,6 +89,17 @@ export interface GiftPaymentWorkerOptions {
 
 export type { GiftCheckoutIdentity };
 
+/** Postgres `undefined_table` (SQLSTATE 42P01), possibly wrapped by Drizzle. */
+function isUndefinedTable(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (typeof current !== "object" || current === null) return false;
+    if ((current as { code?: unknown }).code === "42P01") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 class Deferred extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -175,15 +186,18 @@ export function createGiftPaymentWorker(
           throw new Deferred("PROVIDER_READ_UNAVAILABLE");
         }
         if (options.scheduleAnticipationCheck) {
-          // Best effort, like the check scheduled at recipient creation: the
-          // event never retries or dead-letters because of it.
+          // Only a missing table (API deployed before migration 0034) is
+          // skipped, so the event never retries or dead-letters for it; any
+          // other failure retries the event as before.
           try {
             await options.scheduleAnticipationCheck({
               siteId: claim.siteId,
               accountId: claim.accountId,
               environment: claim.environment,
             });
-          } catch {
+          } catch (error) {
+            if (!isUndefinedTable(error))
+              throw new Deferred("ANTICIPATION_CHECK_UNAVAILABLE");
             try {
               (options.observe ?? logObservabilityEvent)({
                 level: "warn",
