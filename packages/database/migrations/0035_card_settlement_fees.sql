@@ -1,0 +1,8 @@
+ALTER TABLE "gift_card_settlement" ADD COLUMN "couple_fee_cents" integer;--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD COLUMN "couple_net_cents" integer;--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD COLUMN "platform_amount_cents" integer;--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD COLUMN "platform_fee_cents" integer;--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD COLUMN "platform_anticipation_fee_cents" integer;--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD COLUMN "predicted_anticipation_days" integer[];--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD COLUMN "fees_observed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "gift_card_settlement" ADD CONSTRAINT "gift_card_settlement_fees_check" CHECK (("gift_card_settlement"."couple_fee_cents" IS NULL OR "gift_card_settlement"."couple_fee_cents" >= 0) AND ("gift_card_settlement"."couple_net_cents" IS NULL OR "gift_card_settlement"."couple_net_cents" >= 0) AND ("gift_card_settlement"."platform_amount_cents" IS NULL OR "gift_card_settlement"."platform_amount_cents" >= 0) AND ("gift_card_settlement"."platform_fee_cents" IS NULL OR "gift_card_settlement"."platform_fee_cents" >= 0) AND ("gift_card_settlement"."platform_anticipation_fee_cents" IS NULL OR "gift_card_settlement"."platform_anticipation_fee_cents" >= 0) AND ("gift_card_settlement"."predicted_anticipation_days" IS NULL OR (cardinality("gift_card_settlement"."predicted_anticipation_days") <= 12 AND 0 <= ALL("gift_card_settlement"."predicted_anticipation_days"))));
