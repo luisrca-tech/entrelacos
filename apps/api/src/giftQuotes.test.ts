@@ -914,3 +914,34 @@ describe("Sandbox buyer homologation quotes", () => {
     await expectDenied(v, "POLICY_UNAVAILABLE");
   });
 });
+
+describe("gift quote validity across the São Paulo day", () => {
+  it("expires a quote created at 23:58 in São Paulo at 00:00:00", async () => {
+    const v = fixture();
+    // 2026-12-01 23:58 in Brasília (UTC−03:00).
+    const late = new Date("2026-12-02T02:58:00.000Z");
+    v.dependencies.now = vi.fn(() => late);
+    v.context.evidence = v.context.evidence && {
+      ...v.context.evidence,
+      observedAt: new Date("2026-12-02T02:57:40.000Z"),
+      bankObservedAt: new Date("2026-12-02T02:57:40.000Z"),
+    };
+    v.pricing.observedAt = new Date("2026-12-02T02:57:40.000Z");
+    v.pricing.expiresAt = new Date("2026-12-02T03:10:00.000Z");
+    const quote = await createGiftQuoteService(v.dependencies).createQuote(
+      "site-one",
+      body,
+    );
+    expect(quote.expiresAt).toBe("2026-12-02T03:00:00.000Z");
+    expect(v.appended[0].expiresAt).toBe("2026-12-02T03:00:00.000Z");
+  });
+
+  it("keeps the five-minute validity earlier in the day", async () => {
+    const v = fixture();
+    const quote = await createGiftQuoteService(v.dependencies).createQuote(
+      "site-one",
+      body,
+    );
+    expect(quote.expiresAt).toBe("2026-10-12T12:05:00.000Z");
+  });
+});

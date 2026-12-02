@@ -4,6 +4,7 @@ import {
   type GiftInstallmentOption,
   type GiftQuote,
   type GiftV2Quote,
+  type GiftV2Schedule,
   getGiftCommissionCents,
   getGiftTariff,
   getGiftTariffTier,
@@ -12,6 +13,7 @@ import {
   giftMinimumInstallmentCents,
   giftPaymentMethodSchema,
   giftQuoteSchema,
+  LEGACY_TARIFF_VERSIONS,
   listGiftV2Options,
   quoteGiftV2,
 } from "@entrelacos/contracts";
@@ -36,6 +38,12 @@ export interface QuoteGiftAmountsInput {
   nominalCents: number;
   method: GiftQuote["method"];
   policy: GiftProcessingPolicy | null;
+  /**
+   * V2 card quotes: São Paulo civil day the quote is priced on, which sets
+   * the real anticipation schedule. Previews omit it and get the reference
+   * (minimum) card price.
+   */
+  pricedOn?: string;
 }
 
 export type GiftAmounts = Pick<
@@ -282,9 +290,15 @@ function quoteGiftV2PurchaseAmounts(
     policy.method !== input.method ||
     policy.commissionBasisPoints !== 200 ||
     policy.feeAllocation !== "BUYER_GROSS_UP" ||
-    policy.version !== GIFT_PLATFORM_TARIFFS.version
+    (policy.version !== GIFT_PLATFORM_TARIFFS.version &&
+      !LEGACY_TARIFF_VERSIONS.includes(policy.version))
   )
     return policyUnavailable();
+  // Stored quotes of a legacy version are re-read on the reference schedule.
+  const pricedOn =
+    policy.version === GIFT_PLATFORM_TARIFFS.version
+      ? input.pricedOn
+      : undefined;
   const fromQuote = (quote: GiftV2Quote) => ({
     nominalCents: quote.nominalCents,
     commissionCents: quote.commissionCents,
@@ -297,7 +311,16 @@ function quoteGiftV2PurchaseAmounts(
   });
   if (input.method === "PIX")
     return fromQuote(quoteGiftV2(nominalResult.data, "PIX", 1));
-  const card = listGiftV2Options(nominalResult.data).card;
+  let card: GiftV2Quote[];
+  try {
+    card = listGiftV2Options(
+      nominalResult.data,
+      pricedOn === undefined ? undefined : { pricedOn },
+    ).card;
+  } catch (error) {
+    if (error instanceof RangeError) return quoteInvalid();
+    throw error;
+  }
   const first = card[0];
   const selected = card.find(
     (quote) => quote.installmentCount === (installmentCount ?? 1),
@@ -336,14 +359,20 @@ export function platformTariffPolicy(
   };
 }
 
-/** Frozen couple amount C on the order split for a V2 quote. */
+/**
+ * Frozen couple amount C on the order split for a V2 quote, on the real
+ * schedule of `schedule.pricedOn` or, for legacy tariff versions, on the
+ * reference schedule.
+ */
 export function giftV2CoupleSplitCents(
   quote: Pick<GiftQuote, "nominalCents" | "method" | "installmentCount">,
+  schedule?: GiftV2Schedule,
 ): number {
   const v2 = quoteGiftV2(
     quote.nominalCents,
     quote.method,
     quote.installmentCount ?? 1,
+    schedule,
   );
   if (!v2.offered) return policyUnavailable();
   return v2.coupleSplitCents;

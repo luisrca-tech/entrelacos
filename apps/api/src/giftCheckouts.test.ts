@@ -7,12 +7,13 @@ import {
   type GiftCheckoutRepository,
   type GiftCheckoutReservation,
   giftCheckoutOrderBinding,
+  readGiftQuoteSnapshot,
 } from "./giftCheckouts";
 import {
   approvedReceivingContext,
   pagarmeQuoteSnapshot,
 } from "./giftPaymentTestFixtures";
-import type { GiftQuoteSnapshot } from "./giftQuotes";
+import { buildGiftV2Settlement, type GiftQuoteSnapshot } from "./giftQuotes";
 import {
   PagarmeRejectedError,
   PagarmeUnknownOutcomeError,
@@ -397,6 +398,30 @@ describe("gift checkout service (Pagar.me orders)", () => {
       createdAt: new Date(now.getTime() - 400_000),
       expiresAt: new Date(now.getTime() - 1),
     });
+    const { service, orders } = harness(snapshot);
+    expect(
+      await failure(service.createCheckout("site-1", input())),
+    ).toMatchObject({ status: 409, code: "QUOTE_EXPIRED" });
+    expect(orders.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("asks for a new quote when a live quote has a legacy tariff version", async () => {
+    const current = snapshotFor("PIX");
+    const legacyVersion = "pagarme-proposal-2026-11";
+    const quote = { ...current.quote, policyVersion: legacyVersion };
+    const snapshot = {
+      ...current,
+      quote,
+      pricing: {
+        ...current.pricing,
+        policy: { ...current.pricing.policy, version: legacyVersion },
+      },
+      settlement: buildGiftV2Settlement(quote),
+    } as GiftQuoteSnapshot;
+    // Still readable, so old payments keep their history.
+    expect(readGiftQuoteSnapshot(snapshot).quote.policyVersion).toBe(
+      legacyVersion,
+    );
     const { service, orders } = harness(snapshot);
     expect(
       await failure(service.createCheckout("site-1", input())),

@@ -13,11 +13,13 @@ import {
   giftQuoteSchema,
   publicGiftItemSchema,
 } from "@entrelacos/contracts";
+import { saoPauloCivilDate } from "./businessCalendar";
 import type { GiftCheckoutOrderBinding } from "./giftCheckoutLifecycle";
 import { quoteGiftAmounts, quoteGiftPurchaseAmounts } from "./giftMoney";
 import {
   type GiftQuoteReceivingContext,
   type GiftQuoteSnapshot,
+  giftQuotePricedOn,
   isPlatformAccountSplit,
   readGiftV2Settlement,
   type StoredGiftForQuote,
@@ -326,6 +328,7 @@ export function readGiftQuoteSnapshot(
     nominalCents: quote.data.nominalCents,
     method: quote.data.method,
     policy: pricing.policy,
+    pricedOn: giftQuotePricedOn(quote.data),
   };
   const amounts = quote.data.settlementVersion
     ? quoteGiftPurchaseAmounts(input, quote.data.installmentCount)
@@ -343,6 +346,12 @@ export function readGiftQuoteSnapshot(
   } catch {
     return fail("QUOTE_INVALID");
   }
+  // A quote priced on the real schedule must have been created that day.
+  if (
+    settlement?.pricedOn !== undefined &&
+    saoPauloCivilDate(new Date(value.createdAt)) !== settlement.pricedOn
+  )
+    return fail("QUOTE_INVALID");
   const receiving = {
     siteId: binding.siteId,
     provider: binding.provider,
@@ -574,6 +583,10 @@ export function createGiftCheckoutService(
           (quote.installmentCount ?? 1) !== body.data.installments
         )
           return fail("QUOTE_MISMATCH");
+        // A quote of a legacy tariff version stays readable but is not
+        // charged anymore: the guest quotes again on the current version.
+        if (quote.policyVersion !== GIFT_PLATFORM_TARIFFS.version)
+          return fail("QUOTE_EXPIRED");
         const context = structuredClone(
           await dependencies.loadReceivingContext(site.data),
         );

@@ -1,14 +1,18 @@
 import {
+  GIFT_PLATFORM_TARIFFS,
   type GiftItem,
   type GiftQuote,
   type GiftTariffTier,
   getGiftTariffTier,
+  getGiftV2AnticipationSchedule,
   giftMinimumNominalCents,
   giftQuoteInputSchema,
   giftQuoteSchema,
+  LEGACY_TARIFF_VERSIONS,
   type PublicGiftItem,
   publicGiftItemSchema,
 } from "@entrelacos/contracts";
+import { nextSaoPauloMidnight, saoPauloCivilDate } from "./businessCalendar";
 import {
   type GiftProcessingPolicy,
   giftV2CoupleSplitCents,
@@ -80,6 +84,25 @@ export interface GiftV2SettlementSnapshot {
   readonly recipientSplitCents: readonly number[];
   /** C: couple amount on the Pagar.me order split (Pix: the nominal). */
   readonly coupleSplitCents: number;
+  /**
+   * Current tariff version only (absent on legacy snapshots): São Paulo civil
+   * day the quote was priced on.
+   */
+  readonly pricedOn?: string;
+  /** Card only: D+2 settlement days, when the anticipation is credited. */
+  readonly anticipatedOn?: string;
+  /** Card only: effective anticipation days per installment (`days_i`). */
+  readonly anticipationDays?: readonly number[];
+}
+
+/**
+ * São Paulo civil day a quote was priced on. A quote expires by the next São
+ * Paulo midnight after its creation, so the instant just before `expiresAt`
+ * always falls on the creation day; the day is derived from the signed quote
+ * rather than trusted from the snapshot.
+ */
+export function giftQuotePricedOn(quote: Pick<GiftQuote, "expiresAt">): string {
+  return saoPauloCivilDate(new Date(Date.parse(quote.expiresAt) - 1));
 }
 
 /** Single dispatch point between V1 and V2 settlement (spec e.5). */
@@ -102,14 +125,41 @@ export function buildGiftV2Settlement(
   if (quote.settlementVersion !== "PLATFORM_ACCOUNT_SPLIT_V2")
     throw new Error("Quote is not a V2 quote");
   const count = quote.installmentCount ?? 1;
-  return {
+  const terms = {
     version: "PLATFORM_ACCOUNT_SPLIT_V2",
     tariffVersion: quote.policyVersion,
     tier: getGiftTariffTier(quote.method, count),
     anticipationCents: quote.anticipationCents ?? 0,
     recipientSplitCents: giftV2RecipientSplitCents(quote),
-    coupleSplitCents: giftV2CoupleSplitCents(quote),
+  } as const;
+  // Legacy tariff versions were priced on the reference schedule.
+  if (LEGACY_TARIFF_VERSIONS.includes(quote.policyVersion))
+    return { ...terms, coupleSplitCents: giftV2CoupleSplitCents(quote) };
+  if (quote.policyVersion !== GIFT_PLATFORM_TARIFFS.version)
+    throw new Error("Unknown V2 tariff version");
+  const pricedOn = giftQuotePricedOn(quote);
+  const coupleSplitCents = giftV2CoupleSplitCents(quote, { pricedOn });
+  if (quote.method === "PIX") return { ...terms, coupleSplitCents, pricedOn };
+  const schedule = getGiftV2AnticipationSchedule(pricedOn, count);
+  return {
+    ...terms,
+    coupleSplitCents,
+    pricedOn,
+    anticipatedOn: schedule.anticipatedOn,
+    anticipationDays: [...schedule.anticipationDays],
   };
+}
+
+function sameCents(
+  left: readonly number[] | undefined,
+  right: readonly number[] | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return (
+    Array.isArray(left) &&
+    left.length === right.length &&
+    left.every((cents, index) => cents === right[index])
+  );
 }
 
 export function readGiftV2Settlement(
@@ -128,11 +178,10 @@ export function readGiftV2Settlement(
     settlement.tier !== expected.tier ||
     settlement.anticipationCents !== expected.anticipationCents ||
     settlement.coupleSplitCents !== expected.coupleSplitCents ||
-    settlement.recipientSplitCents.length !==
-      expected.recipientSplitCents.length ||
-    settlement.recipientSplitCents.some(
-      (cents, index) => cents !== expected.recipientSplitCents[index],
-    )
+    !sameCents(settlement.recipientSplitCents, expected.recipientSplitCents) ||
+    settlement.pricedOn !== expected.pricedOn ||
+    settlement.anticipatedOn !== expected.anticipatedOn ||
+    !sameCents(settlement.anticipationDays, expected.anticipationDays)
   )
     throw new Error("V2 settlement does not match the quote");
   return expected;
@@ -200,16 +249,29 @@ function dateTime(value: Date | null): number {
   return value instanceof Date ? value.getTime() : Number.NaN;
 }
 
+/**
+ * A quote is valid for `quoteTtlMs` but never past the next São Paulo
+ * midnight, so its quote day (`pricedOn`) is also the capture day.
+ */
 function readQuoteClock(dependencies: GiftQuoteServiceDependencies) {
   const nowTime = dateTime(dependencies.now());
-  const deadlineTime = nowTime + dependencies.quoteTtlMs;
+  const ttlDeadlineTime = nowTime + dependencies.quoteTtlMs;
   if (
     !Number.isFinite(nowTime) ||
     !Number.isSafeInteger(dependencies.quoteTtlMs) ||
     dependencies.quoteTtlMs <= 0 ||
-    !Number.isSafeInteger(deadlineTime) ||
-    !Number.isFinite(new Date(deadlineTime).getTime())
+    !Number.isSafeInteger(ttlDeadlineTime) ||
+    !Number.isFinite(new Date(ttlDeadlineTime).getTime())
   ) {
+    return quoteInvalid();
+  }
+  let deadlineTime: number;
+  try {
+    deadlineTime = Math.min(
+      ttlDeadlineTime,
+      nextSaoPauloMidnight(new Date(nowTime)).getTime(),
+    );
+  } catch {
     return quoteInvalid();
   }
   const now = new Date(nowTime);
@@ -411,17 +473,18 @@ export function createGiftQuoteService(
         allocation,
       );
       const policy = { ...pricing.policy, feeAllocation: allocation } as const;
+      const expiresAt = new Date(
+        Math.min(deadlineTime, pricingExpiryTime),
+      ).toISOString();
       const amounts = quoteGiftPurchaseAmounts(
         {
           nominalCents: gift.data.nominalCents,
           method: body.data.method,
           policy,
+          pricedOn: giftQuotePricedOn({ expiresAt }),
         },
         body.data.installmentCount,
       );
-      const expiresAt = new Date(
-        Math.min(deadlineTime, pricingExpiryTime),
-      ).toISOString();
       const quote = giftQuoteSchema.safeParse({
         ...amounts,
         id: dependencies.generateId(),

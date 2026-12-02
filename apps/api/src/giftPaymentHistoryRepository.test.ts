@@ -618,21 +618,29 @@ function seedIndex(v: Awaited<ReturnType<typeof fixture>>, count: number) {
     });
   }
 }
-/** Turns the fixture into a credited Pagar.me 6x card order (one charge, V2). */
+/**
+ * Turns the fixture into a credited Pagar.me 6x card order (one charge, V2),
+ * priced under the legacy tariff version on the reference schedule: an old
+ * payment must keep reading with its original values.
+ */
 function cardOrderV2(v: Awaited<ReturnType<typeof fixture>>) {
   const stored = v.tables.gift_quote_record[0];
   const snapshot = stored.snapshot as Record<string, unknown> & {
     quote: Record<string, unknown>;
     pricing: Record<string, unknown>;
   };
-  const amounts = quoteGiftPurchaseAmounts(
-    {
-      nominalCents: 10000,
-      method: "CREDIT_CARD",
-      policy: platformTariffPolicy("CREDIT_CARD"),
-    },
-    6,
-  );
+  const legacyVersion = "pagarme-proposal-2026-11";
+  const amounts = {
+    ...quoteGiftPurchaseAmounts(
+      {
+        nominalCents: 10000,
+        method: "CREDIT_CARD",
+        policy: platformTariffPolicy("CREDIT_CARD"),
+      },
+      6,
+    ),
+    policyVersion: legacyVersion,
+  };
   Object.assign(snapshot.quote, amounts, {
     method: "CREDIT_CARD",
     settlementVersion: "PLATFORM_ACCOUNT_SPLIT_V2",
@@ -640,7 +648,7 @@ function cardOrderV2(v: Awaited<ReturnType<typeof fixture>>) {
   snapshot.settlement = buildGiftV2Settlement(snapshot.quote as never);
   Object.assign(snapshot.pricing, {
     provenance: "platform-tariff-table",
-    policy: platformTariffPolicy("CREDIT_CARD"),
+    policy: { ...platformTariffPolicy("CREDIT_CARD"), version: legacyVersion },
   });
   Object.assign(stored, {
     method: "CREDIT_CARD",
