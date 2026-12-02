@@ -772,6 +772,43 @@ describe("Pagar.me checkout, webhook and ledger on PostgreSQL", () => {
     await app.close();
   });
 
+  it("does not sweep a paid order of a previous provider's account", async () => {
+    const fixture = await receivingFixture();
+    const app = compose();
+    const { created, providerOrderId } = await checkout(
+      app,
+      fixture.siteId,
+      fixture.giftId,
+      "CREDIT_CARD",
+    );
+    await drain(app.worker);
+    expect(await ledger(fixture.siteId)).toHaveLength(1);
+    // The site moved on: this paid order now belongs to a legacy ASAAS
+    // account, which Pagar.me cannot read and no worker can resolve.
+    await database().execute(sql`UPDATE ${receivingAccount}
+      SET provider = 'ASAAS', is_current = false
+      WHERE id = ${fixture.accountId} AND site_id = ${fixture.siteId}`);
+    await database().execute(sql`UPDATE ${giftPaymentRecord}
+      SET created_at = now() - interval '2 days', observed_at = now() - interval '2 days'
+      WHERE site_id = ${fixture.siteId}`);
+    await database().execute(sql`UPDATE financial_operation
+      SET next_attempt_at = '2000-01-01T00:00:00Z'
+      WHERE id = ${created.checkoutId} AND site_id = ${fixture.siteId}`);
+    const inbox = () =>
+      database()
+        .select({ eventType: financialEventInbox.eventType })
+        .from(financialEventInbox)
+        .where(eq(financialEventInbox.siteId, fixture.siteId));
+    const before = await inbox();
+    app.pagarme.calls.length = 0;
+    await drain(app.worker);
+    expect(
+      app.pagarme.calls.filter((call) => call.includes(providerOrderId)),
+    ).toEqual([]);
+    expect(await inbox()).toEqual(before);
+    await app.close();
+  });
+
   it("reconciles a checkout pending for more than 10 minutes through GET /orders/{id}", async () => {
     const fixture = await receivingFixture();
     let clock = new Date();

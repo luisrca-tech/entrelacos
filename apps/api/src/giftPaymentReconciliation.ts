@@ -8,6 +8,7 @@ import {
   financialOperation,
   giftCheckoutAttempt,
   giftPaymentRecord,
+  receivingAccount,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
 import { readFinancialWorkDueAt } from "./financialWorkSchedule";
@@ -125,8 +126,17 @@ const paymentOf = sql`LEFT JOIN LATERAL (SELECT min(p.created_at) AS "paidAt",
   WHERE p.order_id = op.order_id AND p.site_id = op.site_id AND p.account_id = op.account_id
     AND p.environment = op.environment) pay ON true`;
 
+/**
+ * Only Pagar.me can answer GET /orders/{id}. A previous provider's checkout
+ * stays as history: it is neither re-read nor scheduled.
+ */
+const pagarmeAccount = sql`EXISTS (SELECT 1 FROM ${receivingAccount} ra
+  WHERE ra.id = op.account_id AND ra.site_id = op.site_id
+    AND ra.environment = op.environment AND ra.provider = 'PAGARME')`;
+
 function eligible(environment: string, now: string, staleAfterMs: number) {
   return sql`op.environment = ${environment} AND op.kind = 'CHECKOUT_CREATE'
+    AND ${pagarmeAccount}
     AND (
       (pay."paidAt" IS NULL
         AND op.created_at <= ${now}::timestamptz - make_interval(secs => ${secs(staleAfterMs)})
@@ -206,6 +216,7 @@ export function createGiftPaymentReconciliation(
           ELSE GREATEST(op.next_attempt_at, pay."paidAt" + make_interval(secs => ${secs(GIFT_PAYMENT_REVERSAL_SWEEP_EVERY_MS)})) END`,
         sql`FROM ${financialOperation} op ${paymentOf}
           WHERE op.environment = ${options.environment} AND op.kind = 'CHECKOUT_CREATE'
+          AND ${pagarmeAccount}
           AND ((pay."paidAt" IS NULL AND op.state IN ('UNKNOWN', 'PROCESSING', 'SUCCEEDED')
               AND op.created_at > ${now}::timestamptz - make_interval(secs => ${secs(GIFT_PAYMENT_RECONCILE_WINDOW_MS)}))
             OR (op.state = 'SUCCEEDED' AND pay."open" = true
