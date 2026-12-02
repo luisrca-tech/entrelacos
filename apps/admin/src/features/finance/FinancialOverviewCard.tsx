@@ -8,6 +8,7 @@ import { showSandboxNotice } from "@entrelacos/ui";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { AdminButton } from "../../components/AdminButton";
+import { releaseCopy, toReleaseLine } from "../../components/cardRelease";
 import {
   type FinancialFlowSegmentId,
   financialFlow,
@@ -182,6 +183,7 @@ export function FinancialOverviewCard({
       </OverviewNotice>
     );
   const flow = financialFlow(current);
+  const toRelease = toReleaseLine(current);
   const synchronizedAt =
     current.availability === "CURRENT" ? current.synchronizedAt : null;
   return (
@@ -200,12 +202,8 @@ export function FinancialOverviewCard({
             Disponível para saque
           </h2>
           <BalanceFigure overview={current} />
-          {current.awaitingReleaseCents > 0 && (
-            <p className="m-0 text-sm leading-[1.55] text-admin-text">
-              Mais <strong>{formatCents(current.awaitingReleaseCents)}</strong>{" "}
-              aguardando liberação pela Pagar.me. No cartão, o valor é
-              antecipado e fica disponível em cerca de 2 dias.
-            </p>
+          {toRelease && (
+            <p className="m-0 text-sm text-admin-text-secondary">{toRelease}</p>
           )}
           {(current.platformAdjustmentOwedCents ?? 0) > 0 && (
             <p className="m-0 text-sm leading-[1.55] text-admin-text">
@@ -256,14 +254,7 @@ export function FinancialOverviewCard({
             {formatCents(flow.releasedGrossCents)}
           </p>
           <p className="m-0 text-sm leading-[1.5] text-admin-text">
-            em presentes pagos pelos convidados: você recebe 100% do presente.
-            {current.awaitingReleaseCents > 0 && (
-              <>
-                {" "}
-                Mais {formatCents(current.awaitingReleaseCents)} aguardando
-                liberação.
-              </>
-            )}
+            {releaseCopy.receivedHint}
           </p>
           <span aria-hidden="true" />
           {paymentsLink}

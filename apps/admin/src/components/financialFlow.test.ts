@@ -131,7 +131,7 @@ describe("financial flow reconciliation", () => {
     expect(
       flow.segments.map(({ id, label, cents }) => [id, label, cents]),
     ).toEqual([
-      ["awaiting", "Aguardando liberação", 0],
+      ["awaiting", "A liberar", 0],
       ["fees", "Taxas", 2778],
       ["withdrawn", "Já sacado", 0],
       ["unconfirmed", "Saldo ainda não confirmado", 15000],
@@ -283,7 +283,7 @@ describe("financial flow against the provider balance", () => {
         availableCents: null,
       });
       expect(rows(flow)).toEqual([
-        ["awaiting", "Aguardando liberação", 0],
+        ["awaiting", "A liberar", 0],
         ["fees", "Taxas", 3828],
         ["withdrawn", "Já sacado", 0],
         ["unconfirmed", "Saldo ainda não confirmado", 45000],
@@ -297,7 +297,7 @@ describe("financial flow against the provider balance", () => {
   it("splits the remainder into available and not yet released by Pagar.me (B)", () => {
     const flow = financialFlow({ ...devGifts, availableCents: 16546 });
     expect(rows(flow)).toEqual([
-      ["awaiting", "Aguardando liberação", 0],
+      ["awaiting", "A liberar", 0],
       ["fees", "Taxas", 3828],
       ["withdrawn", "Já sacado", 0],
       ["available", "Disponível para saque", 16546],
@@ -311,7 +311,7 @@ describe("financial flow against the provider balance", () => {
   it("shows the whole net as not yet released when the provider holds it all (C)", () => {
     const flow = financialFlow(devGifts);
     expect(rows(flow)).toEqual([
-      ["awaiting", "Aguardando liberação", 0],
+      ["awaiting", "A liberar", 0],
       ["fees", "Taxas", 3828],
       ["withdrawn", "Já sacado", 0],
       ["available", "Disponível para saque", 0],
@@ -342,6 +342,57 @@ describe("financial flow against the provider balance", () => {
       ["providerPending", 25000],
     ]);
     expect(sum(flow)).toBe(48828 + 1000);
+  });
+
+  it("moves a credited card still held by Pagar.me into the to-release segment without double counting", () => {
+    // demo-botanico: one 1x card of R$ 11,80, credited, payable pending.
+    const card: FinancialOverview = {
+      ...devGifts,
+      nominalReceivedCents: 1180,
+      netReceivedCents: 1180,
+      processingCents: 0,
+      commissionCents: 0,
+      awaitingReleaseCents: 0,
+      cardAwaitingReleaseCents: 1180,
+      awaitingReleaseExpectedBy: "2026-12-03",
+      availableCents: 0,
+    };
+    const flow = financialFlow(card);
+    expect(rows(flow)).toEqual([
+      ["awaiting", "A liberar", 1180],
+      ["fees", "Taxas", 0],
+      ["withdrawn", "Já sacado", 0],
+      ["available", "Disponível para saque", 0],
+    ]);
+    expect(flow.totalCents).toBe(1180);
+    expect(flow.toReleaseCents).toBe(1180);
+    // Without a current balance the card stays in the to-release segment.
+    const unknown = financialFlow({
+      ...card,
+      availability: "UNKNOWN",
+      availableCents: null,
+    });
+    expect(unknown.segments.map(({ id, cents }) => [id, cents])).toEqual([
+      ["awaiting", 1180],
+      ["fees", 0],
+      ["withdrawn", 0],
+      ["unconfirmed", 0],
+    ]);
+    expect(unknown.totalCents).toBe(1180);
+    // Once released, Pagar.me reports it as available instead.
+    const released = financialFlow({
+      ...card,
+      cardAwaitingReleaseCents: 0,
+      awaitingReleaseExpectedBy: undefined,
+      availableCents: 1180,
+    });
+    expect(released.segments.map(({ id, cents }) => [id, cents])).toEqual([
+      ["awaiting", 0],
+      ["fees", 0],
+      ["withdrawn", 0],
+      ["available", 1180],
+    ]);
+    expect(released.totalCents).toBe(1180);
   });
 
   it("caps the available segment at the ledger remainder without hiding the real balance", () => {

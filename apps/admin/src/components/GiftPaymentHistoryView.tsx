@@ -1,6 +1,7 @@
 import type {
   FinancialOverview,
   GiftPurchaseHistoryPayment,
+  GiftPurchaseHistoryPurchase,
 } from "@entrelacos/contracts";
 import {
   Badge,
@@ -22,6 +23,14 @@ import {
 import { adminStyles } from "../lib/adminStyles";
 import { AdminButton } from "./AdminButton";
 import { AdminDialogContent } from "./AdminDialog";
+import {
+  awaitsRelease,
+  formatCivilDate,
+  purchaseReleaseState,
+  releaseCopy,
+  releasePill,
+  toReleaseCents,
+} from "./cardRelease";
 import { financialFlow, formatCents, purchaseNetCents } from "./financialFlow";
 import {
   createGiftPaymentHistoryController,
@@ -193,6 +202,134 @@ export function useGiftPaymentHistory(
   };
 }
 
+const paidStates = new Set<GiftPurchaseHistoryPayment["recordedState"]>([
+  "CONFIRMED",
+  "RECEIVED",
+]);
+
+// The release view applies once a guest payment is recorded as paid and the
+// release state is known (V2 card or Pix); other purchases keep the samples.
+function releaseView(
+  purchase: GiftPurchaseHistoryPurchase,
+  samples: readonly GiftPurchaseHistoryPayment[],
+) {
+  const state = purchaseReleaseState(purchase);
+  const paid = samples
+    .filter(
+      (sample) =>
+        paidStates.has(sample.recordedState) && sample.observedAtMicros,
+    )
+    .map((sample) => BigInt(sample.observedAtMicros as string))
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  const pill = releasePill(purchase);
+  if (!state || !pill || paid.length === 0) return null;
+  return {
+    pill,
+    done: state === "RELEASED" || state === "PIX",
+    paidAtMicros: paid[0].toString(),
+  };
+}
+
+function AdjustmentLines({ sample }: { sample: GiftPurchaseHistoryPayment }) {
+  return (
+    <>
+      {(sample.platformAdjustmentFundedCents ?? 0) > 0 && (
+        <span className="text-[13px] text-admin-text-secondary">
+          Ajuste do EntreLaços creditado ·{" "}
+          {formatCents(sample.platformAdjustmentFundedCents ?? 0)}
+        </span>
+      )}
+      {(sample.platformAdjustmentOwedCents ?? 0) > 0 && (
+        <span className="text-[13px] text-admin-text-secondary">
+          Ajuste do EntreLaços a creditar ·{" "}
+          {formatCents(sample.platformAdjustmentOwedCents ?? 0)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Step({
+  done,
+  title,
+  children,
+}: {
+  done: boolean;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="flex items-start gap-3">
+      <span
+        aria-hidden="true"
+        className={`mt-1 size-3 shrink-0 rounded-full ${done ? "bg-admin-success" : "border-2 border-admin-border-strong bg-admin-surface"}`}
+      />
+      <div className="grid min-w-0 gap-0.5">
+        <strong
+          className={`text-sm ${done ? "text-admin-text" : "text-admin-text-secondary"}`}
+        >
+          {title}
+        </strong>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+// Paid by the guest → released by Pagar.me (cards) → available to withdraw.
+function ReleaseSteps({
+  purchase,
+  paidAtMicros,
+  samples,
+}: {
+  purchase: GiftPurchaseHistoryPurchase;
+  paidAtMicros: string;
+  samples: readonly GiftPurchaseHistoryPayment[];
+}) {
+  const settlement = purchase.settlement;
+  const released = !settlement || settlement.state === "RELEASED";
+  const detail = "text-[13px] text-admin-text-secondary";
+  return (
+    <ol className="m-0 grid list-none gap-3 p-0">
+      <Step done title={releaseCopy.paidByGuest}>
+        <span className={detail}>{instant(paidAtMicros)}</span>
+      </Step>
+      {settlement && (
+        <Step done={released} title={releaseCopy.providerRelease}>
+          {settlement.state === "RELEASED" ? (
+            <span className={detail}>
+              {releaseCopy.releasedOn(
+                formatCivilDate(settlement.releasedOn ?? settlement.expectedBy),
+              )}
+            </span>
+          ) : settlement.state === "DELAYED" && settlement.installments ? (
+            settlement.installments.map((item) => (
+              <span key={item.installment} className={detail}>
+                {releaseCopy.installment(
+                  formatCents(item.recipientNetCents),
+                  formatCivilDate(item.availableOn),
+                )}
+              </span>
+            ))
+          ) : (
+            <span className={detail}>
+              {releaseCopy.expectedBy(formatCivilDate(settlement.expectedBy))}
+            </span>
+          )}
+        </Step>
+      )}
+      <Step done={released} title={releaseCopy.availableToWithdraw}>
+        {!released && (
+          <span className={detail}>{releaseCopy.awaitingRelease}</span>
+        )}
+        {samples.map((sample) => (
+          <AdjustmentLines key={sample.paymentId} sample={sample} />
+        ))}
+      </Step>
+    </ol>
+  );
+}
+
 export type PaymentTotals = {
   overview: FinancialOverview | null;
   loading: boolean;
@@ -207,8 +344,12 @@ function Totals({
   more: boolean;
   totals?: PaymentTotals;
 }) {
-  const flow = totals?.overview ? financialFlow(totals.overview) : null;
+  const overview = totals?.overview ?? null;
+  const flow = overview ? financialFlow(overview) : null;
   const pending = totals?.loading ? "Consultando…" : "Indisponível";
+  const available =
+    overview?.availability === "CURRENT" ? overview.availableCents : null;
+  const toRelease = overview ? toReleaseCents(overview) : null;
   return (
     <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
       {[
@@ -225,16 +366,27 @@ function Totals({
           tone: flow ? "text-admin-text" : "text-xl text-admin-text-secondary",
         },
         {
-          label: "Você recebe",
-          value: flow ? formatCents(flow.netForCoupleCents) : pending,
-          hint: flow
-            ? (totals?.overview?.platformAdjustmentOwedCents ?? 0) > 0
-              ? "inclui liberação e ajustes do EntreLaços pendentes"
-              : "inclui o que aguarda liberação"
-            : null,
-          tone: flow
-            ? "text-admin-success-text"
-            : "text-xl text-admin-text-secondary",
+          label: releaseCopy.available,
+          value: available === null ? pending : formatCents(available),
+          hint: null,
+          tone:
+            available === null
+              ? "text-xl text-admin-text-secondary"
+              : "text-admin-success-text",
+        },
+        {
+          label: releaseCopy.toRelease,
+          value: toRelease === null ? pending : formatCents(toRelease),
+          hint:
+            toRelease && overview?.awaitingReleaseExpectedBy
+              ? releaseCopy.toReleaseHint(
+                  formatCivilDate(overview.awaitingReleaseExpectedBy),
+                )
+              : null,
+          tone:
+            toRelease === null
+              ? "text-xl text-admin-text-secondary"
+              : "text-admin-text",
         },
       ].map((item) => (
         <div
@@ -277,6 +429,7 @@ export function GiftPaymentHistoryView(
   const [method, setMethod] = useState<GiftPurchaseMethodFilter>("ALL");
   const purchases = filterLoadedGiftPurchases(state.purchases, search, method);
   const detailHeading = useRef<HTMLHeadingElement | null>(null);
+  const release = detail ? releaseView(detail.purchase, detail.samples) : null;
   useEffect(() => {
     if (!bound) return;
     if (state.status === "unavailable")
@@ -450,6 +603,11 @@ export function GiftPaymentHistoryView(
                                 purchase.installmentCount,
                               )}
                             </span>
+                            {awaitsRelease(purchase) && (
+                              <span className="rounded-full bg-admin-pending-subtle px-2.5 py-1 font-bold text-admin-pending-text">
+                                {releaseCopy.toRelease}
+                              </span>
+                            )}
                             {showSandboxNotice(purchase.mode) && (
                               <Badge variant="outline">Sandbox</Badge>
                             )}
@@ -547,6 +705,14 @@ export function GiftPaymentHistoryView(
                   )}{" "}
                   · {instant(detail.purchase.purchasedAtMicros)}
                 </p>
+                {release && (
+                  <p
+                    data-release-status
+                    className={`m-0 mt-1 w-fit rounded-full px-2.5 py-1 text-xs font-bold ${release.done ? "bg-admin-success-subtle text-admin-success-text" : "bg-admin-pending-subtle text-admin-pending-text"}`}
+                  >
+                    {release.pill}
+                  </p>
+                )}
               </div>
               <dl className="m-0 grid gap-2 rounded-xl bg-admin-canvas px-4 py-3.5 text-sm">
                 {[
@@ -588,113 +754,49 @@ export function GiftPaymentHistoryView(
                 <h4 className="m-0 text-sm font-bold text-admin-text">
                   Histórico
                 </h4>
-                <p className="m-0 text-[13px] text-admin-text-secondary">
-                  Os valores acima vêm da cotação da compra. O histórico mostra
-                  os pagamentos e créditos registrados.
-                </p>
-                <ol className="m-0 grid list-none gap-3 p-0">
-                  {detail.samples.map((sample) => (
-                    <li
-                      key={JSON.stringify(sample)}
-                      className="flex items-start gap-3"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`mt-1 size-3 shrink-0 rounded-full ${sampleDots[sample.recordedState]}`}
-                      />
-                      <div className="grid min-w-0 gap-0.5">
-                        <strong className="text-sm text-admin-text">
-                          {sample.installmentNumber &&
-                            `Parcela ${sample.installmentNumber} · `}
-                          {historySampleStatus(sample)}
-                        </strong>
-                        <span className="text-[13px] text-admin-text-secondary">
-                          {instant(sample.observedAtMicros)}
-                          {sample.recipientNetCents !== null
-                            ? ` · ${amount(sample.recipientNetCents)} para vocês`
-                            : sample.expectedRecipientSplitCents !== undefined
-                              ? ` · ${formatCents(sample.expectedRecipientSplitCents)} previsto para vocês`
-                              : ""}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                  {detail.receipts.map((receipt) => {
-                    const sample = detail.samples.find(
-                      (payment) =>
-                        payment.paymentId === receipt.paymentId &&
-                        payment.observedAtMicros ===
-                          receipt.sourceObservedAtMicros,
-                    );
-                    return (
+                {release ? (
+                  <ReleaseSteps
+                    purchase={detail.purchase}
+                    paidAtMicros={release.paidAtMicros}
+                    samples={detail.samples}
+                  />
+                ) : (
+                  <ol className="m-0 grid list-none gap-3 p-0">
+                    {detail.samples.map((sample) => (
                       <li
-                        key={receipt.effectId}
+                        key={JSON.stringify(sample)}
                         className="flex items-start gap-3"
                       >
                         <span
                           aria-hidden="true"
-                          className="mt-1 size-3 shrink-0 rounded-full bg-admin-success"
+                          className={`mt-1 size-3 shrink-0 rounded-full ${sampleDots[sample.recordedState]}`}
                         />
                         <div className="grid min-w-0 gap-0.5">
                           <strong className="text-sm text-admin-text">
-                            {sample?.installmentNumber &&
+                            {sample.installmentNumber &&
                               `Parcela ${sample.installmentNumber} · `}
-                            Crédito registrado para vocês:{" "}
-                            {amount(receipt.recipientCreditCents)}
+                            {historySampleStatus(sample)}
                           </strong>
                           <span className="text-[13px] text-admin-text-secondary">
-                            {instant(receipt.postedAtMicros)}
+                            {instant(sample.observedAtMicros)}
+                            {sample.recipientNetCents !== null
+                              ? ` · ${amount(sample.recipientNetCents)} para vocês`
+                              : sample.expectedRecipientSplitCents !== undefined
+                                ? ` · ${formatCents(sample.expectedRecipientSplitCents)} previsto para vocês`
+                                : ""}
                           </span>
-                          {sample?.commissionCents != null &&
-                            sample.processingCents != null && (
-                              <span className="text-[13px] text-admin-text-secondary">
-                                Taxas registradas ·{" "}
-                                {formatCents(
-                                  sample.commissionCents +
-                                    sample.processingCents,
-                                )}
-                              </span>
-                            )}
-                          {(sample?.platformAdjustmentFundedCents ?? 0) > 0 && (
-                            <span className="text-[13px] text-admin-text-secondary">
-                              Ajuste do EntreLaços creditado ·{" "}
-                              {formatCents(
-                                sample?.platformAdjustmentFundedCents ?? 0,
-                              )}
-                            </span>
-                          )}
-                          {(sample?.platformAdjustmentOwedCents ?? 0) > 0 && (
-                            <span className="text-[13px] text-admin-text-secondary">
-                              Ajuste do EntreLaços a creditar ·{" "}
-                              {formatCents(
-                                sample?.platformAdjustmentOwedCents ?? 0,
-                              )}
-                            </span>
-                          )}
+                          <AdjustmentLines sample={sample} />
                         </div>
                       </li>
-                    );
-                  })}
-                </ol>
+                    ))}
+                  </ol>
+                )}
                 {detail.samples.length === 0 &&
                   detail.receipts.length === 0 && (
                     <p className="m-0 text-[13px] text-admin-text-secondary">
                       Nenhum pagamento ou crédito registrado nesta consulta.
                     </p>
                   )}
-                <p className="m-0 text-[12.5px] leading-[1.5] text-admin-text-secondary">
-                  Pagamentos{" "}
-                  {detail.coverage.payments === "AVAILABLE"
-                    ? "consultados"
-                    : "indisponíveis"}{" "}
-                  e créditos{" "}
-                  {detail.coverage.receipts === "AVAILABLE"
-                    ? "consultados"
-                    : "indisponíveis"}{" "}
-                  nesta leitura. Estornos e liquidação bancária não aparecem
-                  aqui; o histórico não confirma a situação atual nem o crédito
-                  no banco.
-                </p>
                 {detail.purchase.binding === "UNBOUND" && (
                   <p className="m-0 text-[13px] text-admin-text-secondary">
                     Vínculo original indisponível; os fatos financeiros desta

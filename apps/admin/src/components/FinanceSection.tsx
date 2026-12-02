@@ -17,8 +17,8 @@ import {
   FinancialOverviewCard,
   OverviewNotice,
 } from "../features/finance/FinancialOverviewCard";
-import { adminStyles } from "../lib/adminStyles";
 import { AdminButton } from "./AdminButton";
+import { toReleaseLine } from "./cardRelease";
 import { formatCents } from "./financialFlow";
 import {
   canReadFinancialOverview,
@@ -249,10 +249,6 @@ export function FinanceSection({
           }
           paymentsLink={links?.("payments", "Ver pagamentos")}
         />
-        <p className={`m-0 text-sm ${adminStyles.notice}`}>
-          <strong>Tarifa de {withdrawalFee} por saque.</strong> A prévia mostra
-          a tarifa e o valor líquido antes de você confirmar.
-        </p>
         {eligible && (
           <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <RecentGifts
@@ -333,9 +329,12 @@ export function FinanceSection({
                 CPF.
               </li>
             </ol>
-            <p className="m-0 text-[13px] text-admin-text-secondary">
-              Só a pessoa titular dos recebimentos pode sacar.
-            </p>
+            {/* The holder needs no reminder; the owner has a read-only note. */}
+            {!canWithdraw && !owner && (
+              <p className="m-0 text-[13px] text-admin-text-secondary">
+                Só a pessoa titular dos recebimentos pode sacar.
+              </p>
+            )}
           </aside>
         </div>
       ) : (
@@ -392,15 +391,12 @@ function WithdrawalBalance({
         </div>
       </div>
     );
+  const toRelease = toReleaseLine(overview);
   return (
     <div className="grid gap-2">
       <BalanceFigure overview={overview} size="md" />
-      {overview.awaitingReleaseCents > 0 && (
-        <p className="m-0 text-[13px] text-admin-text-secondary">
-          Dos pagamentos confirmados,{" "}
-          {formatCents(overview.awaitingReleaseCents)} ainda aguardam liberação
-          pela Pagar.me. Você recebe 100% do valor de cada presente.
-        </p>
+      {toRelease && (
+        <p className="m-0 text-sm text-admin-text-secondary">{toRelease}</p>
       )}
     </div>
   );

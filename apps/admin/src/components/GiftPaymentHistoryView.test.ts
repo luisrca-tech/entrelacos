@@ -229,9 +229,7 @@ describe("mounted gift history", () => {
       const f = await mounted();
       f.setReply({ history });
       await click(f.node, "Ver detalhes de Lua de mel privada");
-      expect(document.body.textContent).toMatch(
-        /Taxas registradas · R\$\s*11,00/,
-      );
+      expect(document.body.textContent).not.toContain("Taxas registradas");
       expect(document.body.textContent).toContain(
         `Ajuste do EntreLaços ${label} · R$ 1,00`,
       );
@@ -252,8 +250,8 @@ describe("mounted gift history", () => {
       (node) => node.textContent === "Total da compra",
     );
     expect(total?.nextElementSibling?.textContent).toMatch(/R\$\s*113,21/);
-    expect(document.body.textContent).toContain(
-      "Os valores acima vêm da cotação da compra. O histórico mostra os pagamentos e créditos registrados.",
+    expect(document.body.textContent).not.toContain(
+      "Os valores acima vêm da cotação da compra",
     );
     const row = [...document.querySelectorAll("dt")].find(
       (node) => node.textContent === "Taxas",
@@ -297,8 +295,8 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Pagamento estornado ou cancelado",
     );
-    expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês: R$",
+    expect(document.body.textContent).not.toContain(
+      "Crédito registrado para vocês",
     );
     expect(document.body.textContent).toContain(
       "O saldo disponível e os saques ficam na visão geral de Recebimentos.",
@@ -341,8 +339,9 @@ describe("mounted gift history", () => {
     const f = await mounted();
     f.setReply({ history: detail });
     await click(f.node, "Ver detalhes de Lua de mel privada");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     expect(document.body.textContent).not.toContain(
       "Consultar histórico novamente",
@@ -357,21 +356,24 @@ describe("mounted gift history", () => {
       },
     });
     await click(f.node, "Ver detalhes de Lua de mel privada");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     await click(document.body, "Fechar");
     f.request.mockRejectedValueOnce(new Error("private upstream secret"));
     await click(f.node, "Ver detalhes de Lua de mel privada");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     expect(document.body.textContent).not.toContain("private upstream");
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     if (!dialog) throw new Error("Missing payment dialog");
     await click(dialog, "Tentar consulta novamente");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
   });
   it("masks before effects on site/access/session replacement and native invalidation", async () => {
@@ -462,7 +464,41 @@ describe("mounted gift history", () => {
       /Pago pelos convidadosR\$\s10,00em presentes já pagos/,
     );
     expect(document.body.textContent).not.toContain("já liberados");
-    expect(document.body.textContent).toMatch(/Você recebeR\$\s534,81/);
+    expect(document.body.textContent).not.toContain("Você recebe");
+    expect(document.body.textContent).toContain("DisponívelIndisponível");
+    expect(document.body.textContent).toMatch(/A liberarR\$\s526,00/);
+  });
+  it("shows what can be withdrawn and what is still to be released as two numbers", async () => {
+    const f = await mounted();
+    await f.render({
+      ...f.props,
+      totals: {
+        loading: false,
+        overview: {
+          siteId: access.siteId,
+          currency: "BRL",
+          nominalReceivedCents: 1180,
+          netReceivedCents: 1180,
+          processingCents: 0,
+          commissionCents: 0,
+          awaitingReleaseCents: 0,
+          cardAwaitingReleaseCents: 1180,
+          awaitingReleaseExpectedBy: "2026-12-03",
+          availableCents: 0,
+          pendingCommitmentsCents: 0,
+          withdrawnCents: 0,
+          refundedCents: 0,
+          synchronizedAt: "2026-12-02T12:00:00.000Z",
+          availability: "CURRENT",
+          mode: "sandbox",
+        },
+      },
+    } as typeof f.props);
+    expect(document.body.textContent).toMatch(/DisponívelR\$\s0,00/);
+    expect(document.body.textContent).toMatch(
+      /A liberarR\$\s11,80previsto até 03\/12/,
+    );
+    expect(document.body.textContent).toContain("Pago pelos convidados");
   });
   it("does not traverse empty fresh cursors automatically", async () => {
     const f = await mounted();
@@ -500,8 +536,9 @@ describe("mounted gift history", () => {
     expect(f.owner.getSnapshot().status).toBe("verified");
     unavailable = false;
     await f.render();
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     expect(document.body.textContent).not.toContain("de 64");
     expect(request).toHaveBeenCalledTimes(2);
@@ -528,6 +565,161 @@ it("keeps payment filters local and refreshes only through the refresh action", 
   expect(f.node.textContent).toContain("Lua de mel privada");
   await click(f.node, "Todos");
   expect(f.request).toHaveBeenCalledTimes(2);
+});
+
+const at = (iso: string) => String(Date.parse(iso) * 1000);
+function cardRelease(
+  settlement: GiftPurchaseHistoryPage["items"][number]["settlement"],
+  options: { method?: "PIX" | "CREDIT_CARD"; installmentCount?: number } = {},
+) {
+  // Paid Tuesday 2026-12-01 at 22:19 in Brasília (01:19 UTC on the 2nd).
+  const purchase = {
+    ...original,
+    method: options.method ?? ("CREDIT_CARD" as const),
+    ...(options.installmentCount
+      ? { installmentCount: options.installmentCount }
+      : {}),
+    purchasedAtMicros: at("2026-12-02T01:18:00.000Z"),
+    quoted: {
+      nominalCents: 1180,
+      commissionCents: 24,
+      processingCents: 90,
+      totalCents: 1294,
+    },
+    ...(settlement ? { settlement } : {}),
+  };
+  const read = at("2026-12-03T15:00:00.000Z");
+  const list: GiftPurchaseHistoryPage = {
+    ...page,
+    readObservedAtMicros: read,
+    items: [purchase],
+  };
+  const observed = at("2026-12-02T01:19:00.000Z");
+  const history: GiftPurchaseHistoryDetailPage = {
+    ...detail,
+    readObservedAtMicros: read,
+    originalPurchase: purchase,
+    retainedPayments: [
+      {
+        paymentId: "payment-a",
+        attemptId: "attempt-a",
+        orderId: "order-a",
+        currency: "BRL",
+        recordedState: "RECEIVED",
+        createdAtMicros: observed,
+        observedAtMicros: observed,
+        grossCents: 1294,
+        processingCents: 90,
+        commissionCents: 24,
+        recipientNetCents: 1180,
+        expectedRecipientSplitCents: 1180,
+      },
+    ],
+    validatedHistoricalReceipts: [
+      {
+        effectId: "effect-a",
+        paymentId: "payment-a",
+        orderId: "order-a",
+        currency: "BRL",
+        recipientCreditCents: 1180,
+        postedAtMicros: at("2026-12-02T01:20:00.000Z"),
+        sourceObservedAtMicros: observed,
+        source: "CORRELATED_STORED_POSTING",
+      },
+    ],
+  };
+  return { list, history };
+}
+const removedCopy =
+  /Crédito registrado para vocês|Taxas registradas|Os valores acima vêm da cotação|Pagamentos consultados|Pagamento recebido/;
+
+describe("couple-facing release status", () => {
+  it.each([
+    [
+      "AWAITING_RELEASE 1x card",
+      cardRelease({ state: "AWAITING_RELEASE", expectedBy: "2026-12-03" }),
+      "Aguardando liberação · prevista até 03/12",
+      ["Liberação pela Pagar.me", "prevista até 03/12"],
+      true,
+    ],
+    [
+      "RELEASED card",
+      cardRelease({
+        state: "RELEASED",
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+      }),
+      "Disponível para saque desde 03/12",
+      ["Liberação pela Pagar.me", "liberado em 03/12"],
+      false,
+    ],
+    [
+      "DELAYED 6x card",
+      cardRelease(
+        {
+          state: "DELAYED",
+          expectedBy: "2026-12-03",
+          installments: [
+            {
+              installment: 1,
+              recipientNetCents: 197,
+              availableOn: "2027-01-04",
+            },
+            {
+              installment: 2,
+              recipientNetCents: 197,
+              availableOn: "2027-02-01",
+            },
+          ],
+        },
+        { installmentCount: 6 },
+      ),
+      "Liberação em parcelas",
+      [
+        "Liberação pela Pagar.me",
+        "R$\u00a01,97 em 04/01",
+        "R$\u00a01,97 em 01/02",
+      ],
+      true,
+    ],
+    [
+      "Pix",
+      cardRelease(undefined, { method: "PIX" }),
+      "Disponível para saque",
+      [],
+      false,
+    ],
+  ] as const)(
+    "renders the %s status, steps and table badge",
+    async (_name, fixture, pill, steps, badge) => {
+      const f = await mounted(false, fixture.list);
+      const row = f.node.querySelector("tbody")?.textContent ?? "";
+      expect(row.includes("A liberar")).toBe(badge);
+      f.setReply({ history: fixture.history });
+      await click(f.node, "Ver detalhes de Lua de mel privada");
+      const dialog = document.querySelector('[role="dialog"]');
+      const text = dialog?.textContent ?? "";
+      expect(dialog?.querySelector("[data-release-status]")?.textContent).toBe(
+        pill,
+      );
+      const items = [...(dialog?.querySelectorAll("ol > li") ?? [])].map(
+        (item) => item.textContent ?? "",
+      );
+      expect(items[0]).toContain("Pago pelo convidado");
+      expect(items[0]).toContain("01/12/2026, 22:19");
+      if (steps.length) {
+        expect(items).toHaveLength(3);
+        for (const step of steps) expect(items[1]).toContain(step);
+      } else {
+        expect(items).toHaveLength(2);
+        expect(text).not.toContain("Liberação pela Pagar.me");
+      }
+      expect(items.at(-1)).toContain("Disponível para saque");
+      expect(items.at(-1)?.includes("aguardando")).toBe(badge);
+      expect(text).not.toMatch(removedCopy);
+      expect(text).not.toMatch(/erro|falh|negad/i);
+    },
+  );
 });
 
 describe("history sample status (split V2)", () => {

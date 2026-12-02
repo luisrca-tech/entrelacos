@@ -31,21 +31,30 @@ export type FinancialFlowSegment = {
 // A provider balance above the recorded remainder is capped in the bar so it
 // never exceeds what guests paid; the real balance stays in `availableCents`,
 // which the balance card shows.
+// Credited card payables Pagar.me still holds (`cardAwaitingReleaseCents`)
+// are part of the recorded remainder; they move from it into the to-release
+// segment, so the bar total is unchanged and nothing is counted twice.
 export function financialFlow(overview: FinancialOverview) {
   const availableCents =
     overview.availability === "CURRENT" ? overview.availableCents : null;
-  const remainderCents = Math.max(
+  const recordedCents = Math.max(
     0,
     overview.netReceivedCents -
       overview.withdrawnCents -
       overview.pendingCommitmentsCents -
       overview.refundedCents,
   );
+  const cardHeldCents = Math.min(
+    overview.cardAwaitingReleaseCents ?? 0,
+    recordedCents,
+  );
+  const remainderCents = recordedCents - cardHeldCents;
+  const toReleaseCents = overview.awaitingReleaseCents + cardHeldCents;
   const candidates: (FinancialFlowSegment & { always: boolean })[] = [
     {
       id: "awaiting",
-      label: "Aguardando liberação",
-      cents: overview.awaitingReleaseCents,
+      label: "A liberar",
+      cents: toReleaseCents,
       always: true,
     },
     {
@@ -104,6 +113,8 @@ export function financialFlow(overview: FinancialOverview) {
     segments,
     availableCents,
     totalCents: segments.reduce((sum, { cents }) => sum + cents, 0),
+    // Still to be released by Pagar.me: uncredited plus held card payables.
+    toReleaseCents,
     // What guests paid for gifts the provider has already released.
     releasedGrossCents:
       overview.netReceivedCents -

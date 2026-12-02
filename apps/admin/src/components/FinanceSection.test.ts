@@ -340,6 +340,52 @@ describe("withdrawal settlement read invalidation", () => {
       },
     };
   }
+  it("states the to-release amount once, as a number line, and drops repeated notices", async () => {
+    const f = await setup();
+    try {
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        nominalReceivedCents: 1180,
+        netReceivedCents: 1180,
+        processingCents: 0,
+        commissionCents: 0,
+        awaitingReleaseCents: 0,
+        cardAwaitingReleaseCents: 1180,
+        awaitingReleaseExpectedBy: "2026-12-03",
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({ sessionEpoch: 8 });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain(
+          "A liberar R$\u00a011,80 · previsto até 03/12",
+        ),
+      );
+      expect(f.node.textContent).not.toMatch(
+        /Dos pagamentos confirmados|Você recebe 100%/,
+      );
+      // The account holder does not need the holder-only reminder.
+      await f.render({
+        sessionEpoch: 8,
+        access: {
+          ...access,
+          capabilities: { ...access.capabilities, requestWithdrawal: true },
+        },
+      });
+      expect(f.node.textContent).not.toContain(
+        "Só a pessoa titular dos recebimentos pode sacar.",
+      );
+      await f.render({ page: "overview", sessionEpoch: 8 });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain("Disponível para saque"),
+      );
+      expect(f.node.textContent).not.toMatch(/A prévia mostra a tarifa/);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   it("reloads overview and withdrawal history without remounting the financial action controls", async () => {
     const f = await setup();
     try {

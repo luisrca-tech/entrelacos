@@ -112,9 +112,7 @@ describe("financial overview card", () => {
   it("keeps unknown/stale available funds distinct from recorded receipts and labels sandbox", () => {
     const html = render();
     expect(html).toContain("Presentes recebidos");
-    expect(html).toContain(
-      "em presentes pagos pelos convidados: você recebe 100% do presente.",
-    );
+    expect(html).toContain("pagos pelos convidados · vocês recebem 100%");
     expect(html).not.toContain("já liberados");
     expect(html).toContain("103,00");
     expect(html).toContain("100,00");
@@ -209,6 +207,40 @@ describe("financial overview card", () => {
     expect(html).toContain("Ainda não liberado pela Pagar.me");
     expect(html).toContain("R$\u00a0450,00");
     expect(html).toContain("bg-admin-success/40");
+  });
+
+  it("shows what is still to be released once, as a number line with its date", () => {
+    const card = {
+      ...overview,
+      nominalReceivedCents: 1180,
+      netReceivedCents: 1180,
+      processingCents: 0,
+      commissionCents: 0,
+      awaitingReleaseCents: 0,
+      cardAwaitingReleaseCents: 1180,
+      awaitingReleaseExpectedBy: "2026-12-03",
+      availableCents: 0,
+      synchronizedAt: "2026-12-02T12:00:00.000Z",
+      availability: "CURRENT" as const,
+    };
+    const text = render({ overview: card }).replace(/<[^>]+>/g, "");
+    expect(text).toContain("A liberar R$\u00a011,80 · previsto até 03/12");
+    expect(text.match(/previsto até/g)).toHaveLength(1);
+    expect(text).not.toMatch(/Mais R\$|aguardando liberação|cerca de 2 dias/);
+    const released = render({
+      overview: {
+        ...card,
+        cardAwaitingReleaseCents: undefined,
+        awaitingReleaseExpectedBy: undefined,
+        availableCents: 1180,
+      },
+    }).replace(/<[^>]+>/g, "");
+    expect(released).not.toContain("A liberar R$");
+    const undated = render({
+      overview: { ...overview, awaitingReleaseCents: 500 },
+    }).replace(/<[^>]+>/g, "");
+    expect(undated).toContain("A liberar R$\u00a05,00");
+    expect(undated).not.toContain("previsto até");
   });
 
   it("rejects contradictory, cross-site or private financial response fields", () => {
