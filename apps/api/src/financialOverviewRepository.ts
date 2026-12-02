@@ -883,8 +883,11 @@ function aggregate(
   let platformAdjustmentOwed = 0n;
   let platformAdjustmentFunded = 0n;
   let cardAwaitingRelease = 0n;
-  // Every amount still to be released, each on its own date.
-  const pendingReleases: PendingRelease[] = [];
+  // Every amount still to be released, each on its own date; `card` marks a
+  // credited card Pagar.me may already have released (see the service).
+  const pendingReleases: (PendingRelease & { card: boolean })[] = [];
+  // Held withdrawals never sent to Pagar.me: still inside its available amount.
+  let unsentWithdrawals = 0n;
   const completedWithdrawals = new Set<string>();
   for (const op of data.operations.values())
     if (op.kind === "REFUND") return unavailable();
@@ -1052,7 +1055,7 @@ function aggregate(
         pending.reduce((sum, item) => sum + item.cents, 0),
       );
       cardAwaitingRelease += BigInt(held);
-      pendingReleases.push(...pending);
+      pendingReleases.push(...pending.map((item) => ({ ...item, card: true })));
     }
   }
   for (const p of data.payments.values()) {
@@ -1062,13 +1065,15 @@ function aggregate(
       sums.awaitingReleaseCents += BigInt(net);
       // A card has a computable date; other payments have none known.
       pendingReleases.push(
-        ...(cardPendingReleases(
-          p,
-          data.paymentAllocations.get(String(p.id))?.splitV2 === true,
-          net,
-          observedAt,
-          today,
-        ) ?? [{ date: null, cents: net }]),
+        ...(
+          cardPendingReleases(
+            p,
+            data.paymentAllocations.get(String(p.id))?.splitV2 === true,
+            net,
+            observedAt,
+            today,
+          ) ?? [{ date: null, cents: net }]
+        ).map((item) => ({ ...item, card: false })),
       );
     } else if (
       p.providerStatus === "RECEIVED" ||
@@ -1126,11 +1131,15 @@ function aggregate(
     }
     if (!heldStates.includes(String(w.state))) return unavailable();
     sums.pendingCommitmentsCents += BigInt(cents(w.reservedCents));
+    // PROCESSING and UNKNOWN may already have reached Pagar.me.
+    if (w.state === "REQUESTED" || w.state === "AWAITING_AUTHORIZATION")
+      unsentWithdrawals += BigInt(cents(w.reservedCents));
   }
   if (
     platformAdjustmentOwed > 2147483647n ||
     platformAdjustmentFunded > 2147483647n ||
-    cardAwaitingRelease > 2147483647n
+    cardAwaitingRelease > 2147483647n ||
+    unsentWithdrawals > 2147483647n
   )
     return unavailable();
   const releaseSummary = nextReleaseSummary(pendingReleases);
@@ -1152,6 +1161,15 @@ function aggregate(
       : {}),
     // Omitted when no pending amount has a known date: the amount stands alone.
     ...(releaseSummary.nextRelease ? releaseSummary : {}),
+    // Internal: the service compares them with the provider balance and never
+    // publishes them.
+    ...(unsentWithdrawals
+      ? { unsentWithdrawalCents: Number(unsentWithdrawals) }
+      : {}),
+    // Needed only to discount card payables Pagar.me already released.
+    ...(pendingReleases.some((item) => item.card)
+      ? { releaseSchedule: pendingReleases }
+      : {}),
   } as StoredFinancialTotals;
 }
 export function createFinancialOverviewRepository(

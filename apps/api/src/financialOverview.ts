@@ -2,9 +2,11 @@ import {
   type FinancialOverview,
   financialOverviewSchema,
   giftCentsSchema,
+  giftCivilDateSchema,
   giftQuoteSchema,
   siteIdSchema,
 } from "@entrelacos/contracts";
+import { nextReleaseSummary, type PendingRelease } from "./cardReleaseStatus";
 import { compareDatabaseTimestamps } from "./databaseTimestamp";
 import type { ProviderBalanceObservation } from "./pagarmeWithdrawalClient";
 
@@ -31,7 +33,43 @@ export type StoredFinancialTotals = Pick<
   | "pendingCommitmentsCents"
   | "withdrawnCents"
   | "refundedCents"
->;
+> & {
+  // Internal facts, never published in the overview.
+  /** Held withdrawals not sent to Pagar.me yet (REQUESTED, AWAITING_AUTHORIZATION). */
+  unsentWithdrawalCents?: number;
+  /** Every pending amount on its date; `card` marks credited card payables. */
+  releaseSchedule?: ReleaseScheduleItem[];
+};
+
+export type ReleaseScheduleItem = PendingRelease & { card: boolean };
+
+// Same shape the repository writes; anything else makes the overview unavailable.
+const releaseScheduleSchema = {
+  safeParse(
+    value: unknown,
+  ): { success: true; data: ReleaseScheduleItem[] } | { success: false } {
+    if (!Array.isArray(value) || value.length === 0) return { success: false };
+    const data: ReleaseScheduleItem[] = [];
+    for (const item of value) {
+      const date = (item as { date?: unknown } | null)?.date;
+      const cents = giftCentsSchema.safeParse(
+        (item as { cents?: unknown } | null)?.cents,
+      );
+      const card = (item as { card?: unknown } | null)?.card;
+      if (
+        !item ||
+        typeof item !== "object" ||
+        Object.keys(item).length !== 3 ||
+        !(date === null || giftCivilDateSchema.safeParse(date).success) ||
+        !cents.success ||
+        typeof card !== "boolean"
+      )
+        return { success: false };
+      data.push({ date: date as string | null, cents: cents.data, card });
+    }
+    return { success: true, data };
+  },
+};
 
 // The repository must compute complete actual totals in an authoritative stored
 // snapshot. This service does not define refund/history aggregation semantics.
@@ -187,6 +225,8 @@ function readTotals(value: unknown): StoredFinancialTotals {
     "cardAwaitingReleaseCents",
     "nextRelease",
     "allPendingSameDate",
+    "unsentWithdrawalCents",
+    "releaseSchedule",
   ] as const;
   const keys = [
     ...totalsKeys,
@@ -197,7 +237,9 @@ function readTotals(value: unknown): StoredFinancialTotals {
     const parsed = (
       key === "nextRelease" || key === "allPendingSameDate"
         ? financialOverviewSchema.shape[key]
-        : giftCentsSchema
+        : key === "releaseSchedule"
+          ? releaseScheduleSchema
+          : giftCentsSchema
     ).safeParse(raw[key]);
     if (!parsed.success) return unavailable();
     return [key, parsed.data] as const;
@@ -288,45 +330,92 @@ function consistentBalance(
 }
 
 /**
+ * Takes `releasedCents` of credited card payables out of the schedule, from
+ * the earliest date (a past, undated one first): Pagar.me releases them in
+ * date order, so those are the ones already in its balance.
+ */
+function withoutEarliest(
+  schedule: readonly ReleaseScheduleItem[],
+  releasedCents: number,
+): PendingRelease[] {
+  let left = releasedCents;
+  const cards = schedule
+    .filter((item) => item.card)
+    .sort((a, b) =>
+      a.date === b.date
+        ? 0
+        : a.date === null
+          ? -1
+          : b.date === null
+            ? 1
+            : a.date < b.date
+              ? -1
+              : 1,
+    )
+    .map(({ date, cents }) => {
+      const taken = Math.min(cents, left);
+      left -= taken;
+      return { date, cents: cents - taken };
+    });
+  return [
+    ...cards,
+    ...schedule
+      .filter((item) => !item.card)
+      .map(({ date, cents }) => ({ date, cents })),
+  ].filter((item) => item.cents > 0);
+}
+
+/**
  * With a current provider balance, a credited card the release check still
  * holds may already be in Pagar.me's available amount (released before the
  * next check). Only the part of the recorded remainder the balance does not
- * cover can still be waiting, so nothing is counted in both figures.
+ * cover can still be waiting, so nothing is counted in both figures. A held
+ * withdrawal Pagar.me has not received yet (REQUESTED, AWAITING_AUTHORIZATION)
+ * is still inside that balance, so it is not taken off the remainder. The
+ * released part also leaves the next release: it is taken from the earliest
+ * card dates, or the next release is omitted when no schedule says which.
  */
 export function withoutReleasedCards(
   totals: StoredFinancialTotals,
   availableCents: number,
 ): StoredFinancialTotals {
   const card = totals.cardAwaitingReleaseCents ?? 0;
+  const debitedCommitments =
+    totals.pendingCommitmentsCents - (totals.unsentWithdrawalCents ?? 0);
   const remainder = Math.max(
     0,
     totals.netReceivedCents -
       totals.withdrawnCents -
-      totals.pendingCommitmentsCents -
+      debitedCommitments -
       totals.refundedCents,
   );
   const held = Math.min(card, Math.max(0, remainder - availableCents));
   if (held === card) return totals;
   const {
     cardAwaitingReleaseCents: _card,
-    nextRelease,
-    allPendingSameDate,
+    nextRelease: _next,
+    allPendingSameDate: _same,
+    releaseSchedule,
     ...rest
   } = totals;
-  const toRelease = rest.awaitingReleaseCents + held;
+  const summary = releaseSchedule
+    ? nextReleaseSummary(withoutEarliest(releaseSchedule, card - held))
+    : null;
   return {
     ...rest,
     ...(held > 0 ? { cardAwaitingReleaseCents: held } : {}),
-    ...(toRelease > 0 && nextRelease
-      ? {
-          nextRelease: {
-            date: nextRelease.date,
-            amountCents: Math.min(nextRelease.amountCents, toRelease),
-          },
-          allPendingSameDate: allPendingSameDate ?? false,
-        }
-      : {}),
+    ...(summary?.nextRelease ? summary : {}),
   };
+}
+
+/** The overview without the internal facts. */
+function published(totals: StoredFinancialTotals) {
+  const {
+    unsentWithdrawalCents: _unsent,
+    releaseSchedule: _schedule,
+    ...rest
+  } = totals;
+  return rest;
 }
 
 export async function loadFinancialOverview(
@@ -442,9 +531,11 @@ export async function loadFinancialOverview(
     // Overview balances are informational. Withdrawal must fetch its own balance
     // and atomically account for holds; this DTO never authorizes money movement.
     return financialOverviewSchema.parse({
-      ...(currentBalance
-        ? withoutReleasedCards(totals, currentBalance.balanceCents)
-        : totals),
+      ...published(
+        currentBalance
+          ? withoutReleasedCards(totals, currentBalance.balanceCents)
+          : totals,
+      ),
       siteId: binding.siteId,
       currency: "BRL",
       mode,

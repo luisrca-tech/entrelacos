@@ -640,10 +640,15 @@ describe("authoritative stored financial overview totals", () => {
     async (state) => {
       const values = fixture();
       hold(values, state);
-      expect(
-        (await values.repository.loadStoredTotals(values.binding))?.totals
-          .pendingCommitmentsCents,
-      ).toBe(5000);
+      const totals = (await values.repository.loadStoredTotals(values.binding))
+        ?.totals;
+      expect(totals?.pendingCommitmentsCents).toBe(5000);
+      // Pagar.me has not debited a withdrawal that was never sent to it.
+      expect(totals?.unsentWithdrawalCents).toBe(
+        ["REQUESTED", "AWAITING_AUTHORIZATION"].includes(state)
+          ? 5000
+          : undefined,
+      );
     },
   );
   it.each([
