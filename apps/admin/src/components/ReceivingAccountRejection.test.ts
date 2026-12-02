@@ -308,3 +308,23 @@ describe("bank account holder name in the form", () => {
     expect(field("holderName").value).toBe("LUIS F ROCHA");
   });
 });
+
+describe("Brazilian formats in the registration form", () => {
+  it("masks the CPF, mobile phone and CEP while the holder types", async () => {
+    await renderPanel(async () => ({}));
+    await act(async () => {
+      type(field("cpf"), "12345678909");
+      type(field("mobilePhone"), "21994647568");
+      type(field("zipCode"), "20021130");
+    });
+    expect(field("cpf").value).toBe("123.456.789-09");
+    expect(field("mobilePhone").value).toBe("(21) 99464-7568");
+    expect(field("zipCode").value).toBe("20021-130");
+    for (const [name, length] of [
+      ["cpf", 14],
+      ["mobilePhone", 15],
+      ["zipCode", 9],
+    ] as const)
+      expect((field(name) as HTMLInputElement).maxLength).toBe(length);
+  });
+});

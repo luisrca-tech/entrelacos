@@ -1,5 +1,16 @@
 import { GIFT_PLATFORM_TARIFFS, type GiftQuote } from "@entrelacos/contracts";
 import { PaymentProviderDisclosure, showSandboxNotice } from "@entrelacos/ui";
+import {
+  applyInputMask,
+  BRAZIL_PHONE_MASK_LENGTH,
+  formatBrazilPhone,
+  formatCardExpiry,
+  formatCardNumber,
+  formatCardSecurityCode,
+  formatCep,
+  formatCpf,
+  type InputMask,
+} from "@entrelacos/ui/input-masks";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   type GiftCheckoutBillingField,
@@ -106,13 +117,10 @@ const billingInputName: Record<GiftCheckoutBillingField, string> = {
   state: "billing-state",
 };
 
-/** "01310100" → "01310-100" while typing; keeps at most 8 digits. */
-function formatCep(value: string): string {
-  const digits = value.replace(/[^0-9]/g, "").slice(0, 8);
-  return digits.length > 5
-    ? `${digits.slice(0, 5)}-${digits.slice(5)}`
-    : digits;
-}
+/** Masks an uncontrolled field as the guest types or pastes. */
+const masked =
+  (mask: InputMask) => (event: { currentTarget: HTMLInputElement }) =>
+    applyInputMask(event.currentTarget, mask);
 
 const feesTooltip =
   "inclui a taxa do meio de pagamento, a antecipação ao casal (no cartão) e o serviço Entrelaços";
@@ -490,8 +498,10 @@ export function GiftQuoteView({
                   <input
                     name="cpf"
                     inputMode="numeric"
+                    placeholder="000.000.000-00"
                     className={fieldClass}
                     maxLength={14}
+                    onInput={masked(formatCpf)}
                     required
                   />
                 </label>
@@ -503,7 +513,8 @@ export function GiftQuoteView({
                     autoComplete="tel-national"
                     placeholder="(11) 98765-4321"
                     className={fieldClass}
-                    maxLength={20}
+                    maxLength={BRAZIL_PHONE_MASK_LENGTH}
+                    onInput={masked(formatBrazilPhone)}
                     required
                   />
                 </label>
@@ -537,8 +548,10 @@ export function GiftQuoteView({
                     ref={cardNumber}
                     inputMode="numeric"
                     autoComplete="cc-number"
+                    placeholder="0000 0000 0000 0000"
                     className={fieldClass}
                     maxLength={23}
+                    onInput={masked(formatCardNumber)}
                     required
                   />
                 </label>
@@ -562,6 +575,7 @@ export function GiftQuoteView({
                       placeholder="MM/AA"
                       className={fieldClass}
                       maxLength={7}
+                      onInput={masked(formatCardExpiry)}
                       required
                     />
                   </label>
@@ -573,6 +587,7 @@ export function GiftQuoteView({
                       autoComplete="cc-csc"
                       className={fieldClass}
                       maxLength={4}
+                      onInput={masked(formatCardSecurityCode)}
                       required
                     />
                   </label>
