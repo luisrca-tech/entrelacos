@@ -79,12 +79,14 @@ function harness(
     }),
   };
   const onRecipientCheckScheduled = vi.fn();
+  const observe = vi.fn();
   const processor = createCardSettlementProcessor({
     store,
     payables,
     alertsEnabled: options.alertsEnabled ?? true,
     now: () => now,
     onRecipientCheckScheduled,
+    observe,
   });
   return {
     processor,
@@ -92,6 +94,7 @@ function harness(
     payables,
     writes,
     onRecipientCheckScheduled,
+    observe,
     advance(to: Date) {
       now = to;
     },
@@ -216,6 +219,28 @@ describe("card settlement processor", () => {
       state: "SCHEDULED",
       nextCheckAt: new Date("2026-12-11T13:00:00.000Z"),
       alert: { reason: "CHECK_UNAVAILABLE" },
+    });
+  });
+
+  it("logs each check outcome without personal data or amounts", async () => {
+    const ok = harness({}, [[payable()]]);
+    await ok.processor.processNext();
+    expect(ok.observe).toHaveBeenCalledExactlyOnceWith({
+      level: "info",
+      event: "card_settlement_check",
+      operation: "processNext",
+      siteId: "site-1",
+      result: "ANTICIPATED",
+    });
+    const failed = harness({}, [[]]);
+    await failed.processor.processNext();
+    expect(failed.observe).toHaveBeenCalledExactlyOnceWith({
+      level: "warn",
+      event: "card_settlement_check",
+      operation: "processNext",
+      siteId: "site-1",
+      result: "SCHEDULED",
+      errorCode: "PAYABLES_UNRECOGNIZED",
     });
   });
 

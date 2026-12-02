@@ -24,6 +24,38 @@ export async function readFinancialWorkDueAt(
   return dueAt;
 }
 
+/** PII-free outcome of one check: ids, states and error codes only. */
+export interface CheckOutcomeEvent {
+  level: "info" | "warn";
+  event: "card_settlement_check" | "recipient_anticipation_check";
+  operation: "processNext";
+  siteId: string;
+  result: string;
+  errorCode?: string;
+}
+
+/** Reports a check outcome; logging never changes the check. */
+export function reportCheckOutcome(
+  observe: (event: CheckOutcomeEvent) => void,
+  event: CheckOutcomeEvent["event"],
+  siteId: string,
+  result: string,
+  errorCode: string | null,
+) {
+  try {
+    observe({
+      level: errorCode ? "warn" : "info",
+      event,
+      operation: "processNext",
+      siteId,
+      result,
+      ...(errorCode ? { errorCode } : {}),
+    });
+  } catch {
+    /* Logging never changes the check. */
+  }
+}
+
 export interface ScheduledQueueProcessor {
   processNext(): Promise<GiftPaymentWorkerResult>;
   /** Reads the queue deadline and remembers it for `processNext`. */

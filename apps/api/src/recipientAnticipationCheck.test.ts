@@ -66,13 +66,16 @@ function harness(
     }),
     applyAutomaticAnticipation: vi.fn(async () => options.applied ?? true),
   };
+  const observe = vi.fn();
   const processor = createRecipientAnticipationCheckProcessor({
     store,
     recipients,
     alertsEnabled: options.alertsEnabled ?? true,
     now: () => now,
+    observe,
   });
   return {
+    observe,
     processor,
     store,
     recipients,
@@ -185,6 +188,19 @@ describe("recipient anticipation check processor", () => {
         });
     }
     expect(delays).toEqual([3_600_000, 21_600_000, 86_400_000, null]);
+  });
+
+  it("logs each check outcome without personal data", async () => {
+    const { processor, observe } = harness({}, [{ ...expected, delay: 29 }]);
+    await processor.processNext();
+    expect(observe).toHaveBeenCalledExactlyOnceWith({
+      level: "warn",
+      event: "recipient_anticipation_check",
+      operation: "processNext",
+      siteId: "site-1",
+      result: "MISMATCH",
+      errorCode: "ANTICIPATION_SETTINGS_MISMATCH",
+    });
   });
 
   it("creates no alert while the alert flag is off", async () => {

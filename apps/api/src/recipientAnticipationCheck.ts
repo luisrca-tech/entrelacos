@@ -7,11 +7,14 @@ import {
 import { sql } from "drizzle-orm";
 import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import {
+  type CheckOutcomeEvent,
   createDueGate,
   readFinancialWorkDueAt,
+  reportCheckOutcome,
   type ScheduledQueueProcessor,
   SETTLEMENT_CHECK_LEASE_MS,
 } from "./financialWorkSchedule";
+import { logObservabilityEvent } from "./observability";
 import type {
   PagarmeAutomaticAnticipation,
   PagarmeRecipientClient,
@@ -227,6 +230,8 @@ export interface RecipientAnticipationCheckProcessorOptions {
   /** CARD_SETTLEMENT_ALERTS_ENABLED: off records states but opens no alert. */
   alertsEnabled: boolean;
   now(): Date;
+  /** Receives PII-free outcomes; defaults to the structured log. */
+  observe?(event: CheckOutcomeEvent): void;
 }
 
 /**
@@ -336,6 +341,13 @@ export function createRecipientAnticipationCheckProcessor(
         const write = await decide(claim, options.now);
         if (!(await store.write(claim, write, options.now())))
           return { kind: "UNRESOLVED" };
+        reportCheckOutcome(
+          options.observe ?? logObservabilityEvent,
+          "recipient_anticipation_check",
+          claim.siteId,
+          write.state,
+          write.lastErrorCode,
+        );
       } catch {
         return { kind: "UNRESOLVED" };
       }

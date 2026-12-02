@@ -16,8 +16,10 @@ import {
 } from "./cardSettlementCheck";
 import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import {
+  type CheckOutcomeEvent,
   createDueGate,
   readFinancialWorkDueAt,
+  reportCheckOutcome,
   type ScheduledQueueProcessor,
   SETTLEMENT_CHECK_LEASE_MS,
 } from "./financialWorkSchedule";
@@ -354,6 +356,8 @@ export interface CardSettlementProcessorOptions {
   now(): Date;
   /** Called after a denial scheduled the recipient settings check. */
   onRecipientCheckScheduled?(): void;
+  /** Receives PII-free outcomes; defaults to the structured log. */
+  observe?(event: CheckOutcomeEvent): void;
 }
 
 /**
@@ -460,6 +464,13 @@ export function createCardSettlementProcessor(
       } catch {
         return { kind: "UNRESOLVED" };
       }
+      reportCheckOutcome(
+        options.observe ?? logObservabilityEvent,
+        "card_settlement_check",
+        claim.siteId,
+        write.state,
+        write.lastErrorCode,
+      );
       if (write.scheduleRecipientCheck) options.onRecipientCheckScheduled?.();
       return { kind: "OBSERVED" };
     },
