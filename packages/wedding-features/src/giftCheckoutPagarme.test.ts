@@ -1,4 +1,7 @@
-import type { GiftQuote } from "@entrelacos/contracts";
+import {
+  type GiftQuote,
+  giftCheckoutDeclineAccept,
+} from "@entrelacos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   pendingGiftCheckoutSchema,
@@ -100,8 +103,7 @@ describe("transparent checkout submission", () => {
       unknown: false,
       invalidateQuote: true,
       requote: true,
-      message:
-        "O cartão não foi aprovado. Confira os dados ou use outro cartão.",
+      decline: { reason: "UNKNOWN", noCaptureConfirmed: false },
     });
   });
 });
@@ -147,6 +149,10 @@ describe("couple-site API client", () => {
       "https://api.example.test/v1/public/sites/wedding-a/gift-checkouts",
     );
     expect(JSON.parse(String(init.body))).toEqual(input);
+    // Opts in to the card decline; older APIs ignore the Accept value.
+    expect(new Headers(init.headers).get("accept")).toBe(
+      giftCheckoutDeclineAccept,
+    );
     // A Pix QR on a card checkout is a contradiction.
     await expect(
       api.createCheckout(

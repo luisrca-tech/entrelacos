@@ -70,7 +70,11 @@ const pix = {
 type Call = { url: string; init?: RequestInit };
 let calls: Call[];
 let statusState: string;
-function fetcher(options: { checkoutStatus: string; withPix?: boolean }) {
+function fetcher(options: {
+  checkoutStatus: string;
+  withPix?: boolean;
+  decline?: { reason: string; noCaptureConfirmed: boolean };
+}) {
   return vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
     calls.push({ url, init });
@@ -100,6 +104,7 @@ function fetcher(options: { checkoutStatus: string; withPix?: boolean }) {
         checkoutId: "checkout-1",
         status: options.checkoutStatus,
         ...(options.withPix ? { pix } : {}),
+        ...(options.decline ? { decline: options.decline } : {}),
       });
     if (resource === "gift-checkouts/status")
       return Response.json({
@@ -280,6 +285,45 @@ describe("transparent checkout on the couple site", () => {
       /4000000000000010|cvv|token_card123|52998224725/,
     );
     expect(toasts).toContain("Pagamento confirmado. Obrigado pelo presente!");
+  });
+
+  it("shows a declined card as an alert until the card or the method changes", async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const fetch = fetcher({
+      checkoutStatus: "CLOSED_UNPAID",
+      decline: { reason: "ISSUER", noCaptureConfirmed: true },
+    });
+    await mount(fetch);
+    await clickButton("Escolher presente");
+    await clickButton("Cartão de crédito");
+    await fillBuyer();
+    await type("Número do cartão", "4000 0000 0000 0010");
+    await type("Nome impresso no cartão", "ANA SOUZA");
+    await type("Validade", "12/30");
+    await type("CVV", "123");
+    await fillBilling();
+    await submit();
+
+    const alert = () =>
+      surface.querySelector<HTMLElement>("[data-gift-card-decline]");
+    expect(alert()?.getAttribute("role")).toBe("alert");
+    expect(alert()?.textContent).toContain("O banco recusou o pagamento.");
+    expect(document.activeElement).toBe(alert());
+    expect(toasts).toEqual([]);
+    // The fresh quote keeps the alert; editing the card clears it.
+    await type("CVV", "124");
+    expect(alert()).toBeNull();
+
+    await submit();
+    expect(alert()?.textContent).toContain("O banco recusou o pagamento.");
+    await clickButton("Pagar com Pix");
+    expect(alert()).toBeNull();
+    expect(
+      [...surface.querySelectorAll("button")]
+        .find((element) => element.textContent?.trim() === "Pix")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
   });
 
   it("shows the Pix QR right after creation and keeps the recovery identity only", async () => {

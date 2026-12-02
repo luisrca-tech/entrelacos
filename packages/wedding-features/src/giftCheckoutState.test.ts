@@ -123,6 +123,7 @@ describe("gift checkout selection and quotation", () => {
       checkoutStatus: null,
       error: null,
       notice: null,
+      decline: null,
     });
   });
 
@@ -141,6 +142,101 @@ describe("gift checkout selection and quotation", () => {
       notice: "Os valores foram atualizados.",
       revision: creating().revision + 1,
     });
+  });
+
+  it("keeps a declined card as a decline, not a notice, through the re-quote", () => {
+    const decline = { reason: "ISSUER", noCaptureConfirmed: true } as const;
+    const declined = giftCheckoutReducer(creating(), {
+      type: "CHECKOUT_FAILED",
+      message: "O banco recusou o pagamento.",
+      unknown: false,
+      invalidateQuote: true,
+      requote: true,
+      decline,
+    });
+    expect(declined).toMatchObject({
+      phase: "QUOTING",
+      quote: null,
+      error: null,
+      notice: null,
+      decline,
+    });
+    const requoted = giftCheckoutReducer(declined, {
+      type: "QUOTE_RESOLVED",
+      quote,
+      revision: declined.revision,
+    });
+    expect(requoted).toMatchObject({ phase: "READY", decline });
+    // Time alone never clears it: a later quote failure keeps it too.
+    expect(
+      giftCheckoutReducer(declined, {
+        type: "QUOTE_FAILED",
+        message: "x",
+        revision: declined.revision,
+      }).decline,
+    ).toEqual(decline);
+  });
+
+  it("clears the decline on a card edit, a method or installment change and a new submission", () => {
+    const decline = { reason: "CARD_DATA", noCaptureConfirmed: false } as const;
+    const declined = giftCheckoutReducer(
+      giftCheckoutReducer(creating(), {
+        type: "CHECKOUT_FAILED",
+        message: "x",
+        unknown: false,
+        invalidateQuote: true,
+        requote: true,
+        decline,
+      }),
+      { type: "QUOTE_RESOLVED", quote, revision: creating().revision + 1 },
+    );
+    expect(declined.decline).toEqual(decline);
+    expect(giftCheckoutReducer(declined, { type: "CARD_EDITED" }).decline).toBe(
+      null,
+    );
+    expect(
+      giftCheckoutReducer(declined, {
+        type: "SELECT_METHOD",
+        method: "CREDIT_CARD",
+      }).decline,
+    ).toBe(null);
+    expect(
+      giftCheckoutReducer(
+        {
+          ...declined,
+          method: "CREDIT_CARD",
+          quote: {
+            ...quote,
+            method: "CREDIT_CARD",
+            installmentOptions: [
+              {
+                installmentCount: 2,
+                totalCents: 10_600,
+                installmentSurchargeCents: 100,
+                installmentCents: allocateGiftInstallmentCents(10_600, 2),
+              },
+            ],
+          },
+        },
+        { type: "SELECT_METHOD", method: "CREDIT_CARD", installmentCount: 2 },
+      ).decline,
+    ).toBe(null);
+    expect(
+      giftCheckoutReducer(declined, {
+        type: "CHECKOUT_STARTED",
+        recoveryToken: otherRecoveryToken,
+        requestId: "request-b",
+        now,
+      }).decline,
+    ).toBe(null);
+    // Re-clicking the selected method with a live quote is not a change.
+    expect(
+      giftCheckoutReducer(declined, {
+        type: "SELECT_METHOD",
+        method: "PIX",
+        now,
+      }).decline,
+    ).toEqual(decline);
   });
 
   it("resets all previous payment choices when selecting another gift", () => {

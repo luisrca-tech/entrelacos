@@ -1,4 +1,5 @@
 import type {
+  GiftCardDecline,
   GiftCheckoutBillingAddress,
   GiftCheckoutBuyer,
   GiftCheckoutCreateInput,
@@ -19,8 +20,50 @@ import {
   WeddingGiftsPaymentRejectedError,
 } from "./gifts";
 
-export const cardDeclinedMessage =
-  "O cartão não foi aprovado. Confira os dados ou use outro cartão.";
+const antifraudDeclineTitle =
+  "Pagamento não aprovado pela análise de segurança.";
+const antifraudDeclineGuidance = "Tente outro cartão ou pague com Pix.";
+
+/** End-user copy of the card decline alert, per reason. */
+export const giftCardDeclineMessages = {
+  ANTIFRAUD: {
+    title: antifraudDeclineTitle,
+    guidance: antifraudDeclineGuidance,
+  },
+  ANTIFRAUD_NO_CAPTURE: {
+    title: antifraudDeclineTitle,
+    guidance: `Nenhum valor foi cobrado. Se aparecer uma reserva no app do banco, ela é desfeita automaticamente. ${antifraudDeclineGuidance}`,
+  },
+  CARD_DATA: {
+    title: "Confira os dados do cartão.",
+    guidance: "O número, a validade ou o código de segurança não conferem.",
+  },
+  ISSUER: {
+    title: "O banco recusou o pagamento.",
+    guidance: "Fale com o banco ou use outro cartão.",
+  },
+  UNKNOWN: {
+    title: "O pagamento não foi aprovado.",
+    guidance: "Tente novamente, use outro cartão ou pague com Pix.",
+  },
+} as const;
+
+/** An API without the decline reason reads as UNKNOWN. */
+const unknownDecline: GiftCardDecline = {
+  reason: "UNKNOWN",
+  noCaptureConfirmed: false,
+};
+
+export function giftCardDeclineCopy(decline: GiftCardDecline): {
+  title: string;
+  guidance: string;
+} {
+  const copy =
+    decline.reason === "ANTIFRAUD" && decline.noCaptureConfirmed
+      ? giftCardDeclineMessages.ANTIFRAUD_NO_CAPTURE
+      : giftCardDeclineMessages[decline.reason];
+  return { title: copy.title, guidance: copy.guidance };
+}
 
 const knownCheckoutRefusals = new Set([
   "QUOTE_INVALID",
@@ -85,12 +128,14 @@ export async function submitGiftCheckout(
       } catch {
         return { type: "CHECKOUT_RESOLVED", checkout };
       }
+      const decline = checkout.decline ?? unknownDecline;
       return {
         type: "CHECKOUT_FAILED",
         unknown: false,
         invalidateQuote: true,
         requote: true,
-        message: cardDeclinedMessage,
+        message: giftCardDeclineCopy(decline).title,
+        decline,
       };
     }
     return { type: "CHECKOUT_RESOLVED", checkout };

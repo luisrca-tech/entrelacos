@@ -1,4 +1,8 @@
-import { GIFT_PLATFORM_TARIFFS, type GiftQuote } from "@entrelacos/contracts";
+import {
+  GIFT_PLATFORM_TARIFFS,
+  type GiftCardDecline,
+  type GiftQuote,
+} from "@entrelacos/contracts";
 import { PaymentProviderDisclosure, showSandboxNotice } from "@entrelacos/ui";
 import {
   applyInputMask,
@@ -12,6 +16,7 @@ import {
   type InputMask,
 } from "@entrelacos/ui/input-masks";
 import { useEffect, useId, useRef, useState } from "react";
+import { GiftCardDeclineAlert } from "./GiftCardDeclineAlert";
 import {
   type GiftCheckoutBillingField,
   type GiftCheckoutBillingFields,
@@ -31,7 +36,11 @@ type Props = {
   pending: boolean;
   error?: string;
   notice?: string;
+  /** Last card decline, shown right above the pay button. */
+  decline?: GiftCardDecline | null;
   onSelectMethod: (method: PaymentMethod, installmentCount?: number) => void;
+  /** The guest edited a card or billing field. */
+  onCardEdited?: () => void;
   onConfirm: (input: GiftCheckoutFormInput) => void;
   onCancel: () => void;
   now?: Date;
@@ -148,7 +157,9 @@ export function GiftQuoteView({
   pending,
   error,
   notice,
+  decline,
   onSelectMethod,
+  onCardEdited,
   onConfirm,
   onCancel,
   now,
@@ -226,12 +237,18 @@ export function GiftQuoteView({
           ? formatCep(event.currentTarget.value)
           : event.currentTarget.value;
       if (key !== "zipCode") editedDuringLookup.current.add(key);
+      onCardEdited?.();
       setInvalidBilling((previous) =>
         previous.includes(key)
           ? previous.filter((field) => field !== key)
           : previous,
       );
       setBilling((previous) => ({ ...previous, [key]: value }));
+    };
+  const cardField =
+    (mask?: InputMask) => (event: { currentTarget: HTMLInputElement }) => {
+      if (mask) masked(mask)(event);
+      onCardEdited?.();
     };
   const invalid = (key: GiftCheckoutBillingField) =>
     invalidBilling.includes(key) || undefined;
@@ -551,7 +568,7 @@ export function GiftQuoteView({
                     placeholder="0000 0000 0000 0000"
                     className={fieldClass}
                     maxLength={23}
-                    onInput={masked(formatCardNumber)}
+                    onInput={cardField(formatCardNumber)}
                     required
                   />
                 </label>
@@ -562,6 +579,7 @@ export function GiftQuoteView({
                     autoComplete="cc-name"
                     className={fieldClass}
                     maxLength={64}
+                    onInput={cardField()}
                     required
                   />
                 </label>
@@ -575,7 +593,7 @@ export function GiftQuoteView({
                       placeholder="MM/AA"
                       className={fieldClass}
                       maxLength={7}
-                      onInput={masked(formatCardExpiry)}
+                      onInput={cardField(formatCardExpiry)}
                       required
                     />
                   </label>
@@ -587,7 +605,7 @@ export function GiftQuoteView({
                       autoComplete="cc-csc"
                       className={fieldClass}
                       maxLength={4}
-                      onInput={masked(formatCardSecurityCode)}
+                      onInput={cardField(formatCardSecurityCode)}
                       required
                     />
                   </label>
@@ -728,6 +746,12 @@ export function GiftQuoteView({
       </div>
 
       <footer className="flex min-w-0 flex-wrap gap-3 border-t border-template-line px-[clamp(1.25rem,4vw,2.5rem)] pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {decline && withCard && (
+          <GiftCardDeclineAlert
+            decline={decline}
+            onPayWithPix={() => onSelectMethod("PIX")}
+          />
+        )}
         <button
           type="submit"
           form={method ? formId : undefined}

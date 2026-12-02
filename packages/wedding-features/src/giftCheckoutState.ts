@@ -1,4 +1,5 @@
 import {
+  type GiftCardDecline,
   type GiftCheckoutCreateResult,
   type GiftCheckoutStatus,
   type GiftQuote,
@@ -41,6 +42,11 @@ export type GiftCheckoutState = {
   checkoutStatus: GiftCheckoutStatus | null;
   error: string | null;
   notice: string | null;
+  /**
+   * Last card decline. Survives the re-quote that follows it and only clears
+   * when the guest edits the card, changes method or installments, or submits.
+   */
+  decline: GiftCardDecline | null;
 };
 
 export type GiftCheckoutEvent =
@@ -70,7 +76,11 @@ export type GiftCheckoutEvent =
       requote?: boolean;
       /** The provider definitively refused it; nothing was charged. */
       rejected?: boolean;
+      /** A declined card: shown as an alert, never as a notice. */
+      decline?: GiftCardDecline;
     }
+  /** The guest edited a card or billing field. */
+  | { type: "CARD_EDITED" }
   | { type: "CLOSE" }
   | { type: "RESTORE_UNKNOWN"; siteId?: string; pending?: PendingGiftCheckout }
   | { type: "STATUS_RESOLVED"; status: GiftCheckoutStatus }
@@ -93,6 +103,7 @@ export function createGiftCheckoutState(): GiftCheckoutState {
     checkoutStatus: null,
     error: null,
     notice: null,
+    decline: null,
   };
 }
 
@@ -157,6 +168,7 @@ export function giftCheckoutReducer(
         checkoutStatus: null,
         error: null,
         notice: null,
+        decline: null,
       };
     }
     case "QUOTE_RESOLVED": {
@@ -229,6 +241,7 @@ export function giftCheckoutReducer(
         pendingSiteId: parsed.data.siteId,
         checkoutStatus: null,
         error: null,
+        decline: null,
       };
     }
     case "CHECKOUT_RESOLVED": {
@@ -269,7 +282,9 @@ export function giftCheckoutReducer(
           pendingSiteId: null,
           checkoutStatus: null,
           error: null,
-          notice: event.message || pricesUpdatedMessage,
+          ...(event.decline
+            ? { notice: null, decline: event.decline }
+            : { notice: event.message || pricesUpdatedMessage }),
         };
       }
       return {
@@ -285,6 +300,8 @@ export function giftCheckoutReducer(
         error: event.message || failedCheckoutMessage,
       };
     }
+    case "CARD_EDITED":
+      return state.decline ? { ...state, decline: null } : state;
     case "SETTLED":
       return state.phase === "UNKNOWN" &&
         state.checkoutStatus &&

@@ -129,6 +129,9 @@ html[data-wedding-theme="letters"] {
   --template-input-line: #967582;
   --template-tint: #f0e3df;
   --template-line-soft: rgba(248, 241, 231, 0.3);
+  /* Errors, such as a declined card. Text on the surface: 6.50:1. */
+  --template-danger: #a02c1d;
+  --template-danger-surface: #fcefe9;
 }
 
 @keyframes template-letter-name {
