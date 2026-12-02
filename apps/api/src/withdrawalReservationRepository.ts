@@ -389,6 +389,7 @@ async function find(
   requestId: string,
   databaseNow: Date,
   lock = false,
+  history = false,
 ): Promise<WithdrawalReservationRecord | null> {
   const selected =
     await reader.execute(sql`SELECT w.id,w.site_id AS "siteId",w.account_id AS "accountId",w.environment,w.operator_user_id AS "operatorUserId",w.destination_version AS "destinationVersion",w.request_id AS "requestId",w.request_hash AS "requestHash",w.authorization_reference AS "authorizationReference",w.policy_version AS "policyVersion",w.amount_cents AS "amountCents",w.fee_cents AS "feeCents",w.net_cents AS "netCents",w.currency,w.state,w.reservation_state AS "reservationState",w.reserved_cents AS "reservedCents",w.provider_reference AS "providerReference",w.receipt_reference AS "receiptReference",w.resolution_observed_at AS "resolutionObservedAt",w.created_at AS "createdAt",w.updated_at AS "updatedAt",a.provider AS "accountProvider",a.operator_user_id AS "accountOperatorUserId"
@@ -402,7 +403,14 @@ async function find(
     FROM ${financialOperation} op WHERE op.site_id=${siteId} AND op.withdrawal_intent_id=${row.id} LIMIT 2 ${lock ? sql`FOR UPDATE OF op` : sql``}`);
   if (operations.rows.length !== 1) return fail();
   const operation = record(operations.rows[0]);
-  return validateNative(row, operation, siteId, requestId, databaseNow);
+  return validateNative(
+    row,
+    operation,
+    siteId,
+    requestId,
+    databaseNow,
+    history,
+  );
 }
 
 const nativeModificationTimes = new WeakMap<
@@ -415,6 +423,9 @@ function validateNative(
   siteId: string,
   requestId: string,
   databaseNow: Date,
+  // Read-only history may include terminal withdrawals stored on a previous
+  // provider's account. Every write path keeps requiring a Pagar.me account.
+  history = false,
 ): WithdrawalReservationRecord {
   const snapshot = readWithdrawalReservationSnapshot(operation.requestSnapshot);
   const created = storedTime(row.createdAt);
@@ -448,7 +459,12 @@ function validateNative(
     row.accountId !== snapshot.accountId ||
     row.environment !== snapshot.environment ||
     row.operatorUserId !== snapshot.operatorUserId ||
-    row.accountProvider !== "PAGARME" ||
+    (row.accountProvider !== "PAGARME" &&
+      !(
+        history &&
+        typeof row.accountProvider === "string" &&
+        ["COMPLETED", "FAILED", "CANCELLED"].includes(String(state))
+      )) ||
     row.accountOperatorUserId !== snapshot.operatorUserId ||
     row.destinationVersion !== snapshot.intent.destinationVersion ||
     row.requestHash !== snapshot.requestHash ||
@@ -772,7 +788,15 @@ async function requestPair(
     requestId,
     at,
   );
-  const initialNative = await find(tx, authority.actor.siteId, requestId, at);
+  // Only an unlocked read may return legacy history; locked callers write.
+  const initialNative = await find(
+    tx,
+    authority.actor.siteId,
+    requestId,
+    at,
+    false,
+    !lock,
+  );
   const accountId =
     preliminary?.consent.snapshot.scope.accountId ??
     initialNative?.snapshot.accountId;
@@ -1036,7 +1060,14 @@ async function allNative(
     used.add(String(matched[0].id));
     result.set(
       requestId,
-      validateNative(row, record(matched[0]), actor.siteId, requestId, at),
+      validateNative(
+        row,
+        record(matched[0]),
+        actor.siteId,
+        requestId,
+        at,
+        true,
+      ),
     );
   }
   if (used.size !== operations.rows.length) return fail();

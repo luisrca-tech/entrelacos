@@ -577,7 +577,11 @@ function fixture(live = false) {
         return {
           rows: withdrawals.map((withdrawal) => ({
             ...withdrawal,
-            accountProvider: account.provider,
+            // Mirrors the SQL join: each intent carries its own account's provider.
+            accountProvider:
+              tables.receiving_account.find(
+                (row) => row.id === withdrawal.accountId,
+              )?.provider ?? account.provider,
             accountOperatorUserId: account.operatorUserId,
           })),
         };
@@ -3227,4 +3231,168 @@ describe("live showcase transactional withdrawal reservation", () => {
         });
     },
   );
+});
+
+describe("withdrawal history from a previous provider's account", () => {
+  // Mirrors production: a COMPLETED withdrawal stored by the legacy ASAAS
+  // custody on a non-current account, beside the current Pagar.me account.
+  async function addLegacyWithdrawal(
+    v: ReturnType<typeof fixture>,
+    state: "COMPLETED" | "PROCESSING",
+  ) {
+    const added = await addRetainedWithdrawal(
+      v,
+      "account-legacy",
+      state === "COMPLETED" ? "REQUESTED" : "PROCESSING",
+      state === "COMPLETED" ? "REQUESTED" : "PROCESSING",
+    );
+    const legacy = v.tables.receiving_account.find(
+      (row) => row.id === "account-legacy",
+    );
+    if (!legacy) throw new Error("Missing legacy account fixture");
+    legacy.provider = "ASAAS";
+    if (state === "COMPLETED") {
+      Object.assign(added.intent, {
+        state: "COMPLETED",
+        reservationState: "CONSUMED",
+        reservedCents: 0,
+        providerReference: "asaas-transfer-1",
+        receiptReference: "asaas-withdrawal:legacy-receipt",
+        resolutionObservedAt: now.toISOString(),
+      });
+      Object.assign(added.operation, {
+        state: "SUCCEEDED",
+        attempts: 1,
+        providerOperationReference: "asaas-transfer-1",
+      });
+    }
+    return added;
+  }
+  function writes(v: ReturnType<typeof fixture>) {
+    return v.queries.filter((query) =>
+      /^(INSERT|UPDATE|DELETE)/i.test(query.sql),
+    );
+  }
+
+  it("reads a completed legacy ASAAS withdrawal as existing history and still allows a new request", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    await addLegacyWithdrawal(v, "COMPLETED");
+    const repo = createWithdrawalReservationRepository(v.db, v.options);
+    expect(await repo.readContext?.(requestAttempt(v))).toMatchObject({
+      newRequestAllowed: true,
+      reason: null,
+      openRequest: null,
+      recoverableRequests: [
+        {
+          state: "EXISTING",
+          requestId: "historical-request",
+          preview: null,
+          withdrawal: { id: "historical-withdrawal", state: "COMPLETED" },
+        },
+      ],
+      nextCursor: null,
+    });
+    expect(
+      await repo.readRequest?.(requestAttempt(v, "historical-request")),
+    ).toMatchObject({
+      state: "EXISTING",
+      withdrawal: { id: "historical-withdrawal", state: "COMPLETED" },
+    });
+    expect(writes(v)).toHaveLength(0);
+  });
+
+  it("issues a new Pagar.me preview beside completed legacy history", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    await addLegacyWithdrawal(v, "COMPLETED");
+    const consent = readWithdrawalConsentSnapshot(v.consentSnapshot);
+    expect(
+      await createWithdrawalReservationRepository(
+        v.db,
+        v.options,
+      ).issuePreview?.(consent, "0", requestAttempt(v)),
+    ).toMatchObject({ state: "OPEN", preview: consent.preview });
+  });
+
+  it("keeps recovery, sealing and execution lookups away from a legacy withdrawal", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    const { intent, operation } = await addLegacyWithdrawal(v, "COMPLETED");
+    const before = structuredClone({ intent, operation });
+    const repo = createWithdrawalReservationRepository(v.db, v.options);
+    const attempt = {
+      ...requestAttempt(v, "historical-request"),
+      recentAuth: v.authorization.recentAuth,
+    };
+    await expect(repo.recoverWithdrawal?.(attempt)).rejects.toMatchObject({
+      code: "WITHDRAWAL_UNAVAILABLE",
+      status: 503,
+    });
+    await expect(repo.sealUncreatedRequest?.(attempt)).rejects.toMatchObject({
+      code: "WITHDRAWAL_UNAVAILABLE",
+      status: 503,
+    });
+    await expect(
+      repo.findByRequest("site-1", "historical-request"),
+    ).rejects.toMatchObject({ code: "WITHDRAWAL_UNAVAILABLE", status: 503 });
+    expect(writes(v)).toHaveLength(0);
+    expect({ intent, operation }).toEqual(before);
+    expect(v.tables.withdrawal_request).toHaveLength(0);
+  });
+
+  it("still rejects a non-terminal legacy withdrawal", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    await addLegacyWithdrawal(v, "PROCESSING");
+    const repo = createWithdrawalReservationRepository(v.db, v.options);
+    await expect(repo.readContext?.(requestAttempt(v))).rejects.toMatchObject({
+      code: "WITHDRAWAL_UNAVAILABLE",
+      status: 503,
+    });
+    await expect(
+      repo.readRequest?.(requestAttempt(v, "historical-request")),
+    ).rejects.toMatchObject({ code: "WITHDRAWAL_UNAVAILABLE", status: 503 });
+  });
+
+  it("keeps every other integrity check on completed legacy history", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    const { intent } = await addLegacyWithdrawal(v, "COMPLETED");
+    intent.reservedCents = 1000;
+    await expect(
+      createWithdrawalReservationRepository(v.db, v.options).readContext?.(
+        requestAttempt(v),
+      ),
+    ).rejects.toMatchObject({ code: "WITHDRAWAL_UNAVAILABLE", status: 503 });
+  });
+
+  it("still rejects a completed Pagar.me withdrawal with a broken field", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    const { intent, operation } = await addRetainedWithdrawal(
+      v,
+      v.account.id,
+      "REQUESTED",
+      "REQUESTED",
+    );
+    Object.assign(intent, {
+      state: "COMPLETED",
+      reservationState: "HELD",
+      reservedCents: 0,
+      providerReference: "transfer-1",
+      receiptReference: `pagarme-withdrawal:${"a".repeat(64)}`,
+      resolutionObservedAt: now.toISOString(),
+    });
+    Object.assign(operation, {
+      state: "SUCCEEDED",
+      attempts: 1,
+      providerOperationReference: "transfer-1",
+    });
+    await expect(
+      createWithdrawalReservationRepository(v.db, v.options).readContext?.(
+        requestAttempt(v),
+      ),
+    ).rejects.toMatchObject({ code: "WITHDRAWAL_UNAVAILABLE", status: 503 });
+  });
 });
