@@ -16,9 +16,10 @@ import {
   currentOverview,
   FinancialOverviewCard,
   OverviewNotice,
+  ToReleaseLine,
 } from "../features/finance/FinancialOverviewCard";
-import { adminStyles } from "../lib/adminStyles";
 import { AdminButton } from "./AdminButton";
+import { anticipationPending, releaseCopy, saoPauloToday } from "./cardRelease";
 import { formatCents } from "./financialFlow";
 import {
   canReadFinancialOverview,
@@ -36,7 +37,12 @@ import {
 } from "./GiftPaymentHistoryView";
 import type { HistoryPorts } from "./giftPaymentHistory";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
-import { ReadOnlyNote, readyCard, readyLabel } from "./receivingUi";
+import {
+  ReadOnlyNote,
+  readyCard,
+  readyLabel,
+  receivingPrimaryAction,
+} from "./receivingUi";
 import {
   RecentWithdrawals,
   WithdrawalHistoryView,
@@ -67,6 +73,7 @@ export function FinanceSection({
   historyPorts,
   page = "overview",
   links,
+  today = saoPauloToday(new Date()),
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -74,6 +81,8 @@ export function FinanceSection({
   historyPorts?: HistoryPorts;
   page?: "overview" | "payments" | "withdrawals";
   links?: FinanceLinks;
+  /** São Paulo civil date; injected so tests never read the real clock. */
+  today?: string;
 }) {
   const [overviewRead, setOverviewRead] =
     useState<SessionFinancialRead<FinancialOverview> | null>(null);
@@ -81,6 +90,8 @@ export function FinanceSection({
     useState<SessionFinancialRead<WithdrawalPage> | null>(null);
   const [overviewRevision, setOverviewRevision] = useState(0);
   const [historyRevision, setHistoryRevision] = useState(0);
+  // Gifts Pagar.me did not anticipate, among those the overview already loads.
+  const [anticipationCount, setAnticipationCount] = useState(0);
   const [nextHistoryState, setNextHistoryState] = useState<
     "loading" | "error" | null
   >(null);
@@ -216,6 +227,9 @@ export function FinanceSection({
     eligible &&
     access?.membershipRole === "SITE_ADMIN" &&
     access.capabilities.requestWithdrawal;
+  const nothingToWithdraw =
+    overviewValue?.availability === "CURRENT" &&
+    overviewValue.availableCents === 0;
   if (page === "payments")
     return (
       <GiftPaymentHistoryView
@@ -243,16 +257,23 @@ export function FinanceSection({
           error={overviewFailed}
           onRetry={retryOverview}
           withdrawAction={
-            canWithdraw
-              ? links?.("withdrawals", "Sacar para minha conta", "primary")
-              : undefined
+            !canWithdraw ? undefined : nothingToWithdraw ? (
+              // Nothing to withdraw yet: the action is shown, but disabled.
+              <button type="button" className={receivingPrimaryAction} disabled>
+                Sacar para minha conta
+              </button>
+            ) : (
+              links?.("withdrawals", "Sacar para minha conta", "primary")
+            )
           }
           paymentsLink={links?.("payments", "Ver pagamentos")}
+          datesLink={links?.("payments", releaseCopy.seeDates)}
+          anticipationPending={{
+            count: anticipationCount,
+            link: links?.("payments", releaseCopy.anticipation.seeGifts),
+          }}
+          today={today}
         />
-        <p className={`m-0 text-sm ${adminStyles.notice}`}>
-          <strong>Tarifa de {withdrawalFee} por saque.</strong> A prévia mostra
-          a tarifa e o valor líquido antes de você confirmar.
-        </p>
         {eligible && (
           <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <RecentGifts
@@ -261,6 +282,7 @@ export function FinanceSection({
               sessionEpoch={sessionEpoch}
               ports={historyPorts}
               viewAll={links?.("payments", "Ver todos")}
+              onAnticipationPending={setAnticipationCount}
             />
             <RecentWithdrawals
               siteId={siteId}
@@ -288,6 +310,8 @@ export function FinanceSection({
               failed={overviewFailed}
               overview={overviewValue}
               onRetry={retryOverview}
+              datesLink={links?.("payments", releaseCopy.seeDates)}
+              today={today}
             />
             {access?.membershipRole === "SITE_ADMIN" &&
             sessionEpoch !== null ? (
@@ -327,15 +351,18 @@ export function FinanceSection({
                 Escolha o valor e confira na prévia a tarifa de {withdrawalFee}{" "}
                 e o valor líquido.
               </li>
-              <li>Confirme com sua senha do EntreLaços.</li>
+              <li>Confirme com sua senha do Entrelaços.</li>
               <li>
                 A Pagar.me transfere para a conta bancária cadastrada no seu
                 CPF.
               </li>
             </ol>
-            <p className="m-0 text-[13px] text-admin-text-secondary">
-              Só a pessoa titular dos recebimentos pode sacar.
-            </p>
+            {/* The holder needs no reminder; the owner has a read-only note. */}
+            {!canWithdraw && !owner && (
+              <p className="m-0 text-[13px] text-admin-text-secondary">
+                Só a pessoa titular dos recebimentos pode sacar.
+              </p>
+            )}
           </aside>
         </div>
       ) : (
@@ -364,7 +391,11 @@ function WithdrawalBalance({
   failed,
   overview,
   onRetry,
+  datesLink,
+  today,
 }: {
+  datesLink?: ReactNode;
+  today: string;
   loading: boolean;
   failed: boolean;
   overview: FinancialOverview | null;
@@ -395,29 +426,27 @@ function WithdrawalBalance({
   return (
     <div className="grid gap-2">
       <BalanceFigure overview={overview} size="md" />
-      {overview.awaitingReleaseCents > 0 && (
-        <p className="m-0 text-[13px] text-admin-text-secondary">
-          Dos pagamentos confirmados,{" "}
-          {formatCents(overview.awaitingReleaseCents)} ainda aguardam liberação
-          pela Pagar.me. Você recebe 100% do valor de cada presente.
-        </p>
-      )}
+      <ToReleaseLine overview={overview} datesLink={datesLink} today={today} />
     </div>
   );
 }
 
-function RecentGifts({
+// Exported for tests.
+export function RecentGifts({
   siteId,
   access,
   sessionEpoch,
   ports,
   viewAll,
+  onAnticipationPending,
 }: {
   siteId: string;
   access: SiteAccess | null;
   sessionEpoch: number | null;
   ports?: HistoryPorts;
   viewAll: ReactNode;
+  /** How many loaded gifts Pagar.me did not anticipate (no extra read). */
+  onAnticipationPending?: (count: number) => void;
 }) {
   const history = useGiftPaymentHistory({
     siteId,
@@ -425,5 +454,13 @@ function RecentGifts({
     sessionEpoch,
     ports,
   });
+  const pending = history.allowed
+    ? history.state.purchases.filter(anticipationPending).length
+    : 0;
+  useEffect(() => {
+    onAnticipationPending?.(pending);
+    // Gone with this list: the balance card must not keep an old count.
+    return () => onAnticipationPending?.(0);
+  }, [pending, onAnticipationPending]);
   return <RecentGiftPurchases history={history} viewAll={viewAll} />;
 }

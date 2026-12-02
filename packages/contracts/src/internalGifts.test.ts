@@ -1114,6 +1114,35 @@ describe("internal gifts C1 contracts", () => {
     ).toBe(false);
   });
 
+  it("carries the credited card amount still to be released and its next release", () => {
+    const overview = {
+      siteId: "wedding-a",
+      currency: "BRL",
+      nominalReceivedCents: 1180,
+      netReceivedCents: 1180,
+      processingCents: 0,
+      commissionCents: 0,
+      awaitingReleaseCents: 0,
+      cardAwaitingReleaseCents: 1180,
+      nextRelease: { date: "2026-12-03", amountCents: 1180 },
+      allPendingSameDate: true,
+      availableCents: null,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      synchronizedAt: null,
+      availability: "UNKNOWN",
+      mode: "live",
+    };
+    expect(financialOverviewSchema.parse(overview)).toEqual(overview);
+    expect(
+      financialOverviewSchema.safeParse({
+        ...overview,
+        nextRelease: { date: "2026-12-03T00:00:00.000Z", amountCents: 1180 },
+      }).success,
+    ).toBe(false);
+  });
+
   it("selects an explicit action and refuses client destination/account/operator selection", () => {
     const input = {
       requestId: "withdrawal-a",
@@ -1380,6 +1409,77 @@ describe("conservative private purchase history", () => {
       });
     },
   );
+  it("accepts a card release status only in a consistent shape", () => {
+    const purchase = fixture().detail.history.originalPurchase;
+    const accepts = (settlement: unknown) =>
+      giftPurchaseHistoryPurchaseSchema.safeParse({ ...purchase, settlement })
+        .success;
+    expect(
+      accepts({ state: "AWAITING_RELEASE", expectedBy: "2026-12-03" }),
+    ).toBe(true);
+    expect(
+      accepts({
+        state: "RELEASED",
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        state: "DELAYED",
+        expectedBy: "2026-12-03",
+        installments: [
+          {
+            installment: 1,
+            recipientNetCents: 1700,
+            availableOn: "2027-01-04",
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(accepts({ state: "RELEASED", expectedBy: "2026-12-03" })).toBe(
+      false,
+    );
+    expect(
+      accepts({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+      }),
+    ).toBe(false);
+    expect(accepts({ state: "AWAITING_RELEASE", expectedBy: "03/12" })).toBe(
+      false,
+    );
+    expect(accepts({ state: "PAID", expectedBy: "2026-12-03" })).toBe(false);
+    // A late read stays pending with its receivables; none once released.
+    const receivable = {
+      installment: 1,
+      recipientNetCents: 1180,
+      availableOn: "2027-01-04",
+    };
+    expect(
+      accepts({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-12-03",
+        installments: [receivable],
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        state: "DELAYED",
+        expectedBy: "2026-12-03",
+        installments: [{ ...receivable, released: true }],
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        state: "RELEASED",
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+        installments: [receivable],
+      }),
+    ).toBe(false);
+  });
   it("retains the generic purchase and payment identifier grammar", () => {
     const value = fixture().detail;
     value.history.originalPurchase.orderId = "order.1:part";

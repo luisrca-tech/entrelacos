@@ -2143,6 +2143,8 @@ function WithdrawalSetupView({
             <button
               type="button"
               className={receivingPrimaryAction}
+              // Nothing can be withdrawn yet: keep the request closed.
+              disabled={layout.availableCents === 0}
               onClick={() => setFormOpen(true)}
             >
               Solicitar saque

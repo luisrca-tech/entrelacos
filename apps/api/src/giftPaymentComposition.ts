@@ -12,6 +12,7 @@ import {
   createCardSettlementCatchUp,
   createCardSettlementProcessor,
   createCardSettlementStore,
+  realignCardSettlementChecks,
   sweepMissingCardSettlements,
 } from "./cardSettlementRepository";
 import { createGiftCheckoutRepository } from "./giftCheckoutRepository";
@@ -262,7 +263,17 @@ export function createGiftPaymentComposition(
   // not before 6 h after a success or 10 min after a failure (the loop wakes
   // at least every idleDelayMs, so the real cadence can be later).
   const cardSettlementCatchUp = createCardSettlementCatchUp({
-    run: () => sweepMissingCardSettlements(db, { environment, now: now() }),
+    // Also realigns checks stored before they followed the earliest unpaid
+    // installment, so those rows heal without a data migration.
+    run: async () => ({
+      inserted: await sweepMissingCardSettlements(db, {
+        environment,
+        now: now(),
+      }),
+      realigned: (
+        await realignCardSettlementChecks(db, { environment, now: now() })
+      ).length,
+    }),
     now,
     retryAfterMs: 10 * 60_000,
     rescanAfterMs: 6 * 3_600_000,

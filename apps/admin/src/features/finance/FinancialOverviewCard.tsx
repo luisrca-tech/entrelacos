@@ -9,6 +9,11 @@ import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { AdminButton } from "../../components/AdminButton";
 import {
+  releaseCopy,
+  saoPauloToday,
+  toReleaseLine,
+} from "../../components/cardRelease";
+import {
   type FinancialFlowSegmentId,
   financialFlow,
   formatCents,
@@ -125,6 +130,31 @@ export function BalanceFigure({
   );
 }
 
+/**
+ * "A liberar R$ Y · …" under a balance. When pending amounts have different
+ * dates it states only the next release and links to the gift list, where
+ * each gift shows its own date.
+ */
+export function ToReleaseLine({
+  overview,
+  datesLink,
+  today,
+}: {
+  overview: FinancialOverview;
+  datesLink?: ReactNode;
+  /** São Paulo civil date; injected so tests never read the real clock. */
+  today: string;
+}) {
+  const line = toReleaseLine(overview, today);
+  if (!line) return null;
+  return (
+    <p className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-admin-text-secondary">
+      <span>{line.text}</span>
+      {line.showDates && datesLink}
+    </p>
+  );
+}
+
 export function FinancialOverviewCard({
   siteId,
   access,
@@ -134,6 +164,9 @@ export function FinancialOverviewCard({
   onRetry,
   withdrawAction,
   paymentsLink,
+  datesLink,
+  anticipationPending,
+  today = saoPauloToday(new Date()),
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -143,6 +176,12 @@ export function FinancialOverviewCard({
   onRetry: () => void;
   withdrawAction?: ReactNode;
   paymentsLink?: ReactNode;
+  /** Link to the gift list, shown when pending amounts have different dates. */
+  datesLink?: ReactNode;
+  /** Loaded gifts Pagar.me did not anticipate in time, and where to see them. */
+  anticipationPending?: { count: number; link?: ReactNode };
+  /** São Paulo civil date; injected so tests never read the real clock. */
+  today?: string;
 }) {
   if (!canReadOverview(siteId, access))
     return (
@@ -200,11 +239,22 @@ export function FinancialOverviewCard({
             Disponível para saque
           </h2>
           <BalanceFigure overview={current} />
-          {current.awaitingReleaseCents > 0 && (
-            <p className="m-0 text-sm leading-[1.55] text-admin-text">
-              Mais <strong>{formatCents(current.awaitingReleaseCents)}</strong>{" "}
-              aguardando liberação pela Pagar.me. No cartão, o valor é
-              antecipado e fica disponível em cerca de 2 dias.
+          <ToReleaseLine
+            overview={current}
+            datesLink={datesLink}
+            today={today}
+          />
+          {(anticipationPending?.count ?? 0) > 0 && (
+            <p
+              data-anticipation-notice
+              className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-semibold text-admin-pending-text"
+            >
+              <span>
+                {releaseCopy.anticipation.notice(
+                  anticipationPending?.count ?? 0,
+                )}
+              </span>
+              {anticipationPending?.link}
             </p>
           )}
           {(current.platformAdjustmentOwedCents ?? 0) > 0 && (
@@ -213,7 +263,7 @@ export function FinancialOverviewCard({
               <strong>
                 {formatCents(current.platformAdjustmentOwedCents ?? 0)}
               </strong>{" "}
-              em pagamentos anteriores, a ser creditado pelo EntreLaços.
+              em pagamentos anteriores, a ser creditado pelo Entrelaços.
             </p>
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -256,14 +306,7 @@ export function FinancialOverviewCard({
             {formatCents(flow.releasedGrossCents)}
           </p>
           <p className="m-0 text-sm leading-[1.5] text-admin-text">
-            em presentes pagos pelos convidados: você recebe 100% do presente.
-            {current.awaitingReleaseCents > 0 && (
-              <>
-                {" "}
-                Mais {formatCents(current.awaitingReleaseCents)} aguardando
-                liberação.
-              </>
-            )}
+            {releaseCopy.receivedHint}
           </p>
           <span aria-hidden="true" />
           {paymentsLink}

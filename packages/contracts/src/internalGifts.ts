@@ -784,6 +784,51 @@ export const giftCheckoutStatusResponseSchema = z
   .object({ status: giftCheckoutStatusSchema })
   .strict();
 
+/** A São Paulo civil date, `YYYY-MM-DD`; never an instant. */
+export const giftCivilDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const epoch = Date.parse(`${value}T00:00:00.000Z`);
+    return (
+      Number.isFinite(epoch) &&
+      new Date(epoch).toISOString().slice(0, 10) === value
+    );
+  }, "Expected an existing calendar date");
+/**
+ * Release of a V2 card charge to the couple's Pagar.me balance. Mutable: it
+ * follows the release check, unlike the frozen original purchase fields.
+ */
+export const giftCardReleaseSchema = z
+  .object({
+    state: z.enum(["AWAITING_RELEASE", "RELEASED", "DELAYED"]),
+    expectedBy: giftCivilDateSchema,
+    releasedOn: giftCivilDateSchema.optional(),
+    installments: z
+      .array(
+        z
+          .object({
+            installment: z.number().int().min(1).max(99),
+            recipientNetCents: giftCentsSchema,
+            availableOn: giftCivilDateSchema,
+            /** Already paid out to the couple's balance. */
+            released: z.literal(true).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(24)
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      (value.releasedOn !== undefined) === (value.state === "RELEASED") &&
+      (value.installments === undefined || value.state !== "RELEASED"),
+    "Release date only when released; installments only while pending",
+  );
+export type GiftCardRelease = z.infer<typeof giftCardReleaseSchema>;
+
 export const financialOverviewSchema = z
   .object({
     siteId: id,
@@ -795,6 +840,20 @@ export const financialOverviewSchema = z
     processingCents: giftCentsSchema,
     commissionCents: giftCentsSchema,
     awaitingReleaseCents: giftCentsSchema,
+    /** Credited V2 card net Pagar.me has not released yet (in netReceived). */
+    cardAwaitingReleaseCents: giftCentsSchema.optional(),
+    /**
+     * Earliest pending release date and the amount releasing on it. Each
+     * payment has its own date (card installments may be months apart), so
+     * there is never one date for the whole amount still to be released.
+     */
+    nextRelease: z
+      .object({ date: giftCivilDateSchema, amountCents: giftCentsSchema })
+      .strict()
+      .nullable()
+      .optional(),
+    /** Every pending amount has a known date and they are all the same. */
+    allPendingSameDate: z.boolean().optional(),
     availableCents: giftCentsSchema.nullable(),
     pendingCommitmentsCents: giftCentsSchema,
     withdrawnCents: giftCentsSchema,
@@ -1497,6 +1556,8 @@ export const giftPurchaseHistoryPurchaseSchema = z
                 value.processingCents,
         "Original allocation must be conserved without repricing",
       ),
+    /** V2 card only; Pix and older purchases are available once paid. */
+    settlement: giftCardReleaseSchema.optional(),
   })
   .strict();
 export type GiftPurchaseHistoryPurchase = z.infer<

@@ -112,6 +112,35 @@ export async function sweepMissingCardSettlements(
 }
 
 /**
+ * Moves the open check of a non-anticipated charge back to its earliest
+ * unpaid installment with money (18:00 in São Paulo, never in the past).
+ * Checks scheduled before this rule waited for the last installment, so
+ * earlier payouts stayed counted as still to be released for months. Runs
+ * with the worker's catch-up sweep: migration-free and idempotent, it only
+ * ever brings a check earlier and skips leased rows and rows in error backoff
+ * (their next check follows the backoff). Returns the ids moved.
+ */
+export async function realignCardSettlementChecks(
+  executor: Executor,
+  options: { environment: Environment; now: Date },
+): Promise<string[]> {
+  const at = options.now.toISOString();
+  const result = await executor.execute(sql`WITH target AS (
+      SELECT s.id, GREATEST(${at}::timestamptz,
+          (MIN((i->>'paymentOn')::date) + time '18:00') AT TIME ZONE 'America/Sao_Paulo') AS check_at
+      FROM ${giftCardSettlement} s, jsonb_array_elements(s.installments) i
+      WHERE s.environment = ${options.environment} AND s.next_check_at IS NOT NULL
+        AND s.state = 'NOT_ANTICIPATED' AND s.error_since IS NULL
+        AND (s.lease_expires_at IS NULL OR s.lease_expires_at <= ${at}::timestamptz)
+        AND i->>'status' <> 'paid' AND COALESCE((i->>'amountCents')::numeric, 0) > 0 AND (i->>'paymentOn') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      GROUP BY s.id)
+    UPDATE ${giftCardSettlement} s SET next_check_at = t.check_at, updated_at = ${at}::timestamptz
+    FROM target t WHERE s.id = t.id AND t.check_at < s.next_check_at
+    RETURNING s.id`);
+  return result.rows.map((row) => String(row.id));
+}
+
+/**
  * Runs the catch-up sweep on the first worker cycle, then again on a later
  * cycle: not before `rescanAfterMs` after a success (a credit the release
  * check missed later, e.g. an older API posting during a deploy overlap or a
@@ -121,18 +150,36 @@ export async function sweepMissingCardSettlements(
  * It never throws into the loop.
  */
 export function createCardSettlementCatchUp(options: {
-  run(): Promise<number>;
+  /** Rows inserted by the sweep and checks moved earlier by the realign. */
+  run(): Promise<{ inserted: number; realigned: number }>;
   now(): Date;
   retryAfterMs: number;
   rescanAfterMs: number;
-  observe?(event: {
-    level: "info" | "warn";
-    event: "card_settlement_sweep";
-    operation: "sweepMissingCardSettlements";
-    result: "inserted" | "failed";
-    count?: number;
-    errorCode?: "CARD_SETTLEMENT_UNAVAILABLE";
-  }): void;
+  observe?(
+    event:
+      | {
+          level: "info";
+          event: "card_settlement_sweep";
+          operation: "sweepMissingCardSettlements";
+          result: "inserted";
+          count: number;
+        }
+      | {
+          level: "info";
+          event: "card_settlement_sweep";
+          operation: "realignCardSettlementChecks";
+          result: "realigned";
+          count: number;
+        }
+      | {
+          level: "warn";
+          event: "card_settlement_sweep";
+          operation: "cardSettlementCatchUp";
+          result: "failed";
+          errorCode: "CARD_SETTLEMENT_UNAVAILABLE";
+        },
+  ): void;
+  /** A row was inserted or a check moved earlier: the queue may be due. */
   onInserted?(): void;
 }) {
   let nextAt = Number.NEGATIVE_INFINITY;
@@ -150,24 +197,31 @@ export function createCardSettlementCatchUp(options: {
       if (options.now().getTime() < nextAt) return;
       running ??= (async () => {
         try {
-          const count = await options.run();
+          const { inserted, realigned } = await options.run();
           nextAt = options.now().getTime() + options.rescanAfterMs;
-          if (count > 0) {
+          if (inserted > 0)
             log({
               level: "info",
               event: "card_settlement_sweep",
               operation: "sweepMissingCardSettlements",
               result: "inserted",
-              count,
+              count: inserted,
             });
-            options.onInserted?.();
-          }
+          if (realigned > 0)
+            log({
+              level: "info",
+              event: "card_settlement_sweep",
+              operation: "realignCardSettlementChecks",
+              result: "realigned",
+              count: realigned,
+            });
+          if (inserted + realigned > 0) options.onInserted?.();
         } catch {
           nextAt = options.now().getTime() + options.retryAfterMs;
           log({
             level: "warn",
             event: "card_settlement_sweep",
-            operation: "sweepMissingCardSettlements",
+            operation: "cardSettlementCatchUp",
             result: "failed",
             errorCode: "CARD_SETTLEMENT_UNAVAILABLE",
           });

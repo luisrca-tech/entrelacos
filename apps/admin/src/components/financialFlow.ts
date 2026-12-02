@@ -2,6 +2,7 @@ import type {
   FinancialOverview,
   GiftPurchaseHistoryPurchase,
 } from "@entrelacos/contracts";
+import { releaseCopy } from "./releaseCopy";
 
 export type FinancialFlowSegmentId =
   | "awaiting"
@@ -31,44 +32,58 @@ export type FinancialFlowSegment = {
 // A provider balance above the recorded remainder is capped in the bar so it
 // never exceeds what guests paid; the real balance stays in `availableCents`,
 // which the balance card shows.
+// Credited card payables Pagar.me still holds (`cardAwaitingReleaseCents`)
+// are part of the recorded remainder; they move from it into the to-release
+// segment, so the bar total is unchanged and nothing is counted twice. The
+// API already took off what Pagar.me reports as released (with a current
+// balance, and keeping a withdrawal it has not received yet inside that
+// balance), so the figure is used as sent, only capped at the remainder.
+// This is the one "A liberar" computation: the bar, the balance line and the
+// payment totals all read `toReleaseCents`.
 export function financialFlow(overview: FinancialOverview) {
   const availableCents =
     overview.availability === "CURRENT" ? overview.availableCents : null;
-  const remainderCents = Math.max(
+  const recordedCents = Math.max(
     0,
     overview.netReceivedCents -
       overview.withdrawnCents -
       overview.pendingCommitmentsCents -
       overview.refundedCents,
   );
+  const cardHeldCents = Math.min(
+    overview.cardAwaitingReleaseCents ?? 0,
+    recordedCents,
+  );
+  const remainderCents = recordedCents - cardHeldCents;
+  const toReleaseCents = overview.awaitingReleaseCents + cardHeldCents;
   const candidates: (FinancialFlowSegment & { always: boolean })[] = [
     {
       id: "awaiting",
-      label: "Aguardando liberação",
-      cents: overview.awaitingReleaseCents,
-      always: true,
+      label: releaseCopy.toRelease,
+      cents: toReleaseCents,
+      always: false,
     },
     {
       id: "fees",
-      label: "Taxas",
+      label: releaseCopy.flow.fees,
       cents: overview.commissionCents + overview.processingCents,
       always: true,
     },
     {
       id: "withdrawn",
-      label: "Já sacado",
+      label: releaseCopy.flow.withdrawn,
       cents: overview.withdrawnCents,
       always: true,
     },
     {
       id: "pending",
-      label: "Saques em andamento",
+      label: releaseCopy.flow.pending,
       cents: overview.pendingCommitmentsCents,
       always: false,
     },
     {
       id: "refunded",
-      label: "Reembolsado",
+      label: releaseCopy.flow.refunded,
       cents: overview.refundedCents,
       always: false,
     },
@@ -76,7 +91,7 @@ export function financialFlow(overview: FinancialOverview) {
   if (availableCents === null)
     candidates.push({
       id: "unconfirmed",
-      label: "Saldo ainda não confirmado",
+      label: releaseCopy.flow.unconfirmed,
       cents: remainderCents,
       always: true,
     });
@@ -85,13 +100,13 @@ export function financialFlow(overview: FinancialOverview) {
     candidates.push(
       {
         id: "available",
-        label: "Disponível para saque",
+        label: releaseCopy.availableToWithdraw,
         cents: withdrawableCents,
         always: true,
       },
       {
         id: "providerPending",
-        label: "Ainda não liberado pela Pagar.me",
+        label: releaseCopy.flow.providerPending,
         cents: remainderCents - withdrawableCents,
         always: false,
       },
@@ -104,7 +119,10 @@ export function financialFlow(overview: FinancialOverview) {
     segments,
     availableCents,
     totalCents: segments.reduce((sum, { cents }) => sum + cents, 0),
-    // What guests paid for gifts the provider has already released.
+    // Still to be released by Pagar.me: uncredited plus held card payables.
+    toReleaseCents,
+    // What guests paid for the gifts credited to the couple, fees included,
+    // whether or not Pagar.me has released them to the balance yet.
     releasedGrossCents:
       overview.netReceivedCents -
       (overview.platformAdjustmentFundedCents ?? 0) +

@@ -235,6 +235,12 @@ function compare(a: NavigationKey, b: NavigationKey) {
       ? 1
       : a.kind - b.kind || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
+// The release status follows Pagar.me after the purchase; every other field
+// is the frozen original and must never change between reads.
+function original(purchase: GiftPurchaseHistoryPurchase) {
+  const { settlement: _settlement, ...frozen } = purchase;
+  return frozen;
+}
 function indexKey(purchase: GiftPurchaseHistoryPurchase): NavigationKey {
   return { micros: purchase.purchasedAtMicros, kind: 0, id: purchase.orderId };
 }
@@ -475,7 +481,7 @@ function stage(holder: Holder, value: unknown, read: Read) {
   for (const purchase of originals) {
     const previous = purchases.get(purchase.orderId);
     if (
-      (previous && !equal(previous, purchase)) ||
+      (previous && !equal(original(previous), original(purchase))) ||
       (quotes.has(purchase.quoteId) &&
         quotes.get(purchase.quoteId) !== purchase.orderId)
     )

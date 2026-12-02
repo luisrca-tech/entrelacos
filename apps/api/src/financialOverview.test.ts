@@ -450,6 +450,122 @@ describe("stored financial overview projection", () => {
     });
   });
 
+  it("does not count a card Pagar.me already released as both available and to be released", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    // One credited card of R$ 11,80: the release check still says pending,
+    // but the provider balance already includes it.
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 1_180,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 1_180,
+      nextRelease: { date: "2026-10-14", amountCents: 1_180 },
+      allPendingSameDate: true,
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_180 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.availableCents).toBe(1_180);
+    expect(overview.cardAwaitingReleaseCents ?? 0).toBe(0);
+    expect(overview.nextRelease ?? null).toBeNull();
+    // Partly released: only what the balance does not cover stays pending.
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 400 }));
+    expect((await loadFinancialOverview(input)).cardAwaitingReleaseCents).toBe(
+      780,
+    );
+  });
+
+  it("keeps held card money when a requested withdrawal is not yet debited by Pagar.me", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    // R$ 100 available (Pix), R$ 50 card still held, R$ 100 withdrawal
+    // REQUESTED: Pagar.me still reports the R$ 100 as available.
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 15_000,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 10_000,
+      unsentWithdrawalCents: 10_000,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 5_000,
+      nextRelease: { date: "2026-10-20", amountCents: 5_000 },
+      allPendingSameDate: true,
+      releaseSchedule: [{ date: "2026-10-20", cents: 5_000, card: true }],
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 10_000 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.cardAwaitingReleaseCents).toBe(5_000);
+    expect(overview.nextRelease).toEqual({
+      date: "2026-10-20",
+      amountCents: 5_000,
+    });
+    expect(overview.allPendingSameDate).toBe(true);
+    // Internal facts never reach the couple-facing contract.
+    expect(overview).not.toHaveProperty("unsentWithdrawalCents");
+    expect(overview).not.toHaveProperty("releaseSchedule");
+  });
+
+  it("drops the date and amount of a card Pagar.me already released from the next release", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    // Two cards: R$ 10 due 13/10 (already in the balance, our check still
+    // pending) and R$ 20 due 20/10; plus R$ 3 not yet credited on 25/10.
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 3_000,
+      awaitingReleaseCents: 300,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 3_000,
+      nextRelease: { date: "2026-10-13", amountCents: 1_000 },
+      allPendingSameDate: false,
+      releaseSchedule: [
+        { date: "2026-10-20", cents: 2_000, card: true },
+        { date: "2026-10-13", cents: 1_000, card: true },
+        { date: "2026-10-25", cents: 300, card: false },
+      ],
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_000 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.cardAwaitingReleaseCents).toBe(2_000);
+    expect(overview.nextRelease).toEqual({
+      date: "2026-10-20",
+      amountCents: 2_000,
+    });
+    expect(overview.allPendingSameDate).toBe(false);
+    // Only the uncredited payment remains once both cards are in the balance.
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 3_000 }));
+    const released = await loadFinancialOverview(input);
+    expect(released.cardAwaitingReleaseCents ?? 0).toBe(0);
+    expect(released.nextRelease).toEqual({
+      date: "2026-10-25",
+      amountCents: 300,
+    });
+    expect(released.allPendingSameDate).toBe(true);
+  });
+
+  it("omits the next release when the released part cannot be matched to dates", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 3_000,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 3_000,
+      nextRelease: { date: "2026-10-13", amountCents: 1_000 },
+      allPendingSameDate: false,
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_000 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.cardAwaitingReleaseCents).toBe(2_000);
+    expect(overview).not.toHaveProperty("nextRelease");
+    expect(overview).not.toHaveProperty("allPendingSameDate");
+  });
+
   it("marks stale fetched evidence with its actual timestamp and suppresses its amount", async () => {
     const { input, getBalance } = fixture();
     getBalance.mockResolvedValueOnce(

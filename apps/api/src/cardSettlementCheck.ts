@@ -174,6 +174,20 @@ export function classifyCardSettlement(
     saoPauloInstant(latestPaymentOn, PAID_CHECK_HOUR),
     now,
   );
+  // A non-anticipated charge pays out month by month: read again on the
+  // earliest unpaid payout (zero-amount payables carry no money), not the
+  // last one, so each paid installment leaves what is still to be released.
+  const nextUnpaidOn = installments
+    .filter((item) => item.status !== "paid" && item.amountCents > 0)
+    .map((item) => item.paymentOn)
+    .reduce<string>(
+      (earliest, on) => (on < earliest ? on : earliest),
+      latestPaymentOn,
+    );
+  const confirmNextPayoutAt = notBefore(
+    saoPauloInstant(nextUnpaidOn, PAID_CHECK_HOUR),
+    now,
+  );
   // Holidays are not modelled: one business day past the expected date is
   // still the anticipated term (D4), so it is never denied.
   if (
@@ -193,5 +207,5 @@ export function classifyCardSettlement(
       ),
       ...read,
     };
-  return { kind: "NOT_ANTICIPATED", nextCheckAt: confirmPaidAt, ...read };
+  return { kind: "NOT_ANTICIPATED", nextCheckAt: confirmNextPayoutAt, ...read };
 }

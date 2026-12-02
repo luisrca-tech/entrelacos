@@ -15,6 +15,7 @@ import {
   financialEventInbox,
   financialLedgerEntry,
   financialOperation,
+  giftCardSettlement,
   giftCheckoutAttempt,
   giftOrder,
   giftPaymentRecord,
@@ -28,6 +29,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { AuthDatabase } from "./auth";
 import { ADMIN_ABSOLUTE_TIMEOUT_MS, ADMIN_IDLE_TIMEOUT_MS } from "./authHttp";
+import { cardReleaseStatus } from "./cardReleaseStatus";
 import {
   databaseTimestampEpochMicroseconds,
   readDatabaseTimestamp,
@@ -156,11 +158,26 @@ const operationProjection = sql`jsonb_build_object(
 'provider_operation_reference',t.provider_operation_reference,'order_id',t.order_id,'payment_id',t.payment_id,
 'withdrawal_intent_id',t.withdrawal_intent_id,'next_attempt_at',t.next_attempt_at,'last_error_code',t.last_error_code,
 'created_at',t.created_at,'updated_at',t.updated_at)`;
+// Paid payments of the listed orders with their card release check, if any.
+// Read-only and local: the release check worker is the only Pagar.me reader.
+async function releaseRows(tx: Transaction, orderIds: string[]) {
+  const result = await tx.execute(sql`SELECT jsonb_build_object(
+'id',t.id,'site_id',t.site_id,'account_id',t.account_id,'environment',t.environment,'order_id',t.order_id,
+'provider_status',t.provider_status,'verification_status',t.verification_status,'observed_at',t.observed_at,
+'settlement',CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('state',s.state,
+  'expected_release_on',s.expected_release_on,'released_on',s.released_on,'installments',s.installments) END) AS record
+FROM ${giftPaymentRecord} t LEFT JOIN ${giftCardSettlement} s ON s.payment_id=t.id AND s.site_id=t.site_id
+  AND s.account_id=t.account_id AND s.environment=t.environment
+WHERE ${values(sql`t.order_id`, orderIds)} LIMIT ${scanLimit + 1}`);
+  if (result.rows.length > scanLimit) return historyUnavailable();
+  return result.rows.map((row) => structuredClone(object(row.record)));
+}
 interface Context {
   quotes: Map<string, Row>;
   accounts: Map<string, Row>;
   destinations: Row[];
   operations: Row[];
+  releases: Row[];
   isDemo: boolean;
   at: bigint;
 }
@@ -212,13 +229,21 @@ async function context(
     sql`(t.kind='ACCOUNT_CREATE' AND ${values(sql`t.account_id`, accountIds)}) OR ${values(sql`t.order_id`, orderIds)}`,
     operationProjection,
   );
-  for (const row of [...quotes, ...accounts, ...destinations, ...operations])
+  const releases = await releaseRows(tx, orderIds);
+  for (const row of [
+    ...quotes,
+    ...accounts,
+    ...destinations,
+    ...operations,
+    ...releases,
+  ])
     scoped(row, scope);
   return {
     quotes: unique(quotes),
     accounts: unique(accounts),
     destinations,
     operations,
+    releases,
     isDemo: siteResult.rows[0].is_demo,
     at,
   };
@@ -364,6 +389,7 @@ function original(
       dispatch.possibleDispatch &&
       operation.provider_operation_reference === account.account_reference;
   }
+  const settlement = cardRelease(order, snapshot, account, data);
   const purchase = giftPurchaseHistoryPurchaseSchema.parse({
     siteId: scope.siteId,
     mode: scope.mode,
@@ -390,10 +416,52 @@ function original(
         ? {}
         : { installmentSurchargeCents: q.installmentSurchargeCents }),
     },
+    ...(settlement ? { settlement } : {}),
   });
   return { purchase, snapshot, account, order, bound };
 }
 type Plan = ReturnType<typeof original>;
+// A V2 Pagar.me card order is one charge; the latest paid charge carries the
+// release status. Pix and older settlements are available once paid.
+function cardRelease(
+  order: Row,
+  snapshot: GiftQuoteSnapshot,
+  account: Row,
+  data: Context,
+) {
+  if (
+    snapshot.quote.method !== "CREDIT_CARD" ||
+    snapshot.quote.settlementVersion !== "PLATFORM_ACCOUNT_SPLIT_V2" ||
+    account.provider !== "PAGARME"
+  )
+    return undefined;
+  let latest: { at: bigint; row: Row } | undefined;
+  for (const row of data.releases) {
+    if (
+      row.order_id !== order.id ||
+      row.account_id !== order.account_id ||
+      row.verification_status !== "VERIFIED" ||
+      !["RECEIVED", "CONFIRMED"].includes(String(row.provider_status)) ||
+      row.observed_at === null
+    )
+      continue;
+    const at = time(row.observed_at);
+    if (!latest || at > latest.at) latest = { at, row };
+  }
+  if (!latest) return undefined;
+  const stored =
+    latest.row.settlement === null ? null : object(latest.row.settlement);
+  return cardReleaseStatus(
+    stored && {
+      state: stored.state,
+      expectedReleaseOn: stored.expected_release_on,
+      releasedOn: stored.released_on,
+      installments: stored.installments,
+    },
+    new Date(Number(latest.at / 1000n)),
+    snapshot.quote.nominalCents,
+  );
+}
 function operationFor(
   plan: Plan,
   attempt: Row,

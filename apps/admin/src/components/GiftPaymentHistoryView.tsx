@@ -1,6 +1,7 @@
 import type {
   FinancialOverview,
   GiftPurchaseHistoryPayment,
+  GiftPurchaseHistoryPurchase,
 } from "@entrelacos/contracts";
 import {
   Badge,
@@ -20,8 +21,23 @@ import {
   useState,
 } from "react";
 import { adminStyles } from "../lib/adminStyles";
+import { supportWhatsAppUrl } from "../lib/supportContact";
 import { AdminButton } from "./AdminButton";
 import { AdminDialogContent } from "./AdminDialog";
+import {
+  anticipationPending,
+  anticipationPendingInstallments,
+  anticipationReleaseOn,
+  formatCivilDate,
+  isReleased,
+  purchaseReleaseState,
+  releaseBadge,
+  releaseCopy,
+  releasePill,
+  saoPauloToday,
+  toReleaseCents,
+  toReleaseHint,
+} from "./cardRelease";
 import { financialFlow, formatCents, purchaseNetCents } from "./financialFlow";
 import {
   createGiftPaymentHistoryController,
@@ -41,6 +57,7 @@ import {
   readyQuietButton,
   receivingField,
 } from "./receivingUi";
+import { useSupportSite } from "./SupportLink";
 
 const date = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -83,7 +100,7 @@ export function historySampleStatus(
       sample.recordedState === "RECEIVED") &&
     sample.recipientNetCents === null
   )
-    return "Aguardando liberação";
+    return releaseCopy.toRelease;
   return sampleLabels[sample.recordedState];
 }
 const sampleDots: Record<GiftPurchaseHistoryPayment["recordedState"], string> =
@@ -193,6 +210,245 @@ export function useGiftPaymentHistory(
   };
 }
 
+const paidStates = new Set<GiftPurchaseHistoryPayment["recordedState"]>([
+  "CONFIRMED",
+  "RECEIVED",
+]);
+
+// The release view applies once a guest payment is recorded as paid and the
+// release state is known (V2 card or Pix); other purchases keep the samples.
+function releaseView(
+  purchase: GiftPurchaseHistoryPurchase,
+  samples: readonly GiftPurchaseHistoryPayment[],
+  today: string,
+) {
+  const state = purchaseReleaseState(purchase);
+  const paid = samples
+    .filter(
+      (sample) =>
+        paidStates.has(sample.recordedState) && sample.observedAtMicros,
+    )
+    .map((sample) => ({
+      at: BigInt(sample.observedAtMicros as string),
+      paymentId: sample.paymentId,
+    }))
+    .sort((left, right) =>
+      left.at < right.at ? -1 : left.at > right.at ? 1 : 0,
+    );
+  const pill = releasePill(purchase, today);
+  if (!state || !pill || paid.length === 0) return null;
+  return {
+    pill,
+    done:
+      state === "PIX" ||
+      (purchase.settlement !== undefined && isReleased(purchase.settlement)),
+    // The confirmed payment time: the header and "Pago pelo convidado".
+    paidAtMicros: paid[0].at.toString(),
+    paymentId: paid[0].paymentId,
+  };
+}
+
+function AdjustmentLines({ sample }: { sample: GiftPurchaseHistoryPayment }) {
+  return (
+    <>
+      {(sample.platformAdjustmentFundedCents ?? 0) > 0 && (
+        <span className="text-[13px] text-admin-text-secondary">
+          {releaseCopy.adjustmentFunded(
+            formatCents(sample.platformAdjustmentFundedCents ?? 0),
+          )}
+        </span>
+      )}
+      {(sample.platformAdjustmentOwedCents ?? 0) > 0 && (
+        <span className="text-[13px] text-admin-text-secondary">
+          {releaseCopy.adjustmentOwed(
+            formatCents(sample.platformAdjustmentOwedCents ?? 0),
+          )}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Step({
+  done,
+  title,
+  children,
+}: {
+  done: boolean;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="flex items-start gap-3">
+      <span
+        aria-hidden="true"
+        className={`mt-1 size-3 shrink-0 rounded-full ${done ? "bg-admin-success" : "border-2 border-admin-border-strong bg-admin-surface"}`}
+      />
+      <div className="grid min-w-0 gap-0.5">
+        <strong
+          className={`text-sm ${done ? "text-admin-text" : "text-admin-text-secondary"}`}
+        >
+          {title}
+        </strong>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+// Paid by the guest → released by Pagar.me (cards) → available to withdraw.
+function ReleaseSteps({
+  purchase,
+  paidAtMicros,
+  samples,
+  today,
+}: {
+  purchase: GiftPurchaseHistoryPurchase;
+  paidAtMicros: string;
+  samples: readonly GiftPurchaseHistoryPayment[];
+  today: string;
+}) {
+  const settlement = purchase.settlement;
+  const released = !settlement || isReleased(settlement);
+  const detail = "text-[13px] text-admin-text-secondary";
+  // Receivables that carry money (zero-amount payables are noise).
+  const receivables = (settlement?.installments ?? []).filter(
+    (item) => item.recipientNetCents > 0,
+  );
+  // What Pagar.me already released of a gift still partly to be released.
+  const releasedSoFar = receivables
+    .filter((item) => item.released)
+    .reduce((sum, item) => sum + item.recipientNetCents, 0);
+  const releasedOn =
+    settlement?.state === "RELEASED"
+      ? (settlement.releasedOn ?? settlement.expectedBy)
+      : released
+        ? receivables.map((item) => item.availableOn).sort()[
+            receivables.length - 1
+          ]
+        : undefined;
+  return (
+    <ol className="m-0 grid list-none gap-3 p-0">
+      <Step done title={releaseCopy.paidByGuest}>
+        <span className={detail}>{instant(paidAtMicros)}</span>
+      </Step>
+      {settlement && (
+        <Step done={released} title={releaseCopy.providerRelease}>
+          {releasedOn ? (
+            <span className={detail}>
+              {releaseCopy.releasedOn(formatCivilDate(releasedOn, today))}
+            </span>
+          ) : (
+            // One receivable: its date is in the pill, not repeated here.
+            receivables.length > 1 &&
+            receivables.map((item) => {
+              const amount = formatCents(item.recipientNetCents);
+              return (
+                <span
+                  key={item.installment}
+                  data-receivable
+                  className={`${detail} flex gap-1`}
+                >
+                  {/* Same slot on every row, so the amounts line up. */}
+                  <span
+                    data-mark
+                    aria-hidden="true"
+                    className="w-3 shrink-0 text-center"
+                  >
+                    {item.released ? releaseCopy.paidMark : ""}
+                  </span>
+                  <span>
+                    {item.released
+                      ? releaseCopy.installmentReleased(
+                          amount,
+                          formatCivilDate(item.availableOn, today),
+                        )
+                      : // A past date is no forecast: the amount alone.
+                        item.availableOn >= today
+                        ? releaseCopy.installment(
+                            amount,
+                            formatCivilDate(item.availableOn, today),
+                          )
+                        : amount}
+                  </span>
+                </span>
+              );
+            })
+          )}
+        </Step>
+      )}
+      <Step done={released} title={releaseCopy.availableToWithdraw}>
+        {!released && (
+          <span className={detail}>
+            {releasedSoFar > 0
+              ? releaseCopy.releasedSoFar(formatCents(releasedSoFar))
+              : releaseCopy.pendingStep}
+          </span>
+        )}
+        {samples.map((sample) => (
+          <AdjustmentLines key={sample.paymentId} sample={sample} />
+        ))}
+      </Step>
+    </ol>
+  );
+}
+
+/**
+ * Pagar.me did not anticipate this card in time: say so above the release
+ * dates and open the Entrelaços WhatsApp with the gift's context.
+ */
+function AnticipationAlert({
+  purchase,
+  paidAtMicros,
+  paymentId,
+  today,
+}: {
+  purchase: GiftPurchaseHistoryPurchase;
+  paidAtMicros: string;
+  paymentId: string;
+  today: string;
+}) {
+  const site = useSupportSite();
+  if (!purchase.settlement) return null;
+  const href = supportWhatsAppUrl(site, {
+    topic: "anticipation_pending",
+    gift: {
+      name: purchase.titleSnapshot,
+      netCents: purchaseNetCents(purchase.quoted),
+      paidAt: new Date(Number(BigInt(paidAtMicros) / 1000n)),
+      installments: anticipationPendingInstallments(purchase.settlement),
+      releaseOn: anticipationReleaseOn(purchase.settlement, today),
+      // Support finds the payment by the start of its id.
+      reference: paymentId.slice(0, 8),
+    },
+  });
+  return (
+    <section
+      data-anticipation-alert
+      aria-labelledby="anticipation-alert-title"
+      className="grid gap-2 rounded-xl border border-admin-pending-text/30 bg-admin-pending-subtle px-4 py-3.5"
+    >
+      <h4
+        id="anticipation-alert-title"
+        className="m-0 text-sm font-bold text-admin-pending-text"
+      >
+        {releaseCopy.anticipation.title}
+      </h4>
+      <p className="m-0 text-sm leading-[1.5] text-admin-text">
+        {releaseCopy.anticipation.body}
+      </p>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1 inline-flex min-h-11 w-fit items-center justify-center rounded-[10px] bg-admin-accent px-5 py-2.5 text-center text-sm leading-snug font-bold text-admin-on-accent no-underline transition-colors hover:bg-admin-accent-hover motion-reduce:transition-none [@media(max-width:760px)]:w-full"
+      >
+        {releaseCopy.anticipation.action}
+      </a>
+    </section>
+  );
+}
+
 export type PaymentTotals = {
   overview: FinancialOverview | null;
   loading: boolean;
@@ -202,13 +458,19 @@ function Totals({
   count,
   more,
   totals,
+  today,
 }: {
   count: number;
   more: boolean;
   totals?: PaymentTotals;
+  today: string;
 }) {
-  const flow = totals?.overview ? financialFlow(totals.overview) : null;
+  const overview = totals?.overview ?? null;
+  const flow = overview ? financialFlow(overview) : null;
   const pending = totals?.loading ? "Consultando…" : "Indisponível";
+  const available =
+    overview?.availability === "CURRENT" ? overview.availableCents : null;
+  const toRelease = overview ? toReleaseCents(overview) : null;
   return (
     <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
       {[
@@ -225,17 +487,29 @@ function Totals({
           tone: flow ? "text-admin-text" : "text-xl text-admin-text-secondary",
         },
         {
-          label: "Você recebe",
-          value: flow ? formatCents(flow.netForCoupleCents) : pending,
-          hint: flow
-            ? (totals?.overview?.platformAdjustmentOwedCents ?? 0) > 0
-              ? "inclui liberação e ajustes do EntreLaços pendentes"
-              : "inclui o que aguarda liberação"
-            : null,
-          tone: flow
-            ? "text-admin-success-text"
-            : "text-xl text-admin-text-secondary",
+          label: releaseCopy.availableToWithdraw,
+          value: available === null ? pending : formatCents(available),
+          hint: null,
+          tone:
+            available === null
+              ? "text-xl text-admin-text-secondary"
+              : "text-admin-success-text",
         },
+        // Nothing pending: no "A liberar R$ 0,00".
+        ...(toRelease === 0
+          ? []
+          : [
+              {
+                label: releaseCopy.toRelease,
+                value: toRelease === null ? pending : formatCents(toRelease),
+                // The list below shows each gift's own date.
+                hint: overview ? toReleaseHint(overview, today) : null,
+                tone:
+                  toRelease === null
+                    ? "text-xl text-admin-text-secondary"
+                    : "text-admin-text",
+              },
+            ]),
       ].map((item) => (
         <div
           key={item.label}
@@ -277,6 +551,11 @@ export function GiftPaymentHistoryView(
   const [method, setMethod] = useState<GiftPurchaseMethodFilter>("ALL");
   const purchases = filterLoadedGiftPurchases(state.purchases, search, method);
   const detailHeading = useRef<HTMLHeadingElement | null>(null);
+  // Civil "today" from the injected clock, so tests never read the real one.
+  const today = saoPauloToday(new Date(props.ports?.now?.() ?? Date.now()));
+  const release = detail
+    ? releaseView(detail.purchase, detail.samples, today)
+    : null;
   useEffect(() => {
     if (!bound) return;
     if (state.status === "unavailable")
@@ -316,6 +595,7 @@ export function GiftPaymentHistoryView(
         count={state.purchases.length}
         more={!!state.nextIndexCursor}
         totals={props.totals}
+        today={today}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <label
@@ -413,7 +693,7 @@ export function GiftPaymentHistoryView(
                   </th>
                   <th
                     scope="col"
-                    className="w-[104px] px-5 py-3.5 text-right font-semibold whitespace-nowrap"
+                    className="w-[104px] py-3.5 pr-5 pl-2 text-right font-semibold whitespace-nowrap sm:px-5"
                   >
                     Para vocês
                   </th>
@@ -423,13 +703,14 @@ export function GiftPaymentHistoryView(
                 {purchases.map((purchase) => {
                   const selected =
                     detail?.purchase.orderId === purchase.orderId;
+                  const badge = releaseBadge(purchase, today);
                   return (
                     <tr
                       key={purchase.orderId}
                       data-selected={selected}
                       className={`relative border-t border-admin-subtle ${selected ? "bg-admin-accent-subtle" : "hover:bg-admin-canvas"}`}
                     >
-                      <td className="px-5 py-3.5 align-middle">
+                      <td className="py-3.5 pr-2 pl-5 align-middle sm:px-5">
                         <button
                           type="button"
                           disabled={disabled}
@@ -450,12 +731,27 @@ export function GiftPaymentHistoryView(
                                 purchase.installmentCount,
                               )}
                             </span>
+                            {/* Inside the row button: it opens this gift. */}
+                            {anticipationPending(purchase) && (
+                              <span className="rounded-full border border-admin-pending-text/40 px-2.5 py-[3px] font-bold whitespace-nowrap text-admin-pending-text">
+                                {releaseCopy.anticipation.pill}
+                              </span>
+                            )}
+                            {/* Own line on small screens, whatever its length, so every row keeps one order. */}
+                            {badge && (
+                              <span className="flex basis-full sm:basis-auto">
+                                <span className="rounded-full bg-admin-pending-subtle px-2.5 py-1 font-bold whitespace-nowrap text-admin-pending-text">
+                                  {badge}
+                                </span>
+                              </span>
+                            )}
                             {showSandboxNotice(purchase.mode) && (
                               <Badge variant="outline">Sandbox</Badge>
                             )}
-                            <span className="md:hidden">
-                              {instant(purchase.purchasedAtMicros)}
-                            </span>
+                          </span>
+                          {/* Own line on small screens: same order in every row. */}
+                          <span className="text-xs text-admin-text-secondary md:hidden">
+                            {instant(purchase.purchasedAtMicros)}
                           </span>
                         </button>
                       </td>
@@ -465,7 +761,7 @@ export function GiftPaymentHistoryView(
                       <td className="hidden px-2 py-3.5 text-right whitespace-nowrap text-admin-text sm:table-cell">
                         {formatCents(purchase.quoted.totalCents)}
                       </td>
-                      <td className="px-5 py-3.5 text-right font-bold whitespace-nowrap text-admin-text">
+                      <td className="py-3.5 pr-5 pl-2 text-right font-bold whitespace-nowrap text-admin-text sm:px-5">
                         {formatCents(purchaseNetCents(purchase.quoted))}
                       </td>
                     </tr>
@@ -482,8 +778,7 @@ export function GiftPaymentHistoryView(
           )}
           {state.purchases.length > 0 && (
             <p className="m-0 border-t border-admin-subtle px-5 py-3 text-[12.5px] leading-[1.5] text-admin-text-secondary">
-              Clique em um presente para ver as taxas e o histórico. Valores
-              conforme a cotação do momento da compra.
+              Clique em um presente para ver as taxas e o histórico.
             </p>
           )}
           {(state.nextIndexCursor ||
@@ -545,8 +840,22 @@ export function GiftPaymentHistoryView(
                     detail.purchase.method,
                     detail.purchase.installmentCount,
                   )}{" "}
-                  · {instant(detail.purchase.purchasedAtMicros)}
+                  · {/* The same instant as "Pago pelo convidado" below. */}
+                  <span data-paid-at>
+                    {instant(
+                      release?.paidAtMicros ??
+                        detail.purchase.purchasedAtMicros,
+                    )}
+                  </span>
                 </p>
+                {release && (
+                  <p
+                    data-release-status
+                    className={`m-0 mt-1 w-fit rounded-full px-2.5 py-1 text-xs font-bold ${release.done ? "bg-admin-success-subtle text-admin-success-text" : "bg-admin-pending-subtle text-admin-pending-text"}`}
+                  >
+                    {release.pill}
+                  </p>
+                )}
               </div>
               <dl className="m-0 grid gap-2 rounded-xl bg-admin-canvas px-4 py-3.5 text-sm">
                 {[
@@ -584,117 +893,62 @@ export function GiftPaymentHistoryView(
                   </dd>
                 </div>
               </dl>
+              {release && anticipationPending(detail.purchase) && (
+                <AnticipationAlert
+                  purchase={detail.purchase}
+                  paidAtMicros={release.paidAtMicros}
+                  paymentId={release.paymentId}
+                  today={today}
+                />
+              )}
               <div className="grid gap-3">
                 <h4 className="m-0 text-sm font-bold text-admin-text">
                   Histórico
                 </h4>
-                <p className="m-0 text-[13px] text-admin-text-secondary">
-                  Os valores acima vêm da cotação da compra. O histórico mostra
-                  os pagamentos e créditos registrados.
-                </p>
-                <ol className="m-0 grid list-none gap-3 p-0">
-                  {detail.samples.map((sample) => (
-                    <li
-                      key={JSON.stringify(sample)}
-                      className="flex items-start gap-3"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`mt-1 size-3 shrink-0 rounded-full ${sampleDots[sample.recordedState]}`}
-                      />
-                      <div className="grid min-w-0 gap-0.5">
-                        <strong className="text-sm text-admin-text">
-                          {sample.installmentNumber &&
-                            `Parcela ${sample.installmentNumber} · `}
-                          {historySampleStatus(sample)}
-                        </strong>
-                        <span className="text-[13px] text-admin-text-secondary">
-                          {instant(sample.observedAtMicros)}
-                          {sample.recipientNetCents !== null
-                            ? ` · ${amount(sample.recipientNetCents)} para vocês`
-                            : sample.expectedRecipientSplitCents !== undefined
-                              ? ` · ${formatCents(sample.expectedRecipientSplitCents)} previsto para vocês`
-                              : ""}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                  {detail.receipts.map((receipt) => {
-                    const sample = detail.samples.find(
-                      (payment) =>
-                        payment.paymentId === receipt.paymentId &&
-                        payment.observedAtMicros ===
-                          receipt.sourceObservedAtMicros,
-                    );
-                    return (
+                {release ? (
+                  <ReleaseSteps
+                    purchase={detail.purchase}
+                    paidAtMicros={release.paidAtMicros}
+                    samples={detail.samples}
+                    today={today}
+                  />
+                ) : (
+                  <ol className="m-0 grid list-none gap-3 p-0">
+                    {detail.samples.map((sample) => (
                       <li
-                        key={receipt.effectId}
+                        key={JSON.stringify(sample)}
                         className="flex items-start gap-3"
                       >
                         <span
                           aria-hidden="true"
-                          className="mt-1 size-3 shrink-0 rounded-full bg-admin-success"
+                          className={`mt-1 size-3 shrink-0 rounded-full ${sampleDots[sample.recordedState]}`}
                         />
                         <div className="grid min-w-0 gap-0.5">
                           <strong className="text-sm text-admin-text">
-                            {sample?.installmentNumber &&
+                            {sample.installmentNumber &&
                               `Parcela ${sample.installmentNumber} · `}
-                            Crédito registrado para vocês:{" "}
-                            {amount(receipt.recipientCreditCents)}
+                            {historySampleStatus(sample)}
                           </strong>
                           <span className="text-[13px] text-admin-text-secondary">
-                            {instant(receipt.postedAtMicros)}
+                            {instant(sample.observedAtMicros)}
+                            {sample.recipientNetCents !== null
+                              ? ` · ${amount(sample.recipientNetCents)} para vocês`
+                              : sample.expectedRecipientSplitCents !== undefined
+                                ? ` · ${formatCents(sample.expectedRecipientSplitCents)} previsto para vocês`
+                                : ""}
                           </span>
-                          {sample?.commissionCents != null &&
-                            sample.processingCents != null && (
-                              <span className="text-[13px] text-admin-text-secondary">
-                                Taxas registradas ·{" "}
-                                {formatCents(
-                                  sample.commissionCents +
-                                    sample.processingCents,
-                                )}
-                              </span>
-                            )}
-                          {(sample?.platformAdjustmentFundedCents ?? 0) > 0 && (
-                            <span className="text-[13px] text-admin-text-secondary">
-                              Ajuste do EntreLaços creditado ·{" "}
-                              {formatCents(
-                                sample?.platformAdjustmentFundedCents ?? 0,
-                              )}
-                            </span>
-                          )}
-                          {(sample?.platformAdjustmentOwedCents ?? 0) > 0 && (
-                            <span className="text-[13px] text-admin-text-secondary">
-                              Ajuste do EntreLaços a creditar ·{" "}
-                              {formatCents(
-                                sample?.platformAdjustmentOwedCents ?? 0,
-                              )}
-                            </span>
-                          )}
+                          <AdjustmentLines sample={sample} />
                         </div>
                       </li>
-                    );
-                  })}
-                </ol>
+                    ))}
+                  </ol>
+                )}
                 {detail.samples.length === 0 &&
                   detail.receipts.length === 0 && (
                     <p className="m-0 text-[13px] text-admin-text-secondary">
                       Nenhum pagamento ou crédito registrado nesta consulta.
                     </p>
                   )}
-                <p className="m-0 text-[12.5px] leading-[1.5] text-admin-text-secondary">
-                  Pagamentos{" "}
-                  {detail.coverage.payments === "AVAILABLE"
-                    ? "consultados"
-                    : "indisponíveis"}{" "}
-                  e créditos{" "}
-                  {detail.coverage.receipts === "AVAILABLE"
-                    ? "consultados"
-                    : "indisponíveis"}{" "}
-                  nesta leitura. Estornos e liquidação bancária não aparecem
-                  aqui; o histórico não confirma a situação atual nem o crédito
-                  no banco.
-                </p>
                 {detail.purchase.binding === "UNBOUND" && (
                   <p className="m-0 text-[13px] text-admin-text-secondary">
                     Vínculo original indisponível; os fatos financeiros desta

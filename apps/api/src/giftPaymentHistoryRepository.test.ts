@@ -403,6 +403,35 @@ async function fixture() {
         if (state.pauseClock) await state.pauseClock;
         return { rows: [{ clock: state.clock }] };
       }
+      // Release status: payments LEFT JOIN their card release check.
+      if (text.includes('"gift_card_settlement"'))
+        return {
+          rows: tables.gift_payment_record.map((payment) => {
+            const settlement = (tables.gift_card_settlement ?? []).find(
+              (row) => row.payment_id === payment.id,
+            );
+            return {
+              record: {
+                id: payment.id,
+                site_id: payment.site_id,
+                account_id: payment.account_id,
+                environment: payment.environment,
+                order_id: payment.order_id,
+                provider_status: payment.provider_status,
+                verification_status: payment.verification_status,
+                observed_at: payment.observed_at,
+                settlement: settlement
+                  ? {
+                      state: settlement.state,
+                      expected_release_on: settlement.expected_release_on,
+                      released_on: settlement.released_on ?? null,
+                      installments: settlement.installments ?? [],
+                    }
+                  : null,
+              },
+            };
+          }),
+        };
       const table = text.match(/FROM "([^"]+)"/)?.[1];
       if (table && tables[table]) {
         let rows = structuredClone(tables[table]);
@@ -588,6 +617,69 @@ function seedIndex(v: Awaited<ReturnType<typeof fixture>>, count: number) {
       created_at: "2026-10-12T16:55:10.000123Z",
     });
   }
+}
+/** Turns the fixture into a credited Pagar.me 6x card order (one charge, V2). */
+function cardOrderV2(v: Awaited<ReturnType<typeof fixture>>) {
+  const stored = v.tables.gift_quote_record[0];
+  const snapshot = stored.snapshot as Record<string, unknown> & {
+    quote: Record<string, unknown>;
+    pricing: Record<string, unknown>;
+  };
+  const amounts = quoteGiftPurchaseAmounts(
+    {
+      nominalCents: 10000,
+      method: "CREDIT_CARD",
+      policy: platformTariffPolicy("CREDIT_CARD"),
+    },
+    6,
+  );
+  Object.assign(snapshot.quote, amounts, {
+    method: "CREDIT_CARD",
+    settlementVersion: "PLATFORM_ACCOUNT_SPLIT_V2",
+  });
+  snapshot.settlement = buildGiftV2Settlement(snapshot.quote as never);
+  Object.assign(snapshot.pricing, {
+    provenance: "platform-tariff-table",
+    policy: platformTariffPolicy("CREDIT_CARD"),
+  });
+  Object.assign(stored, {
+    method: "CREDIT_CARD",
+    commission_cents: amounts.commissionCents,
+    processing_cents: amounts.processingCents,
+    total_cents: amounts.totalCents,
+    policy_version: amounts.policyVersion,
+  });
+  // One charge of G = 11890; couple rule C = 11031 nets V after anticipation.
+  Object.assign(v.tables.gift_payment_record[0], {
+    provider_payment_reference: "ch_one",
+    gross_cents: 11890,
+    processing_cents: 659 + 1031,
+    commission_cents: 200,
+    recipient_net_cents: 10000,
+    split_fixed_cents: 11031,
+    anticipation_cents: 1031,
+    platform_net_cents: 859,
+    installment_number: null,
+  });
+  const payload = {
+    checkoutId: "checkout-one",
+    externalReference: "attempt-one",
+  };
+  Object.assign(v.tables.financial_event_inbox[0], {
+    event_type: "ORDER_PAID",
+    provider_event_reference: "hook_one",
+    payload,
+    payload_hash: hashFinancialEventIdentity(
+      "hook_one",
+      "ORDER_PAID",
+      "provider-account-old",
+      payload,
+    ),
+  });
+  Object.assign(v.tables.financial_ledger_entry[0], {
+    amount_cents: 10000,
+    effect_key: giftReceivedEffectKey("ch_one"),
+  });
 }
 describe("bounded historical purchase stored reader", () => {
   it("does not expose a checkout without payment to the couple", async () => {
@@ -946,66 +1038,7 @@ describe("bounded historical purchase stored reader", () => {
 
   it("validates a Pagar.me 6x card order as one charge crediting the whole nominal", async () => {
     const v = await fixture();
-    const stored = v.tables.gift_quote_record[0];
-    const snapshot = stored.snapshot as Record<string, unknown> & {
-      quote: Record<string, unknown>;
-      pricing: Record<string, unknown>;
-    };
-    const amounts = quoteGiftPurchaseAmounts(
-      {
-        nominalCents: 10000,
-        method: "CREDIT_CARD",
-        policy: platformTariffPolicy("CREDIT_CARD"),
-      },
-      6,
-    );
-    Object.assign(snapshot.quote, amounts, {
-      method: "CREDIT_CARD",
-      settlementVersion: "PLATFORM_ACCOUNT_SPLIT_V2",
-    });
-    snapshot.settlement = buildGiftV2Settlement(snapshot.quote as never);
-    Object.assign(snapshot.pricing, {
-      provenance: "platform-tariff-table",
-      policy: platformTariffPolicy("CREDIT_CARD"),
-    });
-    Object.assign(stored, {
-      method: "CREDIT_CARD",
-      commission_cents: amounts.commissionCents,
-      processing_cents: amounts.processingCents,
-      total_cents: amounts.totalCents,
-      policy_version: amounts.policyVersion,
-    });
-    // One charge of G = 11890; couple rule C = 11031 nets V after anticipation.
-    Object.assign(v.tables.gift_payment_record[0], {
-      provider_payment_reference: "ch_one",
-      gross_cents: 11890,
-      processing_cents: 659 + 1031,
-      commission_cents: 200,
-      recipient_net_cents: 10000,
-      split_fixed_cents: 11031,
-      anticipation_cents: 1031,
-      platform_net_cents: 859,
-      installment_number: null,
-    });
-    const payload = {
-      checkoutId: "checkout-one",
-      externalReference: "attempt-one",
-    };
-    Object.assign(v.tables.financial_event_inbox[0], {
-      event_type: "ORDER_PAID",
-      provider_event_reference: "hook_one",
-      payload,
-      payload_hash: hashFinancialEventIdentity(
-        "hook_one",
-        "ORDER_PAID",
-        "provider-account-old",
-        payload,
-      ),
-    });
-    Object.assign(v.tables.financial_ledger_entry[0], {
-      amount_cents: 10000,
-      effect_key: giftReceivedEffectKey("ch_one"),
-    });
+    cardOrderV2(v);
     const detail = await v.repository.readPurchaseDetailPage(
       v.scope,
       "order-one",
@@ -1019,6 +1052,101 @@ describe("bounded historical purchase stored reader", () => {
     expect(
       detail.history.validatedHistoricalReceipts[0].recipientCreditCents,
     ).toBe(10000);
+    await v.repository.close();
+  });
+
+  it("gives a V2 card without a release check row AWAITING_RELEASE with the computed date", async () => {
+    const v = await fixture();
+    cardOrderV2(v);
+    // Observed Monday 2026-10-12 at 14:04 in São Paulo: + 2 business days.
+    const page = await v.repository.readPurchasePage(v.scope, null);
+    expect(page.history.items[0].settlement).toEqual({
+      state: "AWAITING_RELEASE",
+      expectedBy: "2026-10-14",
+    });
+    const detail = await v.repository.readPurchaseDetailPage(
+      v.scope,
+      "order-one",
+      null,
+    );
+    expect(detail.history.originalPurchase.settlement).toEqual({
+      state: "AWAITING_RELEASE",
+      expectedBy: "2026-10-14",
+    });
+    await v.repository.close();
+  });
+
+  it("reads each stored release state of a V2 card through the LEFT JOIN", async () => {
+    const cases = [
+      [
+        { state: "ANTICIPATED", expected_release_on: "2026-10-14" },
+        { state: "AWAITING_RELEASE", expectedBy: "2026-10-14" },
+      ],
+      [
+        {
+          state: "RELEASED",
+          expected_release_on: "2026-10-14",
+          released_on: "2026-10-14",
+        },
+        {
+          state: "RELEASED",
+          expectedBy: "2026-10-14",
+          releasedOn: "2026-10-14",
+        },
+      ],
+      [
+        {
+          state: "NOT_ANTICIPATED",
+          expected_release_on: "2026-10-14",
+          installments: [
+            {
+              installment: 1,
+              amountCents: 10000,
+              anticipationFeeCents: 0,
+              paymentOn: "2026-11-11",
+              status: "waiting_funds",
+            },
+          ],
+        },
+        {
+          state: "DELAYED",
+          expectedBy: "2026-10-14",
+          installments: [
+            {
+              installment: 1,
+              recipientNetCents: 10000,
+              availableOn: "2026-11-11",
+            },
+          ],
+        },
+      ],
+    ] as const;
+    for (const [row, expected] of cases) {
+      const v = await fixture();
+      cardOrderV2(v);
+      v.tables.gift_card_settlement = [
+        {
+          ...v.tables.gift_payment_record[0],
+          payment_id: "payment-one",
+          ...row,
+        },
+      ];
+      const page = await v.repository.readPurchasePage(v.scope, null);
+      expect(page.history.items[0].settlement).toEqual(expected);
+      expect(
+        v.queries.some((query) =>
+          /LEFT JOIN "gift_card_settlement"/.test(query.sql),
+        ),
+      ).toBe(true);
+      await v.repository.close();
+    }
+  });
+
+  it("gives Pix and non-V2 purchases no release status", async () => {
+    const v = await fixture();
+    const page = await v.repository.readPurchasePage(v.scope, null);
+    expect(page.history.items[0].method).toBe("PIX");
+    expect(page.history.items[0]).not.toHaveProperty("settlement");
     await v.repository.close();
   });
 

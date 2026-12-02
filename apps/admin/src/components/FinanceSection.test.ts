@@ -11,7 +11,7 @@ import { act, createElement, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { FinanceSection } from "./FinanceSection";
+import { FinanceSection, RecentGifts } from "./FinanceSection";
 import * as financialOverview from "./financialOverview";
 import type { HistoryPorts } from "./giftPaymentHistory";
 import { createPanelActorOwner } from "./panelActor";
@@ -321,6 +321,8 @@ describe("withdrawal settlement read invalidation", () => {
             siteId: access.siteId,
             access,
             sessionEpoch: 7,
+            // "Today" in São Paulo, injected: never the real clock.
+            today: "2026-12-02",
             ...props,
           }),
         ),
@@ -340,6 +342,270 @@ describe("withdrawal settlement read invalidation", () => {
       },
     };
   }
+  it("states the to-release amount once, as a number line, and drops repeated notices", async () => {
+    const f = await setup();
+    try {
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        nominalReceivedCents: 1180,
+        netReceivedCents: 1180,
+        processingCents: 0,
+        commissionCents: 0,
+        awaitingReleaseCents: 0,
+        cardAwaitingReleaseCents: 1180,
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: true,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({ sessionEpoch: 8 });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain(
+          "A liberar R$\u00a011,80 · previsto até\u00a003/12",
+        ),
+      );
+      expect(f.node.textContent).not.toMatch(
+        /Dos pagamentos confirmados|Você recebe 100%/,
+      );
+      // The account holder does not need the holder-only reminder.
+      await f.render({
+        sessionEpoch: 8,
+        access: {
+          ...access,
+          capabilities: { ...access.capabilities, requestWithdrawal: true },
+        },
+      });
+      expect(f.node.textContent).not.toContain(
+        "Só a pessoa titular dos recebimentos pode sacar.",
+      );
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        nominalReceivedCents: 3180,
+        netReceivedCents: 3180,
+        processingCents: 0,
+        commissionCents: 0,
+        awaitingReleaseCents: 0,
+        cardAwaitingReleaseCents: 3180,
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: false,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        sessionEpoch: 9,
+        links: (target, label) =>
+          createElement("a", { href: `/${target}` }, label),
+      });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain(
+          "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80\u00a0em\u00a003/12",
+        ),
+      );
+      expect(
+        [...f.node.querySelectorAll("a")].some(
+          (link) =>
+            link.textContent === "ver datas" &&
+            link.getAttribute("href") === "/payments",
+        ),
+      ).toBe(true);
+      await f.render({ page: "overview", sessionEpoch: 9 });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain("Disponível para saque"),
+      );
+      expect(f.node.textContent).not.toMatch(/A prévia mostra a tarifa/);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it("disables the withdrawal action while the available balance is zero", async () => {
+    const f = await setup();
+    try {
+      const holder = {
+        ...access,
+        capabilities: { ...access.capabilities, requestWithdrawal: true },
+      };
+      const links = (target: string, label: string) =>
+        createElement("a", { href: `/${target}` }, label);
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        page: "overview",
+        sessionEpoch: 8,
+        access: holder,
+        links,
+      });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain("Sacar para minha conta"),
+      );
+      const action = [...f.node.querySelectorAll("a, button")].find((item) =>
+        item.textContent?.includes("Sacar para minha conta"),
+      );
+      expect(action?.tagName).toBe("BUTTON");
+      expect((action as HTMLButtonElement).disabled).toBe(true);
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        availableCents: 500,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        page: "overview",
+        sessionEpoch: 9,
+        access: holder,
+        links,
+      });
+      await vi.waitFor(() =>
+        expect(
+          [...f.node.querySelectorAll("a")].some((item) =>
+            item.textContent?.includes("Sacar para minha conta"),
+          ),
+        ).toBe(true),
+      );
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it("counts the loaded gifts whose anticipation is pending on the balance card", async () => {
+    const f = await setup();
+    try {
+      const now = Date.parse("2026-12-02T15:00:00Z");
+      const actor: MeResponse = {
+        user: {
+          id: access.userId,
+          name: "Admin",
+          email: "admin@example.test",
+          role: "SITE_ADMIN",
+        },
+        session: { id: "session-a", expiresAt: "2026-12-09T16:00:00Z" },
+        siteId: access.siteId,
+        memberships: [access],
+      };
+      const owner = createPanelActorOwner({
+        request: async () => structuredClone(actor),
+        now: () => now,
+      });
+      await owner.load();
+      const card = (orderId: string, at: string, settlement: object) => ({
+        siteId: access.siteId,
+        mode: "sandbox" as const,
+        orderId,
+        quoteId: `quote-${orderId}`,
+        giftId: `gift-${orderId}`,
+        titleSnapshot: `Presente ${orderId}`,
+        method: "CREDIT_CARD" as const,
+        currency: "BRL" as const,
+        purchasedAtMicros: at,
+        destinationVersion: 1,
+        policyVersion: "policy-a",
+        binding: "AVAILABLE" as const,
+        quoted: {
+          nominalCents: 1180,
+          commissionCents: 24,
+          processingCents: 90,
+          totalCents: 1294,
+        },
+        settlement,
+      });
+      const page: GiftPurchaseHistoryPage = {
+        scope: {
+          siteId: access.siteId,
+          mode: "sandbox",
+          policy: "SITE_HISTORY",
+        },
+        consistency: "PER_READ",
+        readObservedAtMicros: "10000",
+        currentKnowledge: "UNKNOWN",
+        sourceOrdering: "UNAVAILABLE",
+        nextCursor: null,
+        items: [
+          card("a", "200", {
+            state: "DELAYED",
+            expectedBy: "2026-12-03",
+            installments: [
+              {
+                installment: 1,
+                recipientNetCents: 1180,
+                availableOn: "2027-01-04",
+              },
+            ],
+          }),
+          // The late-read phase is not flagged.
+          card("b", "100", {
+            state: "AWAITING_RELEASE",
+            expectedBy: "2026-12-03",
+          }),
+        ] as GiftPurchaseHistoryPage["items"],
+      };
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        page: "overview",
+        sessionEpoch: owner.getSnapshot().sessionEpoch,
+        historyPorts: {
+          owner,
+          request: vi.fn(async () => ({ history: page })),
+          now: () => now,
+        },
+        links: (target, label) =>
+          createElement("a", { href: `/${target}` }, label),
+      });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain(
+          "1 presente com antecipação pendente",
+        ),
+      );
+      const balance = f.node.querySelector(
+        '[aria-labelledby="financial-balance-title"]',
+      );
+      expect(
+        [...(balance?.querySelectorAll("a") ?? [])].some(
+          (link) =>
+            link.textContent === "ver presentes" &&
+            link.getAttribute("href") === "/payments",
+        ),
+      ).toBe(true);
+      // Once the recent gifts are gone, their count is gone too.
+      const reported = vi.fn();
+      const node = document.createElement("div");
+      document.body.append(node);
+      const root = createRoot(node);
+      await act(async () =>
+        root.render(
+          createElement(RecentGifts, {
+            siteId: access.siteId,
+            access,
+            sessionEpoch: owner.getSnapshot().sessionEpoch,
+            ports: {
+              owner,
+              request: vi.fn(async () => ({ history: page })),
+              now: () => now,
+            },
+            viewAll: null,
+            onAnticipationPending: reported,
+          }),
+        ),
+      );
+      await vi.waitFor(() => expect(reported).toHaveBeenLastCalledWith(1));
+      await act(async () => root.unmount());
+      node.remove();
+      expect(reported).toHaveBeenLastCalledWith(0);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   it("reloads overview and withdrawal history without remounting the financial action controls", async () => {
     const f = await setup();
     try {

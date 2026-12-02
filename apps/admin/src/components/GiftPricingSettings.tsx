@@ -351,8 +351,9 @@ function PricingComparison({
       )}
       <p className="m-0 text-xs leading-[1.5] text-admin-text-secondary">
         No Pix, o valor entra no saldo quando a Pagar.me libera o pagamento
-        confirmado. No cartão, mesmo parcelado, o valor é antecipado e fica
-        disponível em cerca de 2 dias.
+        confirmado. No cartão, cada pagamento tem a sua própria data de
+        liberação; no parcelado, as parcelas podem ser liberadas em meses
+        diferentes.
       </p>
     </div>
   );

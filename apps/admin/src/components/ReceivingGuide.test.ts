@@ -73,7 +73,14 @@ describe("receiving guide on Pagar.me", () => {
       "Pix: quando a Pagar.me libera o pagamento confirmado.",
     );
     expect(content).not.toMatch(/imediat|assim que/i);
-    expect(content).toContain("fica disponível em cerca de 2 dias");
+    // Each card payment has its own release date: no generic delay.
+    expect(content).not.toMatch(/cerca de|é antecipado/);
+    expect(content).toContain(
+      "cada pagamento tem a sua própria data de liberação",
+    );
+    expect(content).toContain(
+      "parcelas podem ser liberadas em meses diferentes",
+    );
     expect(content).toContain("até 6x");
     expect(content).not.toMatch(/serviço Entrelaços|comiss/i);
   });

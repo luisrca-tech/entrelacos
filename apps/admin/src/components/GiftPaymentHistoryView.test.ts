@@ -229,11 +229,9 @@ describe("mounted gift history", () => {
       const f = await mounted();
       f.setReply({ history });
       await click(f.node, "Ver detalhes de Lua de mel privada");
-      expect(document.body.textContent).toMatch(
-        /Taxas registradas · R\$\s*11,00/,
-      );
+      expect(document.body.textContent).not.toContain("Taxas registradas");
       expect(document.body.textContent).toContain(
-        `Ajuste do EntreLaços ${label} · R$ 1,00`,
+        `Ajuste do Entrelaços ${label} · R$ 1,00`,
       );
     },
   );
@@ -252,8 +250,8 @@ describe("mounted gift history", () => {
       (node) => node.textContent === "Total da compra",
     );
     expect(total?.nextElementSibling?.textContent).toMatch(/R\$\s*113,21/);
-    expect(document.body.textContent).toContain(
-      "Os valores acima vêm da cotação da compra. O histórico mostra os pagamentos e créditos registrados.",
+    expect(document.body.textContent).not.toContain(
+      "Os valores acima vêm da cotação da compra",
     );
     const row = [...document.querySelectorAll("dt")].find(
       (node) => node.textContent === "Taxas",
@@ -297,8 +295,8 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Pagamento estornado ou cancelado",
     );
-    expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês: R$",
+    expect(document.body.textContent).not.toContain(
+      "Crédito registrado para vocês",
     );
     expect(document.body.textContent).toContain(
       "O saldo disponível e os saques ficam na visão geral de Recebimentos.",
@@ -341,8 +339,9 @@ describe("mounted gift history", () => {
     const f = await mounted();
     f.setReply({ history: detail });
     await click(f.node, "Ver detalhes de Lua de mel privada");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     expect(document.body.textContent).not.toContain(
       "Consultar histórico novamente",
@@ -357,21 +356,24 @@ describe("mounted gift history", () => {
       },
     });
     await click(f.node, "Ver detalhes de Lua de mel privada");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     await click(document.body, "Fechar");
     f.request.mockRejectedValueOnce(new Error("private upstream secret"));
     await click(f.node, "Ver detalhes de Lua de mel privada");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     expect(document.body.textContent).not.toContain("private upstream");
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     if (!dialog) throw new Error("Missing payment dialog");
     await click(dialog, "Tentar consulta novamente");
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
   });
   it("masks before effects on site/access/session replacement and native invalidation", async () => {
@@ -462,7 +464,108 @@ describe("mounted gift history", () => {
       /Pago pelos convidadosR\$\s10,00em presentes já pagos/,
     );
     expect(document.body.textContent).not.toContain("já liberados");
-    expect(document.body.textContent).toMatch(/Você recebeR\$\s534,81/);
+    expect(document.body.textContent).not.toContain("Você recebe");
+    expect(document.body.textContent).toContain(
+      "Disponível para saqueIndisponível",
+    );
+    expect(document.body.textContent).toMatch(/A liberarR\$\s526,00/);
+  });
+  it("shows what can be withdrawn and what is still to be released as two numbers", async () => {
+    const f = await mounted();
+    await f.render({
+      ...f.props,
+      totals: {
+        loading: false,
+        overview: {
+          siteId: access.siteId,
+          currency: "BRL",
+          nominalReceivedCents: 1180,
+          netReceivedCents: 1180,
+          processingCents: 0,
+          commissionCents: 0,
+          awaitingReleaseCents: 0,
+          cardAwaitingReleaseCents: 1180,
+          nextRelease: { date: "2026-12-03", amountCents: 1180 },
+          allPendingSameDate: true,
+          availableCents: 0,
+          pendingCommitmentsCents: 0,
+          withdrawnCents: 0,
+          refundedCents: 0,
+          synchronizedAt: "2026-12-02T12:00:00.000Z",
+          availability: "CURRENT",
+          mode: "sandbox",
+        },
+      },
+    } as typeof f.props);
+    expect(document.body.textContent).toMatch(/Disponível para saqueR\$\s0,00/);
+    expect(document.body.textContent).toMatch(
+      /A liberarR\$\s11,80previsto até\s03\/12/,
+    );
+    expect(document.body.textContent).toContain("Pago pelos convidados");
+  });
+  it("shows only the next release under the to-release total when dates differ", async () => {
+    const f = await mounted();
+    await f.render({
+      ...f.props,
+      totals: {
+        loading: false,
+        overview: {
+          siteId: access.siteId,
+          currency: "BRL",
+          nominalReceivedCents: 3180,
+          netReceivedCents: 3180,
+          processingCents: 0,
+          commissionCents: 0,
+          awaitingReleaseCents: 0,
+          cardAwaitingReleaseCents: 3180,
+          nextRelease: { date: "2026-12-03", amountCents: 1180 },
+          allPendingSameDate: false,
+          availableCents: 0,
+          pendingCommitmentsCents: 0,
+          withdrawnCents: 0,
+          refundedCents: 0,
+          synchronizedAt: "2026-12-02T12:00:00.000Z",
+          availability: "CURRENT",
+          mode: "sandbox",
+        },
+      },
+    } as typeof f.props);
+    expect(document.body.textContent).toMatch(
+      /A liberarR\$\s31,80próxima liberação R\$\s11,80\sem\s03\/12/,
+    );
+    expect(document.body.textContent).not.toContain("previsto até");
+  });
+  it("shows no to-release figure when nothing is pending and drops the quote footer", async () => {
+    const f = await mounted();
+    await f.render({
+      ...f.props,
+      totals: {
+        loading: false,
+        overview: {
+          siteId: access.siteId,
+          currency: "BRL",
+          nominalReceivedCents: 1180,
+          netReceivedCents: 1180,
+          processingCents: 0,
+          commissionCents: 0,
+          awaitingReleaseCents: 0,
+          availableCents: 1180,
+          pendingCommitmentsCents: 0,
+          withdrawnCents: 0,
+          refundedCents: 0,
+          synchronizedAt: "2026-12-02T12:00:00.000Z",
+          availability: "CURRENT",
+          mode: "sandbox",
+        },
+      },
+    } as typeof f.props);
+    expect(document.body.textContent).toMatch(
+      /Disponível para saqueR\$\s11,80/,
+    );
+    expect(document.body.textContent).not.toContain("A liberar");
+    expect(document.body.textContent).not.toContain(
+      "Valores conforme a cotação do momento da compra",
+    );
   });
   it("does not traverse empty fresh cursors automatically", async () => {
     const f = await mounted();
@@ -500,8 +603,9 @@ describe("mounted gift history", () => {
     expect(f.owner.getSnapshot().status).toBe("verified");
     unavailable = false;
     await f.render();
+    // The retained detail stays visible through its recorded payment.
     expect(document.body.textContent).toContain(
-      "Crédito registrado para vocês",
+      "Pagamento estornado ou cancelado",
     );
     expect(document.body.textContent).not.toContain("de 64");
     expect(request).toHaveBeenCalledTimes(2);
@@ -530,6 +634,386 @@ it("keeps payment filters local and refreshes only through the refresh action", 
   expect(f.request).toHaveBeenCalledTimes(2);
 });
 
+const at = (iso: string) => String(Date.parse(iso) * 1000);
+function cardRelease(
+  settlement: GiftPurchaseHistoryPage["items"][number]["settlement"],
+  options: { method?: "PIX" | "CREDIT_CARD"; installmentCount?: number } = {},
+) {
+  // Paid Tuesday 2026-12-01 at 22:19 in Brasília (01:19 UTC on the 2nd).
+  const purchase = {
+    ...original,
+    method: options.method ?? ("CREDIT_CARD" as const),
+    ...(options.installmentCount
+      ? { installmentCount: options.installmentCount }
+      : {}),
+    purchasedAtMicros: at("2026-12-02T01:18:00.000Z"),
+    quoted: {
+      nominalCents: 1180,
+      commissionCents: 24,
+      processingCents: 90,
+      totalCents: 1294,
+    },
+    ...(settlement ? { settlement } : {}),
+  };
+  const read = at("2026-12-03T15:00:00.000Z");
+  const list: GiftPurchaseHistoryPage = {
+    ...page,
+    readObservedAtMicros: read,
+    items: [purchase],
+  };
+  const observed = at("2026-12-02T01:19:00.000Z");
+  const history: GiftPurchaseHistoryDetailPage = {
+    ...detail,
+    readObservedAtMicros: read,
+    originalPurchase: purchase,
+    retainedPayments: [
+      {
+        paymentId: "payment-a",
+        attemptId: "attempt-a",
+        orderId: "order-a",
+        currency: "BRL",
+        recordedState: "RECEIVED",
+        createdAtMicros: observed,
+        observedAtMicros: observed,
+        grossCents: 1294,
+        processingCents: 90,
+        commissionCents: 24,
+        recipientNetCents: 1180,
+        expectedRecipientSplitCents: 1180,
+      },
+    ],
+    validatedHistoricalReceipts: [
+      {
+        effectId: "effect-a",
+        paymentId: "payment-a",
+        orderId: "order-a",
+        currency: "BRL",
+        recipientCreditCents: 1180,
+        postedAtMicros: at("2026-12-02T01:20:00.000Z"),
+        sourceObservedAtMicros: observed,
+        source: "CORRELATED_STORED_POSTING",
+      },
+    ],
+  };
+  return { list, history };
+}
+const removedCopy =
+  /Crédito registrado para vocês|Taxas registradas|Os valores acima vêm da cotação|Pagamentos consultados|Pagamento recebido/;
+
+describe("couple-facing release status", () => {
+  // "Today" for these mounts is 13/10/2026 (the injected clock).
+  const twoInstallments = (
+    first: { availableOn: string; released?: true; cents?: number },
+    second: { availableOn: string; cents?: number },
+  ) => [
+    {
+      installment: 1,
+      recipientNetCents: first.cents ?? 197,
+      availableOn: first.availableOn,
+      ...(first.released ? { released: true as const } : {}),
+    },
+    {
+      installment: 2,
+      recipientNetCents: second.cents ?? 197,
+      availableOn: second.availableOn,
+    },
+  ];
+  it.each([
+    {
+      name: "AWAITING_RELEASE 1x card",
+      alert: false,
+      fixture: cardRelease({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-12-03",
+      }),
+      // One term, the badge's words: the date is said once, in the pill.
+      pill: "A liberar · até\u00a003/12",
+      steps: ["Liberação pela Pagar.me"],
+      absent: ["03/12", "Aguardando"],
+      badge: "A liberar · até\u00a003/12",
+      available: "depois da liberação",
+    },
+    {
+      name: "RELEASED card",
+      alert: false,
+      fixture: cardRelease({
+        state: "RELEASED",
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+      }),
+      pill: "Disponível para saque",
+      steps: ["Liberação pela Pagar.me", "liberado em\u00a003/12"],
+      absent: [],
+      badge: null,
+      available: null,
+    },
+    {
+      name: "DELAYED 6x card with one installment paid",
+      alert: true,
+      fixture: cardRelease(
+        {
+          state: "DELAYED",
+          expectedBy: "2026-12-03",
+          installments: twoInstallments(
+            { availableOn: "2027-01-04", released: true },
+            { availableOn: "2027-02-01" },
+          ),
+        },
+        { installmentCount: 6 },
+      ),
+      pill: "Liberação em parcelas · próxima em\u00a001/02/2027",
+      steps: [
+        "Liberação pela Pagar.me",
+        // Paid installments are marked; other years show the year.
+        "✓R$\u00a01,97 liberado em\u00a004/01/2027",
+        "R$\u00a01,97 em\u00a001/02/2027",
+      ],
+      absent: [],
+      badge: "A liberar · próxima em\u00a001/02/2027",
+      // What Pagar.me already released is already withdrawable.
+      available: "R$\u00a01,97 já liberado",
+    },
+    {
+      name: "unpaid installment with a past date",
+      alert: true,
+      fixture: cardRelease(
+        {
+          state: "DELAYED",
+          expectedBy: "2026-09-03",
+          installments: twoInstallments(
+            { availableOn: "2026-10-01" },
+            { availableOn: "2026-11-02" },
+          ),
+        },
+        { installmentCount: 2 },
+      ),
+      pill: "Liberação em parcelas · próxima em\u00a002/11",
+      // The past date is no forecast: amount only.
+      steps: ["Liberação pela Pagar.me", "R$\u00a01,97 em\u00a002/11"],
+      absent: ["01/10"],
+      badge: "A liberar · próxima em\u00a002/11",
+      available: "depois da liberação",
+    },
+    {
+      name: "late read with installments stored as SCHEDULED",
+      alert: false,
+      fixture: cardRelease({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-10-15",
+        installments: twoInstallments(
+          { availableOn: "2026-11-02" },
+          { availableOn: "2026-12-01" },
+        ),
+      }),
+      pill: "Liberação em parcelas · próxima em\u00a002/11",
+      steps: ["R$\u00a01,97 em\u00a002/11", "R$\u00a01,97 em\u00a001/12"],
+      absent: ["até"],
+      badge: "A liberar · próxima em\u00a002/11",
+      available: "depois da liberação",
+    },
+    {
+      name: "DELAYED card with all money paid and a zero receivable",
+      alert: false,
+      fixture: cardRelease({
+        state: "DELAYED",
+        expectedBy: "2026-09-03",
+        installments: twoInstallments(
+          { availableOn: "2026-10-01", released: true, cents: 1180 },
+          { availableOn: "2026-11-02", cents: 0 },
+        ),
+      }),
+      pill: "Disponível para saque",
+      steps: ["Liberação pela Pagar.me"],
+      absent: ["A liberar", "02/11"],
+      badge: null,
+      available: null,
+    },
+    {
+      name: "Pix",
+      alert: false,
+      fixture: cardRelease(undefined, { method: "PIX" }),
+      pill: "Disponível para saque",
+      steps: [],
+      absent: [],
+      badge: null,
+      available: null,
+    },
+  ])(
+    "renders the $name status, steps and table badge",
+    async ({ fixture, pill, steps, absent, badge, available, alert }) => {
+      const f = await mounted(false, fixture.list);
+      const row = f.node.querySelector("tbody")?.textContent ?? "";
+      // Only a card Pagar.me did not anticipate (contract DELAYED) is flagged.
+      expect(row.includes("Antecipação pendente")).toBe(alert);
+      // Each gift carries its own release date in the badge.
+      if (badge) expect(row).toContain(badge);
+      else expect(row).not.toContain("A liberar");
+      f.setReply({ history: fixture.history });
+      await click(f.node, "Ver detalhes de Lua de mel privada");
+      const dialog = document.querySelector('[role="dialog"]');
+      const text = dialog?.textContent ?? "";
+      expect(dialog?.querySelector("[data-release-status]")?.textContent).toBe(
+        pill,
+      );
+      expect(!!dialog?.querySelector("[data-anticipation-alert]")).toBe(alert);
+      const items = [...(dialog?.querySelectorAll("ol > li") ?? [])].map(
+        (item) => item.textContent ?? "",
+      );
+      expect(items[0]).toContain("Pago pelo convidado");
+      expect(items[0]).toContain("01/12/2026, 22:19");
+      // The header states the same confirmed payment time as the first step.
+      expect(
+        dialog?.querySelector("[data-paid-at]")?.textContent ?? "",
+      ).toContain("01/12/2026, 22:19");
+      if (steps.length) {
+        expect(items).toHaveLength(3);
+        for (const step of steps) expect(items[1]).toContain(step);
+        for (const value of absent) expect(items[1]).not.toContain(value);
+      } else {
+        expect(items).toHaveLength(2);
+        expect(text).not.toContain("Liberação pela Pagar.me");
+      }
+      expect(items.at(-1)).toContain("Disponível para saque");
+      if (available) expect(items.at(-1)).toContain(available);
+      else expect(items.at(-1)).toBe("Disponível para saque");
+      expect(text).not.toContain("Aguardando liberação");
+      expect(text).not.toMatch(removedCopy);
+      expect(text).not.toMatch(/erro|falh|negad/i);
+    },
+  );
+
+  it("alerts above the release list and opens WhatsApp with the gift's context", async () => {
+    const fixture = cardRelease({
+      state: "DELAYED",
+      expectedBy: "2026-12-03",
+      installments: [
+        { installment: 1, recipientNetCents: 1180, availableOn: "2027-01-04" },
+      ],
+    });
+    const f = await mounted(false, fixture.list);
+    // The row pill opens the same gift modal as the row.
+    const pill = [...f.node.querySelectorAll("tbody span")].find(
+      (node) => node.textContent === "Antecipação pendente",
+    );
+    expect(pill?.closest("button")?.getAttribute("aria-label")).toBe(
+      "Ver detalhes de Lua de mel privada",
+    );
+    f.setReply({ history: fixture.history });
+    await click(f.node, "Ver detalhes de Lua de mel privada");
+    const dialog = document.querySelector('[role="dialog"]');
+    const alert = dialog?.querySelector("[data-anticipation-alert]");
+    expect(alert?.textContent).toContain(
+      "A antecipação deste presente não aconteceu no prazo",
+    );
+    expect(alert?.textContent).toContain(
+      "O valor continua registrado e será liberado nas datas informadas pela Pagar.me. Fale com a gente para resolvermos.",
+    );
+    // Above the release steps and their dates.
+    const steps = dialog?.querySelector("ol");
+    expect(
+      alert && steps
+        ? alert.compareDocumentPosition(steps) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        : 0,
+    ).toBeTruthy();
+    const link = [...(alert?.querySelectorAll("a") ?? [])].find(
+      (node) => node.textContent === "Falar com o Entrelaços no WhatsApp",
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    const url = new URL(link?.getAttribute("href") ?? "");
+    expect(url.origin + url.pathname).toBe("https://wa.me/5562991339861");
+    // No site in context here: the message names no site. The amount is the
+    // "Para vocês" figure and the date the confirmed payment time.
+    expect(url.searchParams.get("text")).toBe(
+      'Olá! Sou responsável por um site no Entrelaços. O presente "Lua de mel privada", de R$ 11,80, pago em 01/12/2026, não foi antecipado no prazo e está com liberação prevista para 04/01/2027. Podem verificar? Referência: payment-',
+    );
+  });
+
+  it("dates the WhatsApp message from the receivables, never with a past date", async () => {
+    // "Today" for these mounts is 13/10/2026.
+    const message = async (
+      installments: NonNullable<
+        GiftPurchaseHistoryPage["items"][number]["settlement"]
+      >["installments"],
+    ) => {
+      const fixture = cardRelease(
+        { state: "DELAYED", expectedBy: "2026-09-03", installments },
+        { installmentCount: installments?.length ?? 1 },
+      );
+      const f = await mounted(false, fixture.list);
+      f.setReply({ history: fixture.history });
+      await click(f.node, "Ver detalhes de Lua de mel privada");
+      const href =
+        document
+          .querySelector('[role="dialog"] [data-anticipation-alert] a')
+          ?.getAttribute("href") ?? "";
+      // A fresh mount for the next case, as between tests.
+      await act(async () => {
+        for (const root of roots.splice(0)) root.unmount();
+      });
+      for (const owner of owners.splice(0)) owner.dispose();
+      document.body.replaceChildren();
+      return new URL(href).searchParams.get("text") ?? "";
+    };
+    const part = (
+      installment: number,
+      availableOn: string,
+      released?: true,
+    ) => ({
+      installment,
+      recipientNetCents: 590,
+      availableOn,
+      ...(released ? { released } : {}),
+    });
+    // The earliest unpaid installment from today on; the past one is skipped.
+    expect(
+      await message([
+        part(1, "2026-09-01", true),
+        part(2, "2026-10-01"),
+        part(3, "2026-11-02"),
+      ]),
+    ).toContain(
+      "está com liberação em 3 parcelas (próxima em 02/11/2026). Podem verificar?",
+    );
+    // A 1x card whose date already passed: no date rather than a past one.
+    expect(
+      await message([
+        { installment: 1, recipientNetCents: 1180, availableOn: "2026-10-01" },
+      ]),
+    ).toContain("não foi antecipado no prazo. Podem verificar?");
+  });
+
+  it("keeps the amounts of paid and unpaid installments in one column", async () => {
+    const fixture = cardRelease(
+      {
+        state: "DELAYED",
+        expectedBy: "2026-12-03",
+        installments: twoInstallments(
+          { availableOn: "2027-01-04", released: true },
+          { availableOn: "2027-02-01" },
+        ),
+      },
+      { installmentCount: 2 },
+    );
+    const f = await mounted(false, fixture.list);
+    f.setReply({ history: fixture.history });
+    await click(f.node, "Ver detalhes de Lua de mel privada");
+    const rows = [
+      ...(document.querySelectorAll('[role="dialog"] [data-receivable]') ?? []),
+    ];
+    expect(rows).toHaveLength(2);
+    // Every row reserves the same mark slot, filled only when paid.
+    const marks = rows.map((row) => row.querySelector("[data-mark]"));
+    expect(marks.every(Boolean)).toBe(true);
+    expect(marks.map((mark) => mark?.className)).toEqual([
+      marks[0]?.className,
+      marks[0]?.className,
+    ]);
+    expect(marks.map((mark) => mark?.textContent)).toEqual(["✓", ""]);
+  });
+});
+
 describe("history sample status (split V2)", () => {
   const base = {
     recordedState: "CONFIRMED",
@@ -538,9 +1022,9 @@ describe("history sample status (split V2)", () => {
     splitDivergenceBlocked: false,
   } as unknown as Parameters<typeof historySampleStatus>[0];
   it("waits for release while the split has not been settled", () => {
-    expect(historySampleStatus(base)).toBe("Aguardando liberação");
+    expect(historySampleStatus(base)).toBe("A liberar");
     expect(historySampleStatus({ ...base, recordedState: "RECEIVED" })).toBe(
-      "Aguardando liberação",
+      "A liberar",
     );
   });
   it("shows a payment under review when restricted or blocked by a divergence", () => {
@@ -553,12 +1037,12 @@ describe("history sample status (split V2)", () => {
   });
   it("keeps the regular label once the split is recorded or for older payments", () => {
     const released = historySampleStatus({ ...base, recipientNetCents: 10000 });
-    expect(released).not.toBe("Aguardando liberação");
+    expect(released).not.toBe("A liberar");
     const legacy = {
       recordedState: "CONFIRMED",
       recipientNetCents: null,
     } as unknown as Parameters<typeof historySampleStatus>[0];
-    expect(historySampleStatus(legacy)).not.toBe("Aguardando liberação");
+    expect(historySampleStatus(legacy)).not.toBe("A liberar");
     expect(historySampleStatus(legacy)).not.toBe("Em análise");
   });
 });

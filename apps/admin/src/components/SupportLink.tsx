@@ -17,6 +17,11 @@ export function SupportSiteProvider({
   );
 }
 
+/** The current site for support messages; null outside a site workspace. */
+export function useSupportSite(): SupportSite | null {
+  return useContext(SupportSiteContext);
+}
+
 /** Opens Entrelaços support on WhatsApp with the current site in the message. */
 export function SupportLink({
   className,
@@ -25,7 +30,7 @@ export function SupportLink({
   className?: string;
   children?: ReactNode;
 }) {
-  const site = useContext(SupportSiteContext);
+  const site = useSupportSite();
   return (
     <a
       href={supportWhatsAppUrl(site)}

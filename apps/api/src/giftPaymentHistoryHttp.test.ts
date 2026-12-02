@@ -1586,6 +1586,8 @@ async function storedIndexFixture() {
         return { rows: [{ id: "site-one", is_demo: false }] };
       if (/clock_timestamp/.test(query))
         return { rows: [{ clock: "2026-10-13T14:00:00.000123Z" }] };
+      // Pix purchases carry no card release status.
+      if (/LEFT JOIN "gift_card_settlement"/.test(query)) return { rows: [] };
       const table = query.match(/FROM "([^"]+)"/)?.[1];
       if (!table || !tables[table])
         throw new Error("unexpected synthetic stored-index query");
