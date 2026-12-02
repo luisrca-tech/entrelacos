@@ -101,6 +101,20 @@ export function anticipationPendingInstallments(
 }
 
 /**
+ * The date to name for a card not anticipated: its receivable (1x) or the
+ * next unpaid installment, from today on. Undefined when the receivables are
+ * unknown (the expected date is not a receivable date) or all past.
+ */
+export function anticipationReleaseOn(
+  settlement: GiftCardRelease,
+  today: string,
+): string | undefined {
+  return paidOut(settlement).length
+    ? upcomingDates(settlement, today)[0]
+    : undefined;
+}
+
+/**
  * The dates a pending card still waits for: each unpaid receivable when the
  * release check read them, otherwise the expected date. A date before today
  * is no forecast, so it is left out (the copy then says no date).

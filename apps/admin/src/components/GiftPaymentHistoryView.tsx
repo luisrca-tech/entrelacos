@@ -27,6 +27,7 @@ import { AdminDialogContent } from "./AdminDialog";
 import {
   anticipationPending,
   anticipationPendingInstallments,
+  anticipationReleaseOn,
   formatCivilDate,
   isReleased,
   purchaseReleaseState,
@@ -400,10 +401,12 @@ function AnticipationAlert({
   purchase,
   paidAtMicros,
   paymentId,
+  today,
 }: {
   purchase: GiftPurchaseHistoryPurchase;
   paidAtMicros: string;
   paymentId: string;
+  today: string;
 }) {
   const site = useSupportSite();
   if (!purchase.settlement) return null;
@@ -414,6 +417,7 @@ function AnticipationAlert({
       netCents: purchaseNetCents(purchase.quoted),
       paidAt: new Date(Number(BigInt(paidAtMicros) / 1000n)),
       installments: anticipationPendingInstallments(purchase.settlement),
+      releaseOn: anticipationReleaseOn(purchase.settlement, today),
       // Support finds the payment by the start of its id.
       reference: paymentId.slice(0, 8),
     },
@@ -894,6 +898,7 @@ export function GiftPaymentHistoryView(
                   purchase={detail.purchase}
                   paidAtMicros={release.paidAtMicros}
                   paymentId={release.paymentId}
+                  today={today}
                 />
               )}
               <div className="grid gap-3">

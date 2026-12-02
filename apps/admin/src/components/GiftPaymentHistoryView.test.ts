@@ -906,7 +906,7 @@ describe("couple-facing release status", () => {
       "A antecipação deste presente não aconteceu no prazo",
     );
     expect(alert?.textContent).toContain(
-      "O valor continua registrado e, por enquanto, segue as datas de liberação abaixo. Fale com a gente para resolvermos.",
+      "O valor continua registrado e será liberado nas datas informadas pela Pagar.me. Fale com a gente para resolvermos.",
     );
     // Above the release steps and their dates.
     const steps = dialog?.querySelector("ol");
@@ -926,8 +926,62 @@ describe("couple-facing release status", () => {
     // No site in context here: the message names no site. The amount is the
     // "Para vocês" figure and the date the confirmed payment time.
     expect(url.searchParams.get("text")).toBe(
-      'Olá! Sou responsável por um site no Entrelaços. O presente "Lua de mel privada", de R$ 11,80, pago em 01/12/2026, não foi antecipado no prazo e aparece com liberação em 1 parcela. Podem verificar? Referência: payment-',
+      'Olá! Sou responsável por um site no Entrelaços. O presente "Lua de mel privada", de R$ 11,80, pago em 01/12/2026, não foi antecipado no prazo e está com liberação prevista para 04/01/2027. Podem verificar? Referência: payment-',
     );
+  });
+
+  it("dates the WhatsApp message from the receivables, never with a past date", async () => {
+    // "Today" for these mounts is 13/10/2026.
+    const message = async (
+      installments: NonNullable<
+        GiftPurchaseHistoryPage["items"][number]["settlement"]
+      >["installments"],
+    ) => {
+      const fixture = cardRelease(
+        { state: "DELAYED", expectedBy: "2026-09-03", installments },
+        { installmentCount: installments?.length ?? 1 },
+      );
+      const f = await mounted(false, fixture.list);
+      f.setReply({ history: fixture.history });
+      await click(f.node, "Ver detalhes de Lua de mel privada");
+      const href =
+        document
+          .querySelector('[role="dialog"] [data-anticipation-alert] a')
+          ?.getAttribute("href") ?? "";
+      // A fresh mount for the next case, as between tests.
+      await act(async () => {
+        for (const root of roots.splice(0)) root.unmount();
+      });
+      for (const owner of owners.splice(0)) owner.dispose();
+      document.body.replaceChildren();
+      return new URL(href).searchParams.get("text") ?? "";
+    };
+    const part = (
+      installment: number,
+      availableOn: string,
+      released?: true,
+    ) => ({
+      installment,
+      recipientNetCents: 590,
+      availableOn,
+      ...(released ? { released } : {}),
+    });
+    // The earliest unpaid installment from today on; the past one is skipped.
+    expect(
+      await message([
+        part(1, "2026-09-01", true),
+        part(2, "2026-10-01"),
+        part(3, "2026-11-02"),
+      ]),
+    ).toContain(
+      "está com liberação em 3 parcelas (próxima em 02/11/2026). Podem verificar?",
+    );
+    // A 1x card whose date already passed: no date rather than a past one.
+    expect(
+      await message([
+        { installment: 1, recipientNetCents: 1180, availableOn: "2026-10-01" },
+      ]),
+    ).toContain("não foi antecipado no prazo. Podem verificar?");
   });
 
   it("keeps the amounts of paid and unpaid installments in one column", async () => {

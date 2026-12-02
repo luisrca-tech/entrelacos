@@ -32,7 +32,7 @@ export const releaseCopy = {
   // A card Pagar.me did not anticipate in time (stored NOT_ANTICIPATED).
   anticipation: {
     title: "A antecipação deste presente não aconteceu no prazo",
-    body: "O valor continua registrado e, por enquanto, segue as datas de liberação abaixo. Fale com a gente para resolvermos.",
+    body: "O valor continua registrado e será liberado nas datas informadas pela Pagar.me. Fale com a gente para resolvermos.",
     action: "Falar com o Entrelaços no WhatsApp",
     pill: "Antecipação pendente",
     notice: (count: number) =>

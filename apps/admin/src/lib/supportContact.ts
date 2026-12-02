@@ -19,6 +19,11 @@ export type AnticipationPendingGift = {
   paidAt: Date;
   /** Receivables with money; 1 for a 1x card. */
   installments: number;
+  /**
+   * São Paulo civil date (YYYY-MM-DD): a 1x card's receivable date, or the
+   * next unpaid installment from today on. Omitted when unknown or past.
+   */
+  releaseOn?: string;
   /** Short code support looks up (start of the payment id). */
   reference: string;
 };
@@ -39,6 +44,21 @@ const paidDate = new Intl.DateTimeFormat("pt-BR", {
   year: "numeric",
 });
 
+/** DD/MM/AAAA of a civil date; null when it is not YYYY-MM-DD. */
+function civilDate(value: string | undefined): string | null {
+  const match = value ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : null;
+}
+
+/** How the release stands: a 1x date, installments with the next one. */
+function releaseStatus(gift: AnticipationPendingGift): string {
+  const date = civilDate(gift.releaseOn);
+  if (gift.installments > 1)
+    return ` e está com liberação em ${gift.installments} parcelas${date ? ` (próxima em ${date})` : ""}`;
+  // No date rather than an empty one.
+  return date ? ` e está com liberação prevista para ${date}` : "";
+}
+
 // Plain spaces: the message is typed text, not a layout.
 function anticipationPendingMessage(
   site: string | null,
@@ -47,9 +67,7 @@ function anticipationPendingMessage(
   const who = site
     ? `Sou responsável pelo site ${site} no Entrelaços.`
     : "Sou responsável por um site no Entrelaços.";
-  const installments =
-    gift.installments === 1 ? "1 parcela" : `${gift.installments} parcelas`;
-  return `Olá! ${who} O presente "${gift.name}", de ${amount.format(gift.netCents / 100).replace(/\s/g, " ")}, pago em ${paidDate.format(gift.paidAt)}, não foi antecipado no prazo e aparece com liberação em ${installments}. Podem verificar? Referência: ${gift.reference}`;
+  return `Olá! ${who} O presente "${gift.name}", de ${amount.format(gift.netCents / 100).replace(/\s/g, " ")}, pago em ${paidDate.format(gift.paidAt)}, não foi antecipado no prazo${releaseStatus(gift)}. Podem verificar? Referência: ${gift.reference}`;
 }
 
 const topicMessages: Record<

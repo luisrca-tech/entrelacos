@@ -67,26 +67,57 @@ describe("supportWhatsAppUrl", () => {
 
 describe("anticipation pending topic", () => {
   // Paid Tuesday 2026-12-01 at 22:19 in Brasília (01:19 UTC on the 2nd).
-  const gift = {
+  const gift: {
+    name: string;
+    netCents: number;
+    paidAt: Date;
+    installments: number;
+    reference: string;
+    releaseOn?: string;
+  } = {
     name: "Jantar da lua de mel",
     netCents: 1180,
     paidAt: new Date("2026-12-02T01:19:00.000Z"),
     installments: 1,
     reference: "3f9a1c2e",
+    // The receivable's São Paulo civil date.
+    releaseOn: "2027-01-04",
   };
   const request = (change: Partial<typeof gift> = {}) =>
     ({ topic: "anticipation_pending", gift: { ...gift, ...change } }) as const;
 
   it("names the site, the gift, its amount, paid date, installments and reference", () => {
     expect(supportMessage(activeSite, request())).toBe(
-      'Olá! Sou responsável pelo site Daphnne e Samuel (daphnne-e-samuel.entrelacosbr.site) no Entrelaços. O presente "Jantar da lua de mel", de R$ 11,80, pago em 01/12/2026, não foi antecipado no prazo e aparece com liberação em 1 parcela. Podem verificar? Referência: 3f9a1c2e',
+      'Olá! Sou responsável pelo site Daphnne e Samuel (daphnne-e-samuel.entrelacosbr.site) no Entrelaços. O presente "Jantar da lua de mel", de R$ 11,80, pago em 01/12/2026, não foi antecipado no prazo e está com liberação prevista para 04/01/2027. Podem verificar? Referência: 3f9a1c2e',
     );
   });
 
-  it("counts installments in the plural", () => {
-    expect(supportMessage(activeSite, request({ installments: 6 }))).toContain(
-      "aparece com liberação em 6 parcelas.",
+  it("states a 1x card without a date when its receivable date is unknown", () => {
+    expect(supportMessage(null, request({ releaseOn: undefined }))).toContain(
+      "pago em 01/12/2026, não foi antecipado no prazo. Podem verificar? Referência: 3f9a1c2e",
     );
+  });
+
+  it("states installments with the next upcoming one", () => {
+    expect(
+      supportMessage(
+        activeSite,
+        request({ installments: 6, releaseOn: "2026-12-30" }),
+      ),
+    ).toContain(
+      "não foi antecipado no prazo e está com liberação em 6 parcelas (próxima em 30/12/2026). Podem verificar?",
+    );
+  });
+
+  it("drops the parenthesis when no installment is still upcoming", () => {
+    const text = supportMessage(
+      null,
+      request({ installments: 6, releaseOn: undefined }),
+    );
+    expect(text).toContain(
+      "não foi antecipado no prazo e está com liberação em 6 parcelas. Podem verificar?",
+    );
+    expect(text).not.toContain("(");
   });
 
   it("leaves the address out unless the site is ACTIVE", () => {
@@ -115,6 +146,13 @@ describe("anticipation pending topic", () => {
     );
     expect(text).toContain("de R$ 1.234,56, pago em 31/12/2026,");
     expect(text).not.toContain(" ");
+  });
+
+  it("encodes a percent sign so the link decodes to the exact message", () => {
+    const value = request({ name: "Jogo de cama 100% algodão" });
+    const url = supportWhatsAppUrl(activeSite, value);
+    expect(url).toContain("100%25%20algod%C3%A3o");
+    expect(decodedText(url)).toBe(supportMessage(activeSite, value));
   });
 
   it("encodes quotes, accents and parentheses in the link", () => {
