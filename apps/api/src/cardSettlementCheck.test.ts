@@ -184,8 +184,9 @@ describe("card settlement classification", () => {
   // early (2026-12-02, 21:00 in São Paulo), which could count a late payable
   // as anticipated. The documented fixture sends São Paulo midnight
   // ("…T03:00:00Z"); confirm the real format with the calibration fixture
-  // (spec §1.4) before treating payment_date as a civil date.
-  it.skip("reads a payment_date at UTC midnight as that São Paulo date", () => {
+  // (spec §1.4) before treating payment_date as a civil date. `it.fails`
+  // keeps this visible: the suite breaks once the gap is fixed.
+  it.fails("reads a payment_date at UTC midnight as that São Paulo date", () => {
     for (const paymentDate of ["2026-12-03T00:00:00Z", "2026-12-03"])
       expect(
         classifyCardSettlement(snapshot, [payable({ paymentDate })], now),
