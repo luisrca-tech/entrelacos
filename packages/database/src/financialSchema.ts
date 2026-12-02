@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -1528,6 +1529,179 @@ export const receivingPixPreparation = pgTable(
     check(
       "receiving_pix_preparation_attempt_check",
       sql`${table.attempts} > 0 AND ${table.updatedAt} >= ${table.attemptedAt}`,
+    ),
+  ],
+);
+
+export const giftCardSettlementStates = [
+  "SCHEDULED",
+  "ANTICIPATED",
+  "NOT_ANTICIPATED",
+  "RELEASED",
+] as const;
+
+/** One release record of a couple card payable, without personal data. */
+export interface GiftCardSettlementInstallment {
+  installment: number;
+  amountCents: number;
+  anticipationFeeCents: number;
+  /** São Paulo civil date `YYYY-MM-DD`. */
+  paymentOn: string;
+  status: string;
+}
+
+// Release check of one card charge (Pagar.me has no payable webhook). Holds
+// only ids, amounts, dates and statuses. `next_check_at` NULL: nothing left.
+export const giftCardSettlement = pgTable(
+  "gift_card_settlement",
+  {
+    ...scopedColumns(),
+    paymentId: text("payment_id").notNull(),
+    chargeReference: text("charge_reference").notNull(),
+    recipientReference: text("recipient_reference").notNull(),
+    capturedAt: timestamp("captured_at", { withTimezone: true }).notNull(),
+    expectedReleaseOn: date("expected_release_on").notNull(),
+    state: text("state").notNull().default("SCHEDULED"),
+    installments: jsonb("installments")
+      .$type<GiftCardSettlementInstallment[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    releasedOn: date("released_on"),
+    anticipationFeeCents: integer("anticipation_fee_cents"),
+    attempts: integer("attempts").notNull().default(0),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    leaseOwner: text("lease_owner"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+    // Start of the current run of failed or unrecognized reads; drives the
+    // 1 h / 6 h / 24 h backoff and the 7-day CHECK_UNAVAILABLE alert.
+    errorSince: timestamp("error_since", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    unique("gift_card_settlement_payment_key").on(table.paymentId),
+    index("gift_card_settlement_due_idx")
+      .on(table.nextCheckAt)
+      .where(sql`${table.nextCheckAt} IS NOT NULL`),
+    accountForeignKey(table, "gift_card_settlement_account_fk"),
+    foreignKey({
+      columns: [
+        table.siteId,
+        table.accountId,
+        table.environment,
+        table.paymentId,
+      ],
+      foreignColumns: [
+        giftPaymentRecord.siteId,
+        giftPaymentRecord.accountId,
+        giftPaymentRecord.environment,
+        giftPaymentRecord.id,
+      ],
+      name: "gift_card_settlement_payment_fk",
+    })
+      .onDelete("restrict")
+      .onUpdate("restrict"),
+    check(
+      "gift_card_settlement_state_check",
+      sql`${table.state} IN ('SCHEDULED','ANTICIPATED','NOT_ANTICIPATED','RELEASED')`,
+    ),
+    check(
+      "gift_card_settlement_released_check",
+      sql`(${table.state} = 'RELEASED') = (${table.releasedOn} IS NOT NULL)`,
+    ),
+    check(
+      "gift_card_settlement_final_check",
+      sql`${table.state} <> 'RELEASED' OR ${table.nextCheckAt} IS NULL`,
+    ),
+    check(
+      "gift_card_settlement_reference_check",
+      sql`length(trim(${table.chargeReference})) > 0 AND length(trim(${table.recipientReference})) > 0`,
+    ),
+    check(
+      "gift_card_settlement_installments_check",
+      sql`jsonb_typeof(${table.installments}) = 'array' AND octet_length(${table.installments}::text) <= 8192`,
+    ),
+    check(
+      "gift_card_settlement_amounts_check",
+      sql`${table.attempts} >= 0 AND (${table.anticipationFeeCents} IS NULL OR ${table.anticipationFeeCents} >= 0)`,
+    ),
+    check(
+      "gift_card_settlement_lease_check",
+      sql`num_nonnulls(${table.leaseOwner}, ${table.leaseExpiresAt}) IN (0, 2)`,
+    ),
+    check(
+      "gift_card_settlement_error_check",
+      sql`${table.lastErrorCode} IS NULL OR ${table.lastErrorCode} ~ '^[A-Z0-9_]{1,64}$'`,
+    ),
+  ],
+);
+
+export const receivingAnticipationCheckStates = [
+  "UNVERIFIED",
+  "CONFIRMED",
+  "MISMATCH",
+] as const;
+
+/** Observed `automatic_anticipation_settings`; no personal data. */
+export interface ReceivingAnticipationSettings {
+  enabled: boolean | null;
+  type: string | null;
+  delay: number | null;
+  volumePercentage: number | null;
+}
+
+// Check of the couple recipient's automatic anticipation settings.
+// `reapply_allowed` is true only after our own PATCH failed (D6).
+export const receivingAnticipationCheck = pgTable(
+  "receiving_anticipation_check",
+  {
+    accountId: text("account_id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "restrict" }),
+    environment: financialEnvironment("environment").notNull(),
+    recipientReference: text("recipient_reference").notNull(),
+    state: text("state").notNull().default("UNVERIFIED"),
+    reapplyAllowed: boolean("reapply_allowed").notNull().default(false),
+    observed: jsonb("observed").$type<ReceivingAnticipationSettings>(),
+    attempts: integer("attempts").notNull().default(0),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    leaseOwner: text("lease_owner"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    index("receiving_anticipation_check_due_idx")
+      .on(table.nextCheckAt)
+      .where(sql`${table.nextCheckAt} IS NOT NULL`),
+    accountForeignKey(table, "receiving_anticipation_check_account_fk"),
+    check(
+      "receiving_anticipation_check_state_check",
+      sql`${table.state} IN ('UNVERIFIED','CONFIRMED','MISMATCH')`,
+    ),
+    check(
+      "receiving_anticipation_check_reference_check",
+      sql`length(trim(${table.recipientReference})) > 0`,
+    ),
+    check(
+      "receiving_anticipation_check_observed_check",
+      sql`${table.observed} IS NULL OR (jsonb_typeof(${table.observed}) = 'object' AND octet_length(${table.observed}::text) <= 1024)`,
+    ),
+    check(
+      "receiving_anticipation_check_attempts_check",
+      sql`${table.attempts} >= 0`,
+    ),
+    check(
+      "receiving_anticipation_check_lease_check",
+      sql`num_nonnulls(${table.leaseOwner}, ${table.leaseExpiresAt}) IN (0, 2)`,
+    ),
+    check(
+      "receiving_anticipation_check_error_check",
+      sql`${table.lastErrorCode} IS NULL OR ${table.lastErrorCode} ~ '^[A-Z0-9_]{1,64}$'`,
     ),
   ],
 );
