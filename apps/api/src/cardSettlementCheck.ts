@@ -1,3 +1,4 @@
+import { GIFT_PLATFORM_TARIFFS } from "@entrelacos/contracts";
 import {
   addSaoPauloBusinessDays,
   saoPauloCivilDate,
@@ -74,7 +75,18 @@ export interface CardSettlementInstallment {
 interface Read {
   readonly installments: readonly CardSettlementInstallment[];
   readonly anticipationFeeCents: number;
+  /** Σ `fee` of the couple payables. */
+  readonly coupleFeeCents: number;
+  /** Σ (`amount` − `fee` − `anticipation_fee`): what the couple nets. */
+  readonly coupleNetCents: number;
   readonly latestPaymentOn: string;
+}
+
+/** Totals of the platform recipient payables of one charge. */
+export interface CardSettlementPlatformFees {
+  readonly amountCents: number;
+  readonly feeCents: number;
+  readonly anticipationFeeCents: number;
 }
 
 export type CardSettlementClassification =
@@ -138,12 +150,14 @@ export function classifyCardSettlement(
   const installments: CardSettlementInstallment[] = [];
   let totalCents = 0;
   let anticipationFeeCents = 0;
+  let coupleFeeCents = 0;
   for (const [index, payable] of relevant.entries()) {
     const on = paymentOn(payable.paymentDate);
     if (on === null || !knownStatuses.has(payable.status))
       return { kind: "UNRECOGNIZED" };
     totalCents += payable.amountCents;
     anticipationFeeCents += payable.anticipationFeeCents;
+    coupleFeeCents += payable.feeCents;
     installments.push({
       installment: payable.installment ?? index + 1,
       amountCents: payable.amountCents,
@@ -166,6 +180,11 @@ export function classifyCardSettlement(
   const read: Read = {
     installments,
     anticipationFeeCents,
+    coupleFeeCents,
+    coupleNetCents: Math.max(
+      0,
+      totalCents - coupleFeeCents - anticipationFeeCents,
+    ),
     latestPaymentOn,
   };
   if (installments.every((item) => item.status === "paid"))
@@ -209,4 +228,84 @@ export function classifyCardSettlement(
       ...read,
     };
   return { kind: "NOT_ANTICIPATED", nextCheckAt: confirmNextPayoutAt, ...read };
+}
+
+/**
+ * Totals of the platform recipient's credit payables of one charge, or null
+ * when there is none or one is not recognizable. Pure.
+ */
+export function summarizePlatformPayables(
+  platformRecipientId: string,
+  payables: readonly CardSettlementPayable[],
+): CardSettlementPlatformFees | null {
+  const relevant = payables.filter(
+    (payable) =>
+      payable.recipientId === platformRecipientId &&
+      (payable.type === null || payable.type === "credit"),
+  );
+  if (
+    !relevant.length ||
+    relevant.some((payable) => !knownStatuses.has(payable.status))
+  )
+    return null;
+  return relevant.reduce<CardSettlementPlatformFees>(
+    (sum, payable) => ({
+      amountCents: sum.amountCents + payable.amountCents,
+      feeCents: sum.feeCents + payable.feeCents,
+      anticipationFeeCents:
+        sum.anticipationFeeCents + payable.anticipationFeeCents,
+    }),
+    { amountCents: 0, feeCents: 0, anticipationFeeCents: 0 },
+  );
+}
+
+/**
+ * What the couple and the platform got below what the quote promised, in
+ * cents (0 when nothing is missing). The platform keeps its payables net of
+ * fees minus the fixed card fee, which is not on the payables (assumption to
+ * confirm), and was promised the commission.
+ */
+export function cardSettlementShortfalls(input: {
+  coupleNetCents: number;
+  /** The gift nominal: Σ `recipientSplitCents`. */
+  nominalCents: number;
+  platform: CardSettlementPlatformFees | null;
+  commissionCents: number | null;
+}): { coupleShortfallCents: number; platformShortfallCents: number | null } {
+  const platformNet =
+    input.platform === null
+      ? null
+      : input.platform.amountCents -
+        input.platform.feeCents -
+        input.platform.anticipationFeeCents -
+        GIFT_PLATFORM_TARIFFS.card.fixedCents;
+  return {
+    coupleShortfallCents: Math.max(
+      0,
+      input.nominalCents - input.coupleNetCents,
+    ),
+    platformShortfallCents:
+      platformNet === null || input.commissionCents === null
+        ? null
+        : Math.max(0, input.commissionCents - platformNet),
+  };
+}
+
+/**
+ * Anticipation days Pagar.me charged per installment, implied by its fee:
+ * d = fee · 30 / (amount · m), rounded. Evidence only (the payable does not
+ * carry its original due date); 0 when nothing was charged.
+ */
+export function impliedAnticipationDays(
+  installments: readonly CardSettlementInstallment[],
+): number[] {
+  const monthly = GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints;
+  return installments.map((item) =>
+    item.amountCents > 0
+      ? Math.round(
+          (item.anticipationFeeCents * 30 * 10_000) /
+            (item.amountCents * monthly),
+        )
+      : 0,
+  );
 }

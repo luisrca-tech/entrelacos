@@ -3,9 +3,12 @@ import {
   type CardSettlementPayable,
   type CardSettlementSnapshot,
   cardSettlementErrorDelayMs,
+  cardSettlementShortfalls,
   classifyCardSettlement,
   expectedCardReleaseOn,
   firstCardSettlementCheckAt,
+  impliedAnticipationDays,
+  summarizePlatformPayables,
 } from "./cardSettlementCheck";
 
 const recipient = "rp_coupleRecipient01";
@@ -68,6 +71,8 @@ describe("card settlement classification", () => {
       kind: "ANTICIPATED",
       nextCheckAt: new Date("2026-12-03T21:00:00.000Z"),
       anticipationFeeCents: 27,
+      coupleFeeCents: 0,
+      coupleNetCents: 1_000,
       latestPaymentOn: "2026-12-03",
       installments: [
         {
@@ -295,5 +300,95 @@ describe("card settlement classification", () => {
       nextCheckAt: new Date("2027-01-04T21:00:00.000Z"),
       latestPaymentOn: "2027-02-01",
     });
+  });
+});
+
+describe("card settlement fees", () => {
+  const platform = "rp_platformRecipient1";
+
+  it("returns the couple fee totals of the real 2026-12-01 charge: net 997, shortfall 3", () => {
+    const result = classifyCardSettlement(
+      snapshot,
+      [payable({ amountCents: 1_027, anticipationFeeCents: 30 })],
+      now,
+    );
+    expect(result).toMatchObject({
+      kind: "ANTICIPATED",
+      anticipationFeeCents: 30,
+      coupleFeeCents: 0,
+      coupleNetCents: 997,
+    });
+    if (result.kind === "UNRECOGNIZED") throw new Error("unrecognized");
+    expect(
+      cardSettlementShortfalls({
+        coupleNetCents: result.coupleNetCents,
+        nominalCents: 1_000,
+        platform: null,
+        commissionCents: 20,
+      }),
+    ).toEqual({ coupleShortfallCents: 3, platformShortfallCents: null });
+  });
+
+  it("subtracts the processing fee too from the couple net", () => {
+    const result = classifyCardSettlement(
+      snapshot,
+      [payable({ amountCents: 1_027, feeCents: 2, anticipationFeeCents: 25 })],
+      now,
+    );
+    expect(result).toMatchObject({ coupleFeeCents: 2, coupleNetCents: 1_000 });
+  });
+
+  it("sums the platform payables of the charge: 153/31/4 leaves a shortfall of 1", () => {
+    const fees = summarizePlatformPayables(platform, [
+      payable(),
+      payable({
+        recipientId: platform,
+        amountCents: 153,
+        feeCents: 31,
+        anticipationFeeCents: 4,
+      }),
+    ]);
+    expect(fees).toEqual({
+      amountCents: 153,
+      feeCents: 31,
+      anticipationFeeCents: 4,
+    });
+    expect(
+      cardSettlementShortfalls({
+        coupleNetCents: 1_000,
+        nominalCents: 1_000,
+        platform: fees,
+        commissionCents: 20,
+      }),
+    ).toEqual({ coupleShortfallCents: 0, platformShortfallCents: 1 });
+  });
+
+  it("reports no platform totals without a recognizable platform payable", () => {
+    expect(summarizePlatformPayables(platform, [payable()])).toBeNull();
+    expect(
+      summarizePlatformPayables(platform, [
+        payable({ recipientId: platform, status: "unknown" }),
+      ]),
+    ).toBeNull();
+    expect(
+      summarizePlatformPayables(platform, [
+        payable({ recipientId: platform, type: "refund" }),
+      ]),
+    ).toBeNull();
+  });
+
+  it("estimates the anticipation days Pagar.me charged from its fee", () => {
+    // 30 = 1027 · 2.72% · d / 30 → d ≈ 32.2 → 32.
+    expect(
+      impliedAnticipationDays([
+        {
+          installment: 1,
+          amountCents: 1_027,
+          anticipationFeeCents: 30,
+          paymentOn: "2026-12-03",
+          status: "waiting_funds",
+        },
+      ]),
+    ).toEqual([32]);
   });
 });

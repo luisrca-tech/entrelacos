@@ -169,7 +169,12 @@ function fakePagarme() {
       }
       if (method === "GET" && url.pathname === "/core/v5/payables") {
         const chargeId = url.searchParams.get("charge_id") ?? "";
-        return reply(200, { data: payables.get(chargeId) ?? [], paging: {} });
+        const recipientId = url.searchParams.get("recipient_id");
+        // Pagar.me lists the payables of the requested recipient only.
+        const data = (payables.get(chargeId) ?? []).filter(
+          (payable) => !recipientId || payable.recipient_id === recipientId,
+        );
+        return reply(200, { data, paging: {} });
       }
       const recipientPath =
         /^\/core\/v5\/recipients\/(rp_[A-Za-z0-9]+)(\/automatic-anticipation-settings)?$/.exec(
@@ -1345,9 +1350,82 @@ describe("card release and anticipation checks on PostgreSQL", () => {
         status: "paid",
       }),
     ]);
+    // Two couple reads; the platform fee read finds no platform payable
+    // here, so it records nothing and is tried again on the second read.
     expect(
-      app.pagarme.calls.filter((call) => call.includes("/payables")),
+      app.pagarme.calls.filter(
+        (call) =>
+          call.includes("/payables") &&
+          call.includes(`recipient_id=${fixture.recipientId}`),
+      ),
     ).toHaveLength(2);
+    expect(row.feesObservedAt).toBeNull();
+    await app.close();
+  });
+
+  it("records the real couple and platform fees once, on the first anticipated read", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, chargeId, payment, expectedReleaseOn } = card;
+    const coupleCents =
+      (payment.recipientNetCents ?? 0) + (payment.anticipationCents ?? 0);
+    const platformCents = (payment.grossCents ?? 0) - coupleCents;
+    function setPayables(status: string, platformFeeCents: number) {
+      app.pagarme.payables.set(chargeId, [
+        {
+          id: 1,
+          status,
+          amount: coupleCents,
+          fee: 0,
+          anticipation_fee: (payment.anticipationCents ?? 0) + 3,
+          installment: 1,
+          charge_id: chargeId,
+          recipient_id: fixture.recipientId,
+          payment_date: `${expectedReleaseOn}T03:00:00Z`,
+          type: "credit",
+        },
+        {
+          id: 2,
+          status,
+          amount: platformCents,
+          fee: platformFeeCents,
+          anticipation_fee: 4,
+          installment: 1,
+          charge_id: chargeId,
+          recipient_id: config.platformRecipientId,
+          payment_date: `${expectedReleaseOn}T03:00:00Z`,
+          type: "credit",
+        },
+      ]);
+    }
+    setPayables("waiting_funds", 31);
+    await card.runDueCheck();
+    const [first] = await settlementOf(fixture.siteId);
+    expect(first).toMatchObject({
+      state: "ANTICIPATED",
+      coupleFeeCents: 0,
+      // Three cents more anticipation than priced: the couple nets V − 3.
+      coupleNetCents: (payment.recipientNetCents ?? 0) - 3,
+      platformAmountCents: platformCents,
+      platformFeeCents: 31,
+      platformAnticipationFeeCents: 4,
+    });
+    expect(first.feesObservedAt).toBeInstanceOf(Date);
+    // Copied from the quote, priced on the real schedule of its day.
+    const predicted = first.predictedAnticipationDays ?? [];
+    expect(predicted.length).toBeGreaterThan(0);
+    expect(predicted.every((days, index) => days >= 30 * (index + 1) - 2)).toBe(
+      true,
+    );
+    // A later read with other fees never overwrites the first measurement.
+    setPayables("paid", 99);
+    await card.runDueCheck();
+    const [released] = await settlementOf(fixture.siteId);
+    expect(released).toMatchObject({
+      state: "RELEASED",
+      platformFeeCents: 31,
+      feesObservedAt: first.feesObservedAt,
+    });
     await app.close();
   });
 
