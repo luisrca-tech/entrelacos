@@ -344,7 +344,11 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Crédito registrado para vocês",
     );
-    await click(document.body, "Fechar detalhe");
+    expect(document.body.textContent).not.toContain(
+      "Consultar histórico novamente",
+    );
+    expect(document.body.textContent).not.toContain("Fechar detalhe");
+    await click(document.body, "Fechar");
     f.setReply({
       history: {
         ...detail,
@@ -356,8 +360,9 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Crédito registrado para vocês",
     );
+    await click(document.body, "Fechar");
     f.request.mockRejectedValueOnce(new Error("private upstream secret"));
-    await click(document.body, "Consultar histórico novamente");
+    await click(f.node, "Ver detalhes de Lua de mel privada");
     expect(document.body.textContent).toContain(
       "Crédito registrado para vocês",
     );
