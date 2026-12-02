@@ -22,7 +22,7 @@ function stored(overrides: Record<string, unknown> = {}) {
 describe("couple-facing card release status", () => {
   it("maps SCHEDULED and ANTICIPATED to AWAITING_RELEASE with the stored date", () => {
     for (const state of ["SCHEDULED", "ANTICIPATED"])
-      expect(cardReleaseStatus(stored({ state }), capturedAt)).toEqual({
+      expect(cardReleaseStatus(stored({ state }), capturedAt, 1_180)).toEqual({
         state: "AWAITING_RELEASE",
         expectedBy: "2026-12-03",
       });
@@ -33,6 +33,7 @@ describe("couple-facing card release status", () => {
       cardReleaseStatus(
         stored({ state: "RELEASED", releasedOn: "2026-12-03" }),
         capturedAt,
+        1_180,
       ),
     ).toEqual({
       state: "RELEASED",
@@ -64,6 +65,7 @@ describe("couple-facing card release status", () => {
           ],
         }),
         capturedAt,
+        1_180,
       ),
     ).toEqual({
       state: "DELAYED",
@@ -76,13 +78,13 @@ describe("couple-facing card release status", () => {
   });
 
   it("treats a V2 card without a check row as awaiting, computing the São Paulo date", () => {
-    expect(cardReleaseStatus(null, capturedAt)).toEqual({
+    expect(cardReleaseStatus(null, capturedAt, 1_180)).toEqual({
       state: "AWAITING_RELEASE",
       expectedBy: "2026-12-03",
     });
     // Friday capture: two business days later is Tuesday.
     expect(
-      cardReleaseStatus(null, new Date("2026-12-04T15:00:00.000Z")),
+      cardReleaseStatus(null, new Date("2026-12-04T15:00:00.000Z"), 1_180),
     ).toEqual({ state: "AWAITING_RELEASE", expectedBy: "2026-12-08" });
   });
 
@@ -91,14 +93,88 @@ describe("couple-facing card release status", () => {
       cardReleaseStatus(
         stored({ state: "NOT_ANTICIPATED", installments: [{ amount: 1 }] }),
         capturedAt,
+        1_180,
       ),
     ).toEqual({ state: "DELAYED", expectedBy: "2026-12-03" });
   });
 
   it("rejects an unknown stored state", () => {
     expect(() =>
-      cardReleaseStatus(stored({ state: "PAID" }), capturedAt),
+      cardReleaseStatus(stored({ state: "PAID" }), capturedAt, 1_180),
     ).toThrow();
+  });
+});
+
+describe("anticipated card read with its receivables", () => {
+  const anticipated = (overrides: Record<string, unknown> = {}) =>
+    stored({
+      state: "ANTICIPATED",
+      installments: [1, 2].map((installment) => ({
+        installment,
+        amountCents: 605,
+        anticipationFeeCents: 0,
+        paymentOn: "2026-12-03",
+        status: "waiting_funds",
+      })),
+      ...overrides,
+    });
+
+  it("shows the credited net on the one shared date, without installments", () => {
+    // 2x of R$ 6,05 anticipated together; the couple was credited R$ 11,80.
+    expect(cardReleaseStatus(anticipated(), capturedAt, 1_180)).toEqual({
+      state: "AWAITING_RELEASE",
+      expectedBy: "2026-12-03",
+    });
+    expect(
+      pendingCardReleases(anticipated(), capturedAt, 1_180, "2026-12-02"),
+    ).toEqual([{ date: "2026-12-03", cents: 1_180 }]);
+  });
+
+  it("keeps a single other date with the credited net", () => {
+    const late = anticipated({
+      state: "SCHEDULED",
+      installments: [
+        {
+          installment: 1,
+          amountCents: 1_207,
+          anticipationFeeCents: 0,
+          paymentOn: "2027-01-04",
+          status: "waiting_funds",
+        },
+      ],
+    });
+    expect(cardReleaseStatus(late, capturedAt, 1_180)).toEqual({
+      state: "AWAITING_RELEASE",
+      expectedBy: "2026-12-03",
+      installments: [
+        { installment: 1, recipientNetCents: 1_180, availableOn: "2027-01-04" },
+      ],
+    });
+  });
+
+  it("lists the receivables only when their dates differ", () => {
+    const split = anticipated({
+      installments: [
+        {
+          installment: 1,
+          amountCents: 605,
+          anticipationFeeCents: 0,
+          paymentOn: "2026-12-03",
+          status: "waiting_funds",
+        },
+        {
+          installment: 2,
+          amountCents: 605,
+          anticipationFeeCents: 0,
+          paymentOn: "2027-01-04",
+          status: "waiting_funds",
+        },
+      ],
+    });
+    expect(cardReleaseStatus(split, capturedAt, 1_180).installments).toEqual([
+      { installment: 1, recipientNetCents: 605, availableOn: "2026-12-03" },
+      { installment: 2, recipientNetCents: 605, availableOn: "2027-01-04" },
+    ]);
   });
 });
 
@@ -184,7 +260,7 @@ describe("pending release amounts per payment", () => {
     expect(pendingCardReleases(late, capturedAt, 1_180, today)).toEqual([
       { date: "2027-01-04", cents: 1_180 },
     ]);
-    expect(cardReleaseStatus(late, capturedAt)).toEqual({
+    expect(cardReleaseStatus(late, capturedAt, 1_180)).toEqual({
       state: "AWAITING_RELEASE",
       expectedBy: "2026-12-03",
       installments: [

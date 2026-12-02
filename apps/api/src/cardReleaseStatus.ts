@@ -55,14 +55,51 @@ function installments(value: unknown): GiftCardRelease["installments"] {
   return result.sort((left, right) => left.installment - right.installment);
 }
 
+type Receivables = NonNullable<GiftCardRelease["installments"]>;
+
+/**
+ * An anticipated card (or a late read stored as SCHEDULED) released at once:
+ * when every receivable with money shares one date and none is paid yet, the
+ * couple is shown the credited net on that date, not the per-installment
+ * payables (2x R$ 6,05 is not what lands for a R$ 11,80 gift). On the
+ * expected date nothing is listed; on another date one receivable carries it.
+ * Receivables on different dates, or partly paid, stay listed.
+ */
+function releasedAtOnce(
+  receivables: Receivables,
+  expectedBy: string,
+  recipientNetCents: number,
+): Receivables | undefined {
+  const money = receivables.filter((item) => item.recipientNetCents > 0);
+  const [first] = money;
+  if (
+    !first ||
+    money.some(
+      (item) => item.released || item.availableOn !== first.availableOn,
+    )
+  )
+    return receivables;
+  return first.availableOn === expectedBy
+    ? undefined
+    : [
+        {
+          installment: 1,
+          recipientNetCents,
+          availableOn: first.availableOn,
+        },
+      ];
+}
+
 /**
  * The couple-facing release status of a credited V2 card charge. A charge
  * without a check row yet (credited before the check existed, or while its
  * insert failed) is awaiting release with the same date rule as the check.
+ * `recipientNetCents` is the credited net, shown for a card released at once.
  */
 export function cardReleaseStatus(
   stored: StoredCardRelease | null,
   capturedAt: Date,
+  recipientNetCents: number,
 ): GiftCardRelease {
   if (!stored)
     return giftCardReleaseSchema.parse({
@@ -82,10 +119,16 @@ export function cardReleaseStatus(
   const parts = giftCardReleaseSchema.shape.installments.safeParse(
     installments(stored.installments),
   );
+  const read =
+    parts.success && parts.data
+      ? state === "AWAITING_RELEASE"
+        ? releasedAtOnce(parts.data, expectedBy, recipientNetCents)
+        : parts.data
+      : undefined;
   return giftCardReleaseSchema.parse({
     state,
     expectedBy,
-    ...(parts.success && parts.data ? { installments: parts.data } : {}),
+    ...(read ? { installments: read } : {}),
   });
 }
 
@@ -108,7 +151,7 @@ export function pendingCardReleases(
   recipientNetCents: number,
   today: string,
 ): PendingRelease[] {
-  const release = cardReleaseStatus(stored, capturedAt);
+  const release = cardReleaseStatus(stored, capturedAt, recipientNetCents);
   if (release.state === "RELEASED") return [];
   const forecast = (date: string) => (date >= today ? date : null);
   const read = release.installments ?? [];

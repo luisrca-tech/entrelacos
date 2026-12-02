@@ -459,6 +459,7 @@ function cardRelease(
       installments: stored.installments,
     },
     new Date(Number(latest.at / 1000n)),
+    snapshot.quote.nominalCents,
   );
 }
 function operationFor(
