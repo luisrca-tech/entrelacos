@@ -2,6 +2,7 @@ import type {
   GiftPaymentWorker,
   GiftPaymentWorkerResult,
 } from "./giftPaymentWorker";
+import { logObservabilityEvent } from "./observability";
 
 export interface GiftPaymentWorkerLoopOptions {
   worker: GiftPaymentWorker;
@@ -109,10 +110,22 @@ export const AUXILIARY_QUEUE_RETRY_MS = 60_000;
  * the loop, and its overdue deadline (the row it could not claim) waits
  * AUXILIARY_QUEUE_RETRY_MS instead of driving the loop's backoff.
  */
-export function isolateAuxiliaryQueue(queue: {
-  processNext(): Promise<GiftPaymentWorkerResult>;
-  nextDueAt(): Promise<number | null>;
-}) {
+export function isolateAuxiliaryQueue(
+  queue: {
+    processNext(): Promise<GiftPaymentWorkerResult>;
+    nextDueAt(): Promise<number | null>;
+  },
+  options: {
+    /** Queue name for the PII-free failure log. */
+    queue?: string;
+    observe?(event: {
+      level: "warn";
+      event: "check_queue_claim_failed";
+      operation: string;
+      errorCode: GiftPaymentWorkerResult["kind"];
+    }): void;
+  } = {},
+) {
   let failed = false;
   return {
     async processNext(): Promise<GiftPaymentWorkerResult> {
@@ -123,6 +136,18 @@ export function isolateAuxiliaryQueue(queue: {
         result = { kind: "CLAIM_FAILED" };
       }
       failed = failureKinds.includes(result.kind);
+      if (failed) {
+        try {
+          (options.observe ?? logObservabilityEvent)({
+            level: "warn",
+            event: "check_queue_claim_failed",
+            operation: options.queue ?? "check_queue",
+            errorCode: result.kind,
+          });
+        } catch {
+          /* Logging never changes the loop. */
+        }
+      }
       return result;
     },
     async nextDueAt(): Promise<number | null> {

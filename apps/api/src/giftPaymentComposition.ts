@@ -271,14 +271,19 @@ export function createGiftPaymentComposition(
   // The check queues are auxiliary: their failures never delay or back off
   // the inbox and reconciliation queues.
   const auxiliaryQueues = [
-    isolateAuxiliaryQueue({
-      processNext: async () => {
-        await cardSettlementCatchUp.maybeRun();
-        return cardSettlements.processNext();
+    isolateAuxiliaryQueue(
+      {
+        processNext: async () => {
+          await cardSettlementCatchUp.maybeRun();
+          return cardSettlements.processNext();
+        },
+        nextDueAt: () => cardSettlements.nextDueAt(),
       },
-      nextDueAt: () => cardSettlements.nextDueAt(),
+      { queue: "card_settlement" },
+    ),
+    isolateAuxiliaryQueue(anticipationChecks, {
+      queue: "recipient_anticipation_check",
     }),
-    isolateAuxiliaryQueue(anticipationChecks),
   ];
   const worker = createGiftPaymentWorker({
     inbox,

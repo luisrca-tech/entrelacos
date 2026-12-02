@@ -906,6 +906,42 @@ describe("auxiliary check queues", () => {
     ).toThrow("relation does not exist");
   });
 
+  it("logs a failed or rejected auxiliary claim without personal data", async () => {
+    const observe = vi.fn();
+    const isolated = isolateAuxiliaryQueue(
+      {
+        processNext: vi
+          .fn<() => Promise<{ kind: "CLAIM_FAILED" | "IDLE" }>>()
+          .mockResolvedValueOnce({ kind: "CLAIM_FAILED" })
+          .mockRejectedValueOnce(new Error("relation does not exist"))
+          .mockResolvedValue({ kind: "IDLE" }),
+        nextDueAt: async () => null,
+      },
+      { queue: "card_settlement", observe },
+    );
+    await isolated.processNext();
+    await isolated.processNext();
+    await isolated.processNext();
+    expect(observe.mock.calls).toEqual([
+      [
+        {
+          level: "warn",
+          event: "check_queue_claim_failed",
+          operation: "card_settlement",
+          errorCode: "CLAIM_FAILED",
+        },
+      ],
+      [
+        {
+          level: "warn",
+          event: "check_queue_claim_failed",
+          operation: "card_settlement",
+          errorCode: "CLAIM_FAILED",
+        },
+      ],
+    ]);
+  });
+
   it("defers the deadline of an auxiliary queue whose last claim failed", async () => {
     const now = Date.now();
     const queue = {
