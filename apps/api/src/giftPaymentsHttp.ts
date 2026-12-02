@@ -4,6 +4,7 @@ import {
   type GiftQuote,
   giftCheckoutCreateInputSchema,
   giftCheckoutCreateResultSchema,
+  giftCheckoutDeclineMediaType,
   giftCheckoutStatusInputSchema,
   giftCheckoutStatusResponseSchema,
   giftQuoteInputSchema,
@@ -189,7 +190,7 @@ export function createGiftPaymentsHttpRouter(
       (result.data.pix !== undefined && input.data.method !== "PIX")
     )
       return problem(context, 503, "SERVICE_UNAVAILABLE");
-    return context.json(result.data);
+    return context.json(withDecline(context, result.data));
   });
   router.post(
     "/v1/public/sites/:siteId/gift-checkouts/status",
@@ -210,8 +211,25 @@ export function createGiftPaymentsHttpRouter(
         result.data.status.requestId !== input.data.requestId
       )
         return problem(context, 503, "SERVICE_UNAVAILABLE");
-      return context.json(result.data);
+      return context.json({ status: withDecline(context, result.data.status) });
     },
   );
   return router;
+}
+
+/**
+ * Sites published before the card decline parse checkout responses strictly:
+ * only clients that accept it receive `decline`.
+ */
+function withDecline<T extends { decline?: unknown }>(
+  context: Context,
+  value: T,
+): T {
+  if (
+    value.decline === undefined ||
+    context.req.header("Accept")?.includes(giftCheckoutDeclineMediaType)
+  )
+    return value;
+  const { decline: _omitted, ...legacy } = value;
+  return legacy as T;
 }

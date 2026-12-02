@@ -1,0 +1,26 @@
+{
+  "id": "ch_fixtureAntifraud01",
+  "code": "checkout-fixture-antifraud",
+  "amount": 1219,
+  "status": "failed",
+  "currency": "BRL",
+  "payment_method": "credit_card",
+  "last_transaction": {
+    "id": "tran_fixtureAntifraud01",
+    "transaction_type": "credit_card",
+    "amount": 1219,
+    "status": "failed",
+    "success": false,
+    "installments": 2,
+    "gateway_response": {
+      "code": "200",
+      "errors": []
+    },
+    "antifraud_response": {
+      "status": "reproved",
+      "return_code": "0000",
+      "return_message": "fixture",
+      "provider_name": "fixture"
+    }
+  }
+}

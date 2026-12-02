@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   GIFT_PLATFORM_TARIFFS,
+  type GiftCardDecline,
   type GiftCheckoutCreateResult,
   type GiftCheckoutPix,
   type GiftCheckoutState,
@@ -59,6 +60,8 @@ export interface GiftCheckoutRecord extends GiftCheckoutReservation {
   state: GiftCheckoutState;
   observedAt: string | null;
   closedReason: GiftCheckoutStatus["closedReason"];
+  /** Why a card checkout failed; only with closedReason FAILED. */
+  decline?: GiftCardDecline | null;
   providerOrderId: string | null;
   pix: GiftCheckoutPix | null;
 }
@@ -414,6 +417,7 @@ export function projectGiftCheckoutStatus(
       record.quoteSnapshot.quote.method === "PIX"
         ? record.pix
         : null,
+    ...(record.decline ? { decline: record.decline } : {}),
   });
   if (!result.success) return fail("EXTERNAL_OUTCOME_UNKNOWN");
   return result.data;
@@ -425,6 +429,7 @@ function createResult(record: GiftCheckoutRecord): GiftCheckoutCreateResult {
     checkoutId: status.checkoutId,
     status: status.state,
     ...(status.pix ? { pix: status.pix } : {}),
+    ...(status.decline ? { decline: status.decline } : {}),
   };
 }
 

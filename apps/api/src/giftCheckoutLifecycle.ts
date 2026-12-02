@@ -1,5 +1,88 @@
-import type { PagarmeOrderObservation } from "./pagarmeOrderClient";
+import {
+  type GiftCardDecline,
+  giftCardDeclineReasonSchema,
+} from "@entrelacos/contracts";
+import type {
+  PagarmeChargeObservation,
+  PagarmeOrderObservation,
+} from "./pagarmeOrderClient";
 import { pagarmeSplitAmounts } from "./pagarmeOrderPayload";
+
+export type CardDecline = GiftCardDecline;
+
+// ABECS codes (plus the legacy gateway codes still returned by Pagar.me).
+const cardDataCodes = new Set(["14", "54", "6P", "N7", "1011", "1001", "1045"]);
+// Issuer refusals, including the issuer's own fraud suspicion (57, 59, 63):
+// that is not the Pagar.me antifraud.
+const issuerCodes = new Set([
+  "05",
+  "5",
+  "51",
+  "57",
+  "59",
+  "62",
+  "63",
+  "1000",
+  "1004",
+  "1016",
+  "1019",
+  "1022",
+  "2000",
+]);
+const refusedTransactionStatuses = new Set([
+  "not_authorized",
+  "failed",
+  "voided",
+]);
+
+/** Why a card charge was refused, from the re-read charge only. */
+export function classifyCardDecline(
+  charge: Pick<
+    PagarmeChargeObservation,
+    | "status"
+    | "paidAmountCents"
+    | "transactionStatus"
+    | "acquirerReturnCode"
+    | "antifraudStatus"
+  >,
+): CardDecline {
+  const code = charge.acquirerReturnCode ?? "";
+  const reason =
+    charge.antifraudStatus === "reproved"
+      ? "ANTIFRAUD"
+      : cardDataCodes.has(code)
+        ? "CARD_DATA"
+        : issuerCodes.has(code)
+          ? "ISSUER"
+          : "UNKNOWN";
+  return {
+    reason,
+    noCaptureConfirmed:
+      charge.status === "failed" &&
+      refusedTransactionStatuses.has(charge.transactionStatus ?? "") &&
+      (charge.paidAmountCents ?? 0) === 0,
+  };
+}
+
+const declinePrefix = "CARD_DECLINED_";
+const noCaptureSuffix = "_NO_CAPTURE";
+
+/** `financial_operation.last_error_code` of a declined card checkout. */
+export function cardDeclineErrorCode(decline: CardDecline): string {
+  return `${declinePrefix}${decline.reason}${decline.noCaptureConfirmed ? noCaptureSuffix : ""}`;
+}
+
+export function readCardDeclineErrorCode(
+  code: string | null,
+): CardDecline | null {
+  if (!code?.startsWith(declinePrefix)) return null;
+  const rest = code.slice(declinePrefix.length);
+  const noCaptureConfirmed = rest.endsWith(noCaptureSuffix);
+  const reason = giftCardDeclineReasonSchema.safeParse(
+    noCaptureConfirmed ? rest.slice(0, -noCaptureSuffix.length) : rest,
+  );
+  return reason.success ? { reason: reason.data, noCaptureConfirmed } : null;
+}
 
 /**
  * Everything the backend froze for one checkout attempt; a re-read Pagar.me
@@ -36,7 +119,12 @@ export type GiftOrderTransition =
       /** Amount actually sent on the couple split rule. */
       coupleSplitCents: number;
     }
-  | { kind: "CLOSED"; reason: "FAILED" | "CANCELED" | "EXPIRED" }
+  | {
+      kind: "CLOSED";
+      reason: "FAILED" | "CANCELED" | "EXPIRED";
+      /** Only on a failed card order. */
+      decline?: CardDecline;
+    }
   | {
       kind: "REVERSED";
       reversal: "REFUND" | "CHARGEBACK";
@@ -165,7 +253,13 @@ export function decideGiftOrderTransition(
     };
   }
   if (order.status === "failed" || charge.status === "failed")
-    return { kind: "CLOSED", reason: "FAILED" };
+    return binding.method === "CREDIT_CARD"
+      ? {
+          kind: "CLOSED",
+          reason: "FAILED",
+          decline: classifyCardDecline(charge),
+        }
+      : { kind: "CLOSED", reason: "FAILED" };
   if (order.status === "canceled" || charge.status === "canceled") {
     const expiry = binding.pixExpiresAt ?? binding.quoteExpiresAt;
     return {

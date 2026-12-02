@@ -6,9 +6,10 @@ import {
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
 import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
-import type {
-  GiftCheckoutOrderBinding,
-  GiftOrderTransition,
+import {
+  cardDeclineErrorCode,
+  type GiftCheckoutOrderBinding,
+  type GiftOrderTransition,
 } from "./giftCheckoutLifecycle";
 import { giftReceivedEffectKey } from "./giftPaymentReconciliation";
 import { postGiftPaymentReversal } from "./giftPaymentRestrictions";
@@ -248,10 +249,13 @@ export function createGiftPaymentPostingRepository(
                     ledgerEntryId: null,
                   };
                 const target = closedStates[transition.reason];
+                const code = transition.decline
+                  ? cardDeclineErrorCode(transition.decline)
+                  : target.code;
                 const at = input.observedAt.toISOString();
                 const updated =
                   await tx.execute(sql`UPDATE ${financialOperation}
-                  SET state = ${target.state}, last_error_code = ${target.code},
+                  SET state = ${target.state}, last_error_code = ${code},
                     provider_operation_reference = ${input.providerOrderId},
                     updated_at = GREATEST(updated_at, ${at}::timestamptz)
                   WHERE id = ${binding.attemptId} AND site_id = ${binding.siteId} RETURNING id`);

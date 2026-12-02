@@ -238,6 +238,77 @@ describe("transparent gift checkout contract", () => {
     ).toBe(false);
   });
 
+  it("accepts a card decline only on a failed card checkout", () => {
+    const decline = { reason: "ANTIFRAUD", noCaptureConfirmed: true };
+    const closed = {
+      siteId: "site-1",
+      quoteId: "quote-1",
+      requestId: "request-1",
+      checkoutId: "attempt-1",
+      method: "CREDIT_CARD",
+      mode: "sandbox",
+      state: "CLOSED_UNPAID",
+      observedAt: "2026-11-18T12:00:00.000Z",
+      closedReason: "FAILED",
+      mayStartNewAttempt: true,
+      pix: null,
+    };
+    expect(giftCheckoutStatusSchema.safeParse(closed).success).toBe(true);
+    expect(
+      giftCheckoutStatusSchema.parse({ ...closed, decline }).decline,
+    ).toEqual(decline);
+    for (const change of [
+      { method: "PIX" },
+      { closedReason: "CANCELED" },
+      { closedReason: "EXPIRED" },
+      {
+        state: "AWAITING_PAYMENT",
+        closedReason: null,
+        mayStartNewAttempt: false,
+      },
+    ])
+      expect(
+        giftCheckoutStatusSchema.safeParse({ ...closed, ...change, decline })
+          .success,
+      ).toBe(false);
+    for (const invalid of [
+      { reason: "BANK", noCaptureConfirmed: true },
+      { reason: "ISSUER" },
+      { reason: "ISSUER", noCaptureConfirmed: false, message: "x" },
+    ])
+      expect(
+        giftCheckoutStatusSchema.safeParse({ ...closed, decline: invalid })
+          .success,
+      ).toBe(false);
+
+    expect(
+      giftCheckoutCreateResultSchema.parse({
+        checkoutId: "attempt-1",
+        status: "CLOSED_UNPAID",
+        decline,
+      }).decline,
+    ).toEqual(decline);
+    expect(
+      giftCheckoutCreateResultSchema.safeParse({
+        checkoutId: "attempt-1",
+        status: "RECEIVED",
+        decline,
+      }).success,
+    ).toBe(false);
+    expect(
+      giftCheckoutCreateResultSchema.safeParse({
+        checkoutId: "attempt-1",
+        status: "CLOSED_UNPAID",
+        decline,
+        pix: {
+          qrCode: "x",
+          qrCodeUrl: "https://example.com/qr",
+          expiresAt: "2026-11-18T12:05:00.000Z",
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("routes the webhook to the Pagar.me endpoint", () => {
     expect(internalGiftsEndpointPaths.pagarmeWebhook).toBe(
       "POST /v1/webhooks/pagarme",

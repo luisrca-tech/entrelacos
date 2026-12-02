@@ -8,6 +8,7 @@ import {
 import {
   financialEventInbox,
   financialLedgerEntry,
+  financialOperation,
   financialOperatorAlert,
   giftItem,
   giftPaymentRecord,
@@ -118,6 +119,9 @@ function fakePagarme() {
               ...(charge.paid_amount ? { paid_amount: payment.amount } : {}),
               last_transaction: {
                 ...transaction,
+                ...(payment.credit_card?.card_token === "token_declined"
+                  ? { acquirer_return_code: "51" }
+                  : {}),
                 amount: payment.amount,
                 ...(payment.pix
                   ? {
@@ -684,7 +688,22 @@ describe("Pagar.me checkout, webhook and ledger on PostgreSQL", () => {
       "CREDIT_CARD",
       "token_declined",
     );
-    expect(declined.created.status).toBe("CLOSED_UNPAID");
+    expect(declined.created).toMatchObject({
+      status: "CLOSED_UNPAID",
+      decline: { reason: "ISSUER", noCaptureConfirmed: true },
+    });
+    const [operation] = await database()
+      .select({ lastErrorCode: financialOperation.lastErrorCode })
+      .from(financialOperation)
+      .where(eq(financialOperation.id, declined.created.checkoutId));
+    expect(operation?.lastErrorCode).toBe("CARD_DECLINED_ISSUER_NO_CAPTURE");
+    expect(
+      await app.payments.getStatus(fixture.siteId, declined.recovery),
+    ).toMatchObject({
+      state: "CLOSED_UNPAID",
+      closedReason: "FAILED",
+      decline: { reason: "ISSUER", noCaptureConfirmed: true },
+    });
     await app.close();
   });
 

@@ -248,6 +248,44 @@ describe("gift checkout service (Pagar.me orders)", () => {
     expect(applyOrder).toHaveBeenCalledOnce();
   });
 
+  it("returns the card decline with the closed attempt, in the result and the status", async () => {
+    const { service, applyOrder, records } = harness(
+      snapshotFor("CREDIT_CARD", 2),
+    );
+    applyOrder.mockImplementation(async () => {
+      const record = records.get("request-1") as GiftCheckoutRecord;
+      record.state = "CLOSED_UNPAID";
+      record.closedReason = "FAILED";
+      record.decline = { reason: "ANTIFRAUD", noCaptureConfirmed: true };
+    });
+    const result = await service.createCheckout(
+      "site-1",
+      input({
+        method: "CREDIT_CARD",
+        installments: 2,
+        cardToken: "token_abc123",
+        billingAddress,
+      }),
+    );
+    expect(result).toEqual({
+      checkoutId: "attempt-2",
+      status: "CLOSED_UNPAID",
+      decline: { reason: "ANTIFRAUD", noCaptureConfirmed: true },
+    });
+    expect(
+      await service.getStatus("site-1", {
+        quoteId: "quote-1",
+        requestId: "request-1",
+        recoveryToken,
+      }),
+    ).toMatchObject({
+      state: "CLOSED_UNPAID",
+      closedReason: "FAILED",
+      method: "CREDIT_CARD",
+      decline: { reason: "ANTIFRAUD", noCaptureConfirmed: true },
+    });
+  });
+
   it("rejects a card checkout without a billing address before reserving or calling Pagar.me", async () => {
     const { service, orders, repository } = harness(
       snapshotFor("CREDIT_CARD", 6),
