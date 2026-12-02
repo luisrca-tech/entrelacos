@@ -26,7 +26,7 @@ export const releaseCopy = {
   toReleaseAmount: (amount: string) => `A liberar ${amount}`,
   sameDate: (date: string) => `previsto até${nbsp}${date}`,
   nextRelease: (amount: string, date: string) =>
-    `próxima liberação ${amount} em${nbsp}${date}`,
+    `próxima liberação ${amount}${nbsp}em${nbsp}${date}`,
   seeDates: "ver datas",
   receivedHint: "pagos pelos convidados · vocês recebem 100%",
   adjustmentFunded: (amount: string) =>

@@ -344,7 +344,7 @@ export function FinanceSection({
                 Escolha o valor e confira na prévia a tarifa de {withdrawalFee}{" "}
                 e o valor líquido.
               </li>
-              <li>Confirme com sua senha do EntreLaços.</li>
+              <li>Confirme com sua senha do Entrelaços.</li>
               <li>
                 A Pagar.me transfere para a conta bancária cadastrada no seu
                 CPF.

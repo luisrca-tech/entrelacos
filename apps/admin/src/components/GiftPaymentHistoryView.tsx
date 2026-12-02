@@ -640,9 +640,12 @@ export function GiftPaymentHistoryView(
                                 purchase.installmentCount,
                               )}
                             </span>
+                            {/* Own line on small screens, whatever its length, so every row keeps one order. */}
                             {badge && (
-                              <span className="rounded-full bg-admin-pending-subtle px-2.5 py-1 font-bold whitespace-nowrap text-admin-pending-text">
-                                {badge}
+                              <span className="flex basis-full sm:basis-auto">
+                                <span className="rounded-full bg-admin-pending-subtle px-2.5 py-1 font-bold whitespace-nowrap text-admin-pending-text">
+                                  {badge}
+                                </span>
                               </span>
                             )}
                             {showSandboxNotice(purchase.mode) && (

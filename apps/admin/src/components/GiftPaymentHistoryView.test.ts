@@ -531,7 +531,7 @@ describe("mounted gift history", () => {
       },
     } as typeof f.props);
     expect(document.body.textContent).toMatch(
-      /A liberarR\$\s31,80próxima liberação R\$\s11,80 em\s03\/12/,
+      /A liberarR\$\s31,80próxima liberação R\$\s11,80\sem\s03\/12/,
     );
     expect(document.body.textContent).not.toContain("previsto até");
   });

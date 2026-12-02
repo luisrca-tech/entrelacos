@@ -267,7 +267,7 @@ describe("financial overview card", () => {
     });
     const text = html.replace(/<[^>]+>/g, "");
     expect(text).toContain(
-      "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em\u00a003/12",
+      "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80\u00a0em\u00a003/12",
     );
     expect(html).toContain('<a href="/payments">ver datas</a>');
     expect(text).not.toContain("previsto até");

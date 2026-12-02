@@ -301,7 +301,7 @@ describe("to-release line", () => {
         today,
       ),
     ).toEqual({
-      text: "A liberar R$ 31,80 · próxima liberação R$ 11,80 em 04/01/2027",
+      text: "A liberar R$ 31,80 · próxima liberação R$ 11,80 em 04/01/2027",
       showDates: true,
     });
   });

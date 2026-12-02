@@ -95,7 +95,7 @@ export function ReceivingGuide({
             <p className="m-0">
               Escolha o valor e confira a prévia: cada saque tem tarifa de{" "}
               {withdrawalFee}, e a prévia mostra o valor líquido antes de você
-              confirmar com a senha do EntreLaços. Depois, acompanhe a
+              confirmar com a senha do Entrelaços. Depois, acompanhe a
               transferência no histórico.
             </p>
             <p className="mt-2 mb-0">
