@@ -811,6 +811,8 @@ export const giftCardReleaseSchema = z
             installment: z.number().int().min(1).max(99),
             recipientNetCents: giftCentsSchema,
             availableOn: giftCivilDateSchema,
+            /** Already paid out to the couple's balance. */
+            released: z.literal(true).optional(),
           })
           .strict(),
       )
@@ -840,8 +842,18 @@ export const financialOverviewSchema = z
     awaitingReleaseCents: giftCentsSchema,
     /** Credited V2 card net Pagar.me has not released yet (in netReceived). */
     cardAwaitingReleaseCents: giftCentsSchema.optional(),
-    /** Latest expected release date among the amounts still to be released. */
-    awaitingReleaseExpectedBy: giftCivilDateSchema.optional(),
+    /**
+     * Earliest pending release date and the amount releasing on it. Each
+     * payment has its own date (card installments may be months apart), so
+     * there is never one date for the whole amount still to be released.
+     */
+    nextRelease: z
+      .object({ date: giftCivilDateSchema, amountCents: giftCentsSchema })
+      .strict()
+      .nullable()
+      .optional(),
+    /** Every pending amount has a known date and they are all the same. */
+    allPendingSameDate: z.boolean().optional(),
     availableCents: giftCentsSchema.nullable(),
     pendingCommitmentsCents: giftCentsSchema,
     withdrawnCents: giftCentsSchema,

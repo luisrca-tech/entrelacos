@@ -49,6 +49,7 @@ function installments(value: unknown): GiftCardRelease["installments"] {
         (row.amountCents as number) -
         ((row.anticipationFeeCents as number | undefined) ?? 0),
       availableOn: row.paymentOn,
+      ...(row.status === "paid" ? { released: true as const } : {}),
     });
   }
   return result.sort((left, right) => left.installment - right.installment);
@@ -89,13 +90,59 @@ export function cardReleaseStatus(
   return giftCardReleaseSchema.parse({ state, expectedBy });
 }
 
-/** The latest date still pending for this charge; null once released. */
-export function latestPendingReleaseOn(
-  release: GiftCardRelease,
-): string | null {
-  if (release.state === "RELEASED") return null;
-  return (release.installments ?? []).reduce(
-    (latest, item) => (item.availableOn > latest ? item.availableOn : latest),
-    release.expectedBy,
+/** One amount still to be released and its date (null when unknown). */
+export interface PendingRelease {
+  date: string | null;
+  cents: number;
+}
+
+/**
+ * What one credited V2 card charge still has to release, per date: the whole
+ * net on the expected date while awaiting, or each unpaid installment on its
+ * own date when not anticipated. Nothing once released.
+ */
+export function pendingCardReleases(
+  stored: StoredCardRelease | null,
+  capturedAt: Date,
+  recipientNetCents: number,
+): PendingRelease[] {
+  const release = cardReleaseStatus(stored, capturedAt);
+  if (release.state === "RELEASED") return [];
+  const unpaid = (release.installments ?? []).filter((item) => !item.released);
+  if (release.state === "DELAYED" && unpaid.length > 0)
+    return unpaid.map((item) => ({
+      date: item.availableOn,
+      cents: item.recipientNetCents,
+    }));
+  return [{ date: release.expectedBy, cents: recipientNetCents }];
+}
+
+/**
+ * The earliest pending release (its date and the sum due on it), and whether
+ * every pending amount has a known date and shares that one date.
+ */
+export function nextReleaseSummary(pending: readonly PendingRelease[]): {
+  nextRelease: { date: string; amountCents: number } | null;
+  allPendingSameDate: boolean;
+} {
+  const dated = pending.filter(
+    (item): item is { date: string; cents: number } => item.date !== null,
   );
+  if (dated.length === 0)
+    return { nextRelease: null, allPendingSameDate: false };
+  const date = dated.reduce(
+    (earliest, item) => (item.date < earliest ? item.date : earliest),
+    dated[0].date,
+  );
+  return {
+    nextRelease: {
+      date,
+      amountCents: dated
+        .filter((item) => item.date === date)
+        .reduce((sum, item) => sum + item.cents, 0),
+    },
+    allPendingSameDate:
+      dated.length === pending.length &&
+      dated.every((item) => item.date === date),
+  };
 }

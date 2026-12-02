@@ -1114,7 +1114,7 @@ describe("internal gifts C1 contracts", () => {
     ).toBe(false);
   });
 
-  it("carries the credited card amount still to be released and its latest date", () => {
+  it("carries the credited card amount still to be released and its next release", () => {
     const overview = {
       siteId: "wedding-a",
       currency: "BRL",
@@ -1124,7 +1124,8 @@ describe("internal gifts C1 contracts", () => {
       commissionCents: 0,
       awaitingReleaseCents: 0,
       cardAwaitingReleaseCents: 1180,
-      awaitingReleaseExpectedBy: "2026-12-03",
+      nextRelease: { date: "2026-12-03", amountCents: 1180 },
+      allPendingSameDate: true,
       availableCents: null,
       pendingCommitmentsCents: 0,
       withdrawnCents: 0,
@@ -1137,7 +1138,7 @@ describe("internal gifts C1 contracts", () => {
     expect(
       financialOverviewSchema.safeParse({
         ...overview,
-        awaitingReleaseExpectedBy: "2026-12-03T00:00:00.000Z",
+        nextRelease: { date: "2026-12-03T00:00:00.000Z", amountCents: 1180 },
       }).success,
     ).toBe(false);
   });

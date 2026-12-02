@@ -20,7 +20,11 @@ import {
   withdrawalIntent,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
-import { cardReleaseStatus, latestPendingReleaseOn } from "./cardReleaseStatus";
+import {
+  nextReleaseSummary,
+  type PendingRelease,
+  pendingCardReleases,
+} from "./cardReleaseStatus";
 import {
   compareDatabaseTimestamps,
   readDatabaseTimestamp,
@@ -837,16 +841,18 @@ function unresolved(data: ReturnType<typeof indexed>): number {
   return count;
 }
 /**
- * Release status of a V2 card charge (null for Pix and older settlements),
- * from the stored release check read with the payment: no provider call.
+ * What a V2 card charge still has to release, per date (null for Pix and
+ * older settlements), from the stored release check read with the payment:
+ * no provider call.
  */
-function cardRelease(
+function cardPendingReleases(
   p: Row,
   splitV2: boolean,
+  recipientNetCents: number,
   observedAt: Date,
-): ReturnType<typeof cardReleaseStatus> | null {
+): PendingRelease[] | null {
   if (!splitV2 || p.quoteMethod !== "CREDIT_CARD") return null;
-  return cardReleaseStatus(
+  return pendingCardReleases(
     p.releaseId == null
       ? null
       : {
@@ -856,10 +862,8 @@ function cardRelease(
           installments: p.releaseInstallments,
         },
     storedTime(p.observedAt, observedAt),
+    recipientNetCents,
   );
-}
-function laterDate(left: string | null, right: string | null) {
-  return left === null || (right !== null && right > left) ? right : left;
 }
 function aggregate(
   data: ReturnType<typeof indexed>,
@@ -874,7 +878,8 @@ function aggregate(
   let platformAdjustmentOwed = 0n;
   let platformAdjustmentFunded = 0n;
   let cardAwaitingRelease = 0n;
-  let releaseExpectedBy: string | null = null;
+  // Every amount still to be released, each on its own date.
+  const pendingReleases: PendingRelease[] = [];
   const completedWithdrawals = new Set<string>();
   for (const op of data.operations.values())
     if (op.kind === "REFUND") return unavailable();
@@ -1024,32 +1029,35 @@ function aggregate(
     sums.commissionCents += BigInt(cents(p.commissionCents));
     // Credited, but Pagar.me may still hold the card payable: it is part of
     // the received net and also of what is still to be released.
-    const release =
+    const pending =
       p.providerStatus === "RECEIVED" || p.providerStatus === "CONFIRMED"
-        ? cardRelease(p, allocation.splitV2, observedAt)
+        ? cardPendingReleases(p, allocation.splitV2, recipientNet, observedAt)
         : null;
-    if (release && release.state !== "RELEASED") {
-      cardAwaitingRelease += BigInt(recipientNet);
-      releaseExpectedBy = laterDate(
-        releaseExpectedBy,
-        latestPendingReleaseOn(release),
+    if (pending?.length) {
+      // Paid installments are already in the provider balance; never count
+      // more than the credited net.
+      const held = Math.min(
+        recipientNet,
+        pending.reduce((sum, item) => sum + item.cents, 0),
       );
+      cardAwaitingRelease += BigInt(held);
+      pendingReleases.push(...pending);
     }
   }
   for (const p of data.payments.values()) {
     if (credited.has(String(p.id))) continue;
     if (p.providerStatus === "CONFIRMED") {
-      sums.awaitingReleaseCents += BigInt(cents(p.recipientNetCents));
-      const release = cardRelease(
-        p,
-        data.paymentAllocations.get(String(p.id))?.splitV2 === true,
-        observedAt,
+      const net = cents(p.recipientNetCents);
+      sums.awaitingReleaseCents += BigInt(net);
+      // A card has a computable date; other payments have none known.
+      pendingReleases.push(
+        ...(cardPendingReleases(
+          p,
+          data.paymentAllocations.get(String(p.id))?.splitV2 === true,
+          net,
+          observedAt,
+        ) ?? [{ date: null, cents: net }]),
       );
-      if (release)
-        releaseExpectedBy = laterDate(
-          releaseExpectedBy,
-          latestPendingReleaseOn(release),
-        );
     } else if (
       p.providerStatus === "RECEIVED" ||
       restrictiveStatus.test(String(p.providerStatus))
@@ -1113,6 +1121,7 @@ function aggregate(
     cardAwaitingRelease > 2147483647n
   )
     return unavailable();
+  const releaseSummary = nextReleaseSummary(pendingReleases);
   return {
     ...Object.fromEntries(
       totalsKeys.map((key) => {
@@ -1129,9 +1138,8 @@ function aggregate(
     ...(cardAwaitingRelease
       ? { cardAwaitingReleaseCents: Number(cardAwaitingRelease) }
       : {}),
-    ...(releaseExpectedBy
-      ? { awaitingReleaseExpectedBy: releaseExpectedBy }
-      : {}),
+    // Omitted when no pending amount has a known date: the amount stands alone.
+    ...(releaseSummary.nextRelease ? releaseSummary : {}),
   } as StoredFinancialTotals;
 }
 export function createFinancialOverviewRepository(

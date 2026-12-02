@@ -1534,7 +1534,11 @@ describe("couple to-release total on PostgreSQL", () => {
     expect(totals.cardAwaitingReleaseCents).toBe(
       card.payment.recipientNetCents,
     );
-    expect(totals.awaitingReleaseExpectedBy).toBe(card.expectedReleaseOn);
+    expect(totals.nextRelease).toEqual({
+      date: card.expectedReleaseOn,
+      amountCents: card.payment.recipientNetCents,
+    });
+    expect(totals.allPendingSameDate).toBe(true);
     await card.app.close();
   });
 
@@ -1548,7 +1552,11 @@ describe("couple to-release total on PostgreSQL", () => {
     expect(totals.cardAwaitingReleaseCents).toBe(
       card.payment.recipientNetCents,
     );
-    expect(totals.awaitingReleaseExpectedBy).toBe(card.expectedReleaseOn);
+    expect(totals.nextRelease).toEqual({
+      date: card.expectedReleaseOn,
+      amountCents: card.payment.recipientNetCents,
+    });
+    expect(totals.allPendingSameDate).toBe(true);
     await card.app.close();
   });
 
@@ -1565,12 +1573,12 @@ describe("couple to-release total on PostgreSQL", () => {
       .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
     const totals = await overviewTotals(card.fixture);
     expect(totals.cardAwaitingReleaseCents ?? 0).toBe(0);
-    expect(totals.awaitingReleaseExpectedBy ?? null).toBeNull();
+    expect(totals.nextRelease ?? null).toBeNull();
     expect(totals.netReceivedCents).toBe(card.payment.recipientNetCents);
     await card.app.close();
   });
 
-  it("keeps a NOT_ANTICIPATED card pending until its last installment date", async () => {
+  it("keeps a NOT_ANTICIPATED card pending on its own installment date", async () => {
     await parkCheckQueues();
     const card = await creditedCard();
     const last = civilDaysAfter(card.expectedReleaseOn, 60);
@@ -1593,7 +1601,10 @@ describe("couple to-release total on PostgreSQL", () => {
     expect(totals.cardAwaitingReleaseCents).toBe(
       card.payment.recipientNetCents,
     );
-    expect(totals.awaitingReleaseExpectedBy).toBe(last);
+    expect(totals.nextRelease).toEqual({
+      date: last,
+      amountCents: card.payment.recipientNetCents,
+    });
     await card.app.close();
   });
 });
