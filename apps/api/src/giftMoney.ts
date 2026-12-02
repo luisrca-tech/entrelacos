@@ -302,7 +302,7 @@ function quoteGiftV2PurchaseAmounts(
   const selected = card.find(
     (quote) => quote.installmentCount === (installmentCount ?? 1),
   );
-  if (!first || first.installmentCount !== 1) return policyUnavailable();
+  if (first?.installmentCount !== 1) return policyUnavailable();
   if (!selected) return quoteInvalid();
   const installmentOptions = card.map((quote) => ({
     installmentCount: quote.installmentCount,

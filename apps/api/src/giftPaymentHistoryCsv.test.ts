@@ -95,11 +95,11 @@ describe("purchase-index-only CSV encoding", () => {
     const original = structuredClone(value);
     const csv = encodeGiftPurchaseHistoryCsv(value, "site-one");
     expect(csv).toBe(
-      [
+      `${[
         columns.map((column) => `"${column}"`).join(","),
         `"META","PURCHASE_INDEX_ONLY","'site-one","sandbox","SITE_HISTORY","PER_READ","'253402300799999999","UNKNOWN","UNAVAILABLE","END_OF_CURRENT_INDEX","","","","","","","","","","","","","","",""`,
         `"PURCHASE","PURCHASE_INDEX_ONLY","'site-one","sandbox","SITE_HISTORY","PER_READ","'253402300799999999","UNKNOWN","UNAVAILABLE","END_OF_CURRENT_INDEX","","'order-one","'quote-one","'gift-one","'Original ""gift"", Unicode 界","PIX","BRL","'253402300799999998","1","'original-policy","UNBOUND","10000","200","39","10239"`,
-      ].join("\r\n") + "\r\n",
+      ].join("\r\n")}\r\n`,
     );
     expect(decode(csv)[0]).toEqual(columns);
     expect(value).toEqual(original);

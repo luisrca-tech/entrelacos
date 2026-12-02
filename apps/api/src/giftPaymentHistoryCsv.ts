@@ -80,12 +80,11 @@ export function encodeGiftPurchaseHistoryCsv(
         String(purchase.quoted.totalCents),
       ]),
     ];
-    const csv =
-      rows
-        .map((row) =>
-          row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(","),
-        )
-        .join("\r\n") + "\r\n";
+    const csv = `${rows
+      .map((row) =>
+        row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(","),
+      )
+      .join("\r\n")}\r\n`;
     if (new TextEncoder().encode(csv).byteLength > csvBytes)
       return historyUnavailable();
     return csv;

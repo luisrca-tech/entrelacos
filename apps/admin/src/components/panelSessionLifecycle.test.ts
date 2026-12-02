@@ -38,6 +38,12 @@ vi.mock("@tanstack/react-router", () => ({
   }) => createElement("a", props, children),
 }));
 
+function required<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined)
+    throw new Error("Missing test fixture value");
+  return value;
+}
+
 const actor: MeResponse = {
   user: {
     id: "holder-one",
@@ -239,11 +245,12 @@ describe("panel session resume with a mounted receiving form", () => {
   });
 
   it("preserves real input nodes and values while hidden, pending and revalidated", async () => {
-    const name =
-      container.querySelector<HTMLInputElement>('input[name="name"]')!;
-    const address = container.querySelector<HTMLInputElement>(
-      'input[name="street"]',
-    )!;
+    const name = required(
+      container.querySelector<HTMLInputElement>('input[name="name"]'),
+    );
+    const address = required(
+      container.querySelector<HTMLInputElement>('input[name="street"]'),
+    );
     expect(name).not.toBeNull();
     name.value = "Filled holder";
     address.value = "Test Street";
@@ -345,8 +352,9 @@ describe("panel session resume with a mounted receiving form", () => {
   it.each([401, 403, "membership", "session", "expiry"])(
     "clears mounted personal fields on %s",
     async (change) => {
-      const input =
-        container.querySelector<HTMLInputElement>('input[name="name"]')!;
+      const input = required(
+        container.querySelector<HTMLInputElement>('input[name="name"]'),
+      );
       input.value = "Private draft";
       await act(async () => visibility("hidden"));
       if (typeof change === "number") {
@@ -393,12 +401,14 @@ describe("panel session resume with a mounted receiving form", () => {
         holderName: "FICTIONAL PERSON",
       };
       for (const [key, value] of Object.entries(values))
-        container.querySelector<HTMLInputElement | HTMLSelectElement>(
-          `[name="${key}"]`,
-        )!.value = value;
-      container.querySelector<HTMLInputElement>(
-        'input[name="consent"]',
-      )!.checked = true;
+        required(
+          container.querySelector<HTMLInputElement | HTMLSelectElement>(
+            `[name="${key}"]`,
+          ),
+        ).value = value;
+      required(
+        container.querySelector<HTMLInputElement>('input[name="consent"]'),
+      ).checked = true;
       let resolve!: (value: unknown) => void;
       if (stage === "holder")
         vi.mocked(apiRequest).mockResolvedValueOnce(actor);
@@ -409,11 +419,9 @@ describe("panel session resume with a mounted receiving form", () => {
           }),
       );
       await act(async () => {
-        container
-          .querySelector("form")!
-          .dispatchEvent(
-            new Event("submit", { bubbles: true, cancelable: true }),
-          );
+        required(container.querySelector("form")).dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
       });
       expect(resolve).toBeTypeOf("function");
       await act(async () => visibility("hidden"));

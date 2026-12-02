@@ -36,7 +36,7 @@ async function mount(gifts: GiftItem[] = []) {
   roots.push(root);
   const callbacks = {
     onRetry: vi.fn(),
-    onCreate: vi.fn(async () => {}),
+    onCreate: vi.fn(async () => undefined),
     onUpdate: vi.fn(async () => {}),
     onPublication: vi.fn(async () => {}),
     onReorder: vi.fn(async () => {}),
