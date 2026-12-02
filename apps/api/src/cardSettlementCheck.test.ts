@@ -148,6 +148,37 @@ describe("card settlement classification", () => {
     ).toMatchObject({ kind: "NOT_ANTICIPATED" });
   });
 
+  it("tolerates one business day past the expected date (a holiday) and never denies it", () => {
+    // Expected Thursday 2026-12-03; a holiday moves the payable to Friday.
+    const holiday = [payable({ paymentDate: "2026-12-04T03:00:00.000Z" })];
+    for (const attempts of [0, 1, 2, 3])
+      expect(
+        classifyCardSettlement({ ...snapshot, attempts }, holiday, now),
+      ).toMatchObject({
+        kind: "ANTICIPATED",
+        latestPaymentOn: "2026-12-04",
+        nextCheckAt: new Date("2026-12-04T21:00:00.000Z"),
+      });
+    // Across a weekend: expected Friday, paid the next Monday.
+    expect(
+      classifyCardSettlement(
+        { ...snapshot, expectedReleaseOn: "2026-12-04" },
+        [payable({ paymentDate: "2026-12-07T03:00:00.000Z" })],
+        now,
+      ),
+    ).toMatchObject({ kind: "ANTICIPATED" });
+  });
+
+  it("still denies a payable two business days late after the late reads", () => {
+    const twoLate = [payable({ paymentDate: "2026-12-07T03:00:00.000Z" })];
+    expect(classifyCardSettlement(snapshot, twoLate, now)).toMatchObject({
+      kind: "DELAYED",
+    });
+    expect(
+      classifyCardSettlement({ ...snapshot, attempts: 2 }, twoLate, now),
+    ).toMatchObject({ kind: "NOT_ANTICIPATED", latestPaymentOn: "2026-12-07" });
+  });
+
   it("never schedules a check in the past", () => {
     // Paid date already behind us but Pagar.me has not marked it paid yet.
     const later = new Date("2026-12-05T12:00:00.000Z");

@@ -9,7 +9,8 @@ import {
  * payable or anticipation webhook, so the check is scheduled).
  *
  * The decision is by date (D3): the charge counts as anticipated when every
- * couple payable is due on or before `expectedReleaseOn`. `anticipation_fee`
+ * couple payable is due on or before `expectedReleaseOn` + 1 business day
+ * (the holiday tolerance). `anticipation_fee`
  * is kept only as evidence because its meaning for type 1025 is undocumented.
  */
 export const cardSettlementStates = [
@@ -22,8 +23,10 @@ export type CardSettlementState = (typeof cardSettlementStates)[number];
 
 /** Business days between the capture and the promised release (D4). */
 export const CARD_RELEASE_BUSINESS_DAYS = 2;
-/** Late reads tolerated before a denial: absorbs a national holiday. */
+/** Late reads before a denial, for payables that may still be anticipated. */
 export const CARD_SETTLEMENT_LATE_READS = 2;
+/** Business days past the expected date still counted as anticipated. */
+const HOLIDAY_TOLERANCE_DAYS = 1;
 const FIRST_CHECK_HOUR = 10;
 const PAID_CHECK_HOUR = 18;
 const HOUR_MS = 3_600_000;
@@ -171,7 +174,12 @@ export function classifyCardSettlement(
     saoPauloInstant(latestPaymentOn, PAID_CHECK_HOUR),
     now,
   );
-  if (latestPaymentOn <= snapshot.expectedReleaseOn)
+  // Holidays are not modelled: one business day past the expected date is
+  // still the anticipated term (D4), so it is never denied.
+  if (
+    latestPaymentOn <=
+    addSaoPauloBusinessDays(snapshot.expectedReleaseOn, HOLIDAY_TOLERANCE_DAYS)
+  )
     return { kind: "ANTICIPATED", nextCheckAt: confirmPaidAt, ...read };
   if (
     snapshot.state !== "NOT_ANTICIPATED" &&
