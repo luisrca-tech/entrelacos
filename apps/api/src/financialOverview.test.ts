@@ -450,6 +450,33 @@ describe("stored financial overview projection", () => {
     });
   });
 
+  it("does not count a card Pagar.me already released as both available and to be released", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    // One credited card of R$ 11,80: the release check still says pending,
+    // but the provider balance already includes it.
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 1_180,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 1_180,
+      nextRelease: { date: "2026-10-14", amountCents: 1_180 },
+      allPendingSameDate: true,
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_180 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.availableCents).toBe(1_180);
+    expect(overview.cardAwaitingReleaseCents ?? 0).toBe(0);
+    expect(overview.nextRelease ?? null).toBeNull();
+    // Partly released: only what the balance does not cover stays pending.
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 400 }));
+    expect((await loadFinancialOverview(input)).cardAwaitingReleaseCents).toBe(
+      780,
+    );
+  });
+
   it("marks stale fetched evidence with its actual timestamp and suppresses its amount", async () => {
     const { input, getBalance } = fixture();
     getBalance.mockResolvedValueOnce(

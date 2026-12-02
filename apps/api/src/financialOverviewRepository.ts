@@ -20,6 +20,7 @@ import {
   withdrawalIntent,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
+import { saoPauloCivilDate } from "./businessCalendar";
 import {
   nextReleaseSummary,
   type PendingRelease,
@@ -850,6 +851,7 @@ function cardPendingReleases(
   splitV2: boolean,
   recipientNetCents: number,
   observedAt: Date,
+  today: string,
 ): PendingRelease[] | null {
   if (!splitV2 || p.quoteMethod !== "CREDIT_CARD") return null;
   return pendingCardReleases(
@@ -863,11 +865,14 @@ function cardPendingReleases(
         },
     storedTime(p.observedAt, observedAt),
     recipientNetCents,
+    today,
   );
 }
 function aggregate(
   data: ReturnType<typeof indexed>,
   observedAt: Date,
+  /** São Paulo civil date of the injected clock: past dates are no forecast. */
+  today: string,
 ): StoredFinancialTotals {
   const sums = Object.fromEntries(totalsKeys.map((key) => [key, 0n])) as Record<
     (typeof totalsKeys)[number],
@@ -1031,7 +1036,13 @@ function aggregate(
     // the received net and also of what is still to be released.
     const pending =
       p.providerStatus === "RECEIVED" || p.providerStatus === "CONFIRMED"
-        ? cardPendingReleases(p, allocation.splitV2, recipientNet, observedAt)
+        ? cardPendingReleases(
+            p,
+            allocation.splitV2,
+            recipientNet,
+            observedAt,
+            today,
+          )
         : null;
     if (pending?.length) {
       // Paid installments are already in the provider balance; never count
@@ -1056,6 +1067,7 @@ function aggregate(
           data.paymentAllocations.get(String(p.id))?.splitV2 === true,
           net,
           observedAt,
+          today,
         ) ?? [{ date: null, cents: net }]),
       );
     } else if (
@@ -1215,7 +1227,7 @@ export function createFinancialOverviewRepository(
       return read(binding, (data, frozenBinding, observedAt) => ({
         binding: frozenBinding,
         currency: "BRL",
-        totals: aggregate(data, observedAt),
+        totals: aggregate(data, observedAt, saoPauloCivilDate(now())),
         observedAt,
         lastBalanceObservation: null,
         unresolvedFinancialEventCount: unresolved(data),

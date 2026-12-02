@@ -77,17 +77,16 @@ export function cardReleaseStatus(
       expectedBy,
       releasedOn: civilDate(stored.releasedOn),
     });
-  if (state === "DELAYED") {
-    const parts = giftCardReleaseSchema.shape.installments.safeParse(
-      installments(stored.installments),
-    );
-    return giftCardReleaseSchema.parse({
-      state,
-      expectedBy,
-      ...(parts.success && parts.data ? { installments: parts.data } : {}),
-    });
-  }
-  return giftCardReleaseSchema.parse({ state, expectedBy });
+  // The receivables read by the check: a late read is stored as SCHEDULED
+  // and dated by its payables, exactly like a non-anticipated charge.
+  const parts = giftCardReleaseSchema.shape.installments.safeParse(
+    installments(stored.installments),
+  );
+  return giftCardReleaseSchema.parse({
+    state,
+    expectedBy,
+    ...(parts.success && parts.data ? { installments: parts.data } : {}),
+  });
 }
 
 /** One amount still to be released and its date (null when unknown). */
@@ -97,24 +96,33 @@ export interface PendingRelease {
 }
 
 /**
- * What one credited V2 card charge still has to release, per date: the whole
- * net on the expected date while awaiting, or each unpaid installment on its
- * own date when not anticipated. Nothing once released.
+ * What one credited V2 card charge still has to release, per date: each
+ * unpaid receivable on its own date when the check read them, otherwise the
+ * whole net on the expected date. A date before `today` (São Paulo civil
+ * date) is no forecast, so it is dropped (null). Never more than the
+ * credited net in total; nothing once released or fully paid.
  */
 export function pendingCardReleases(
   stored: StoredCardRelease | null,
   capturedAt: Date,
   recipientNetCents: number,
+  today: string,
 ): PendingRelease[] {
   const release = cardReleaseStatus(stored, capturedAt);
   if (release.state === "RELEASED") return [];
-  const unpaid = (release.installments ?? []).filter((item) => !item.released);
-  if (release.state === "DELAYED" && unpaid.length > 0)
-    return unpaid.map((item) => ({
-      date: item.availableOn,
-      cents: item.recipientNetCents,
-    }));
-  return [{ date: release.expectedBy, cents: recipientNetCents }];
+  const forecast = (date: string) => (date >= today ? date : null);
+  const read = release.installments ?? [];
+  if (read.length === 0)
+    return [{ date: forecast(release.expectedBy), cents: recipientNetCents }];
+  let left = recipientNetCents;
+  const pending: PendingRelease[] = [];
+  for (const item of read) {
+    if (item.released) continue;
+    const cents = Math.min(item.recipientNetCents, left);
+    left -= cents;
+    if (cents > 0) pending.push({ date: forecast(item.availableOn), cents });
+  }
+  return pending;
 }
 
 /**

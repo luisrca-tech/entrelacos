@@ -112,6 +112,34 @@ export async function sweepMissingCardSettlements(
 }
 
 /**
+ * Moves the open check of a non-anticipated charge back to its earliest
+ * unpaid installment with money (18:00 in São Paulo, never in the past).
+ * Checks scheduled before this rule waited for the last installment, so
+ * earlier payouts stayed counted as still to be released for months. Runs
+ * with the worker's catch-up sweep: migration-free and idempotent, it only
+ * ever brings a check earlier and skips leased rows. Returns the rows moved.
+ */
+export async function realignCardSettlementChecks(
+  executor: Executor,
+  options: { environment: Environment; now: Date },
+): Promise<number> {
+  const at = options.now.toISOString();
+  const result = await executor.execute(sql`WITH target AS (
+      SELECT s.id, GREATEST(${at}::timestamptz,
+          (MIN((i->>'paymentOn')::date) + time '18:00') AT TIME ZONE 'America/Sao_Paulo') AS check_at
+      FROM ${giftCardSettlement} s, jsonb_array_elements(s.installments) i
+      WHERE s.environment = ${options.environment} AND s.next_check_at IS NOT NULL
+        AND s.state = 'NOT_ANTICIPATED'
+        AND (s.lease_expires_at IS NULL OR s.lease_expires_at <= ${at}::timestamptz)
+        AND i->>'status' <> 'paid' AND COALESCE((i->>'amountCents')::numeric, 0) > 0 AND (i->>'paymentOn') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      GROUP BY s.id)
+    UPDATE ${giftCardSettlement} s SET next_check_at = t.check_at, updated_at = ${at}::timestamptz
+    FROM target t WHERE s.id = t.id AND t.check_at < s.next_check_at
+    RETURNING s.id`);
+  return result.rows.length;
+}
+
+/**
  * Runs the catch-up sweep on the first worker cycle, then again on a later
  * cycle: not before `rescanAfterMs` after a success (a credit the release
  * check missed later, e.g. an older API posting during a deploy overlap or a

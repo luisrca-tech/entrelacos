@@ -102,6 +102,9 @@ describe("couple-facing card release status", () => {
   });
 });
 
+// "Today" in São Paulo, injected: never the real clock.
+const today = "2026-12-02";
+
 const installment = (
   n: number,
   paymentOn: string,
@@ -116,10 +119,10 @@ const installment = (
 
 describe("pending release amounts per payment", () => {
   it("gives one amount on the expected date for an anticipated card", () => {
-    expect(pendingCardReleases(stored(), capturedAt, 1_180)).toEqual([
+    expect(pendingCardReleases(stored(), capturedAt, 1_180, today)).toEqual([
       { date: "2026-12-03", cents: 1_180 },
     ]);
-    expect(pendingCardReleases(null, capturedAt, 1_180)).toEqual([
+    expect(pendingCardReleases(null, capturedAt, 1_180, today)).toEqual([
       { date: "2026-12-03", cents: 1_180 },
     ]);
   });
@@ -137,11 +140,91 @@ describe("pending release amounts per payment", () => {
         }),
         capturedAt,
         591,
+        today,
       ),
     ).toEqual([
       { date: "2027-02-01", cents: 197 },
       { date: "2027-03-01", cents: 197 },
     ]);
+  });
+
+  it("keeps a past date out of the forecast", () => {
+    expect(
+      pendingCardReleases(
+        stored({ expectedReleaseOn: "2026-11-30" }),
+        capturedAt,
+        1_180,
+        today,
+      ),
+    ).toEqual([{ date: null, cents: 1_180 }]);
+    expect(
+      pendingCardReleases(
+        stored({
+          state: "NOT_ANTICIPATED",
+          installments: [
+            installment(1, "2026-12-01"),
+            installment(2, "2027-01-04"),
+          ],
+        }),
+        capturedAt,
+        394,
+        today,
+      ),
+    ).toEqual([
+      { date: null, cents: 197 },
+      { date: "2027-01-04", cents: 197 },
+    ]);
+  });
+
+  it("dates a late read stored as SCHEDULED by its receivable", () => {
+    // A 1x card Pagar.me did not anticipate: R$ 11,80 due 04/01/2027.
+    const late = stored({
+      installments: [{ ...installment(1, "2027-01-04"), amountCents: 1_180 }],
+    });
+    expect(pendingCardReleases(late, capturedAt, 1_180, today)).toEqual([
+      { date: "2027-01-04", cents: 1_180 },
+    ]);
+    expect(cardReleaseStatus(late, capturedAt)).toEqual({
+      state: "AWAITING_RELEASE",
+      expectedBy: "2026-12-03",
+      installments: [
+        { installment: 1, recipientNetCents: 1_180, availableOn: "2027-01-04" },
+      ],
+    });
+  });
+
+  it("never counts more than the credited net", () => {
+    // The payable may carry the anticipation on top of the couple net.
+    expect(
+      pendingCardReleases(
+        stored({
+          state: "NOT_ANTICIPATED",
+          installments: [
+            { ...installment(1, "2027-01-04"), amountCents: 1_207 },
+          ],
+        }),
+        capturedAt,
+        1_180,
+        today,
+      ),
+    ).toEqual([{ date: "2027-01-04", cents: 1_180 }]);
+  });
+
+  it("adds nothing once every installment is paid", () => {
+    expect(
+      pendingCardReleases(
+        stored({
+          state: "NOT_ANTICIPATED",
+          installments: [
+            installment(1, "2026-11-04", "paid"),
+            installment(2, "2026-12-01", "paid"),
+          ],
+        }),
+        capturedAt,
+        394,
+        today,
+      ),
+    ).toEqual([]);
   });
 
   it("keeps the whole net on the expected date when installments are unknown", () => {
@@ -150,6 +233,7 @@ describe("pending release amounts per payment", () => {
         stored({ state: "NOT_ANTICIPATED", installments: [] }),
         capturedAt,
         1_180,
+        today,
       ),
     ).toEqual([{ date: "2026-12-03", cents: 1_180 }]);
   });
@@ -160,6 +244,7 @@ describe("pending release amounts per payment", () => {
         stored({ state: "RELEASED", releasedOn: "2026-12-03" }),
         capturedAt,
         1_180,
+        today,
       ),
     ).toEqual([]);
   });
@@ -205,8 +290,9 @@ describe("next release summary", () => {
       }),
       capturedAt,
       1_180,
+      today,
     );
-    const anticipated = pendingCardReleases(stored(), capturedAt, 1_000);
+    const anticipated = pendingCardReleases(stored(), capturedAt, 1_000, today);
     expect(nextReleaseSummary([...delayed, ...anticipated])).toEqual({
       nextRelease: { date: "2026-12-03", amountCents: 1_000 },
       allPendingSameDate: false,

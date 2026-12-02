@@ -1451,6 +1451,34 @@ describe("conservative private purchase history", () => {
       false,
     );
     expect(accepts({ state: "PAID", expectedBy: "2026-12-03" })).toBe(false);
+    // A late read stays pending with its receivables; none once released.
+    const receivable = {
+      installment: 1,
+      recipientNetCents: 1180,
+      availableOn: "2027-01-04",
+    };
+    expect(
+      accepts({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-12-03",
+        installments: [receivable],
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        state: "DELAYED",
+        expectedBy: "2026-12-03",
+        installments: [{ ...receivable, released: true }],
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        state: "RELEASED",
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+        installments: [receivable],
+      }),
+    ).toBe(false);
   });
   it("retains the generic purchase and payment identifier grammar", () => {
     const value = fixture().detail;

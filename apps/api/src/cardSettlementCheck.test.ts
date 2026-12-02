@@ -259,4 +259,35 @@ describe("card settlement classification", () => {
       86_400_000,
     );
   });
+
+  it("re-checks a non-anticipated charge on its earliest unpaid installment, not the last", () => {
+    const result = classifyCardSettlement(
+      { ...snapshot, state: "NOT_ANTICIPATED", attempts: 2 },
+      [
+        payable({
+          installment: 1,
+          amountCents: 334,
+          status: "paid",
+          paymentDate: "2026-12-04T03:00:00.000Z",
+        }),
+        payable({
+          installment: 2,
+          amountCents: 333,
+          paymentDate: "2027-01-04T03:00:00.000Z",
+        }),
+        payable({
+          installment: 3,
+          amountCents: 333,
+          paymentDate: "2027-02-01T03:00:00.000Z",
+        }),
+      ],
+      new Date("2026-12-05T13:00:00.000Z"),
+    );
+    expect(result).toMatchObject({
+      kind: "NOT_ANTICIPATED",
+      // 18:00 in São Paulo on installment 2, so its payout is recorded.
+      nextCheckAt: new Date("2027-01-04T21:00:00.000Z"),
+      latestPaymentOn: "2027-02-01",
+    });
+  });
 });

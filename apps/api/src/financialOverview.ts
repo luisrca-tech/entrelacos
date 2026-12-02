@@ -287,6 +287,48 @@ function consistentBalance(
   }
 }
 
+/**
+ * With a current provider balance, a credited card the release check still
+ * holds may already be in Pagar.me's available amount (released before the
+ * next check). Only the part of the recorded remainder the balance does not
+ * cover can still be waiting, so nothing is counted in both figures.
+ */
+export function withoutReleasedCards(
+  totals: StoredFinancialTotals,
+  availableCents: number,
+): StoredFinancialTotals {
+  const card = totals.cardAwaitingReleaseCents ?? 0;
+  const remainder = Math.max(
+    0,
+    totals.netReceivedCents -
+      totals.withdrawnCents -
+      totals.pendingCommitmentsCents -
+      totals.refundedCents,
+  );
+  const held = Math.min(card, Math.max(0, remainder - availableCents));
+  if (held === card) return totals;
+  const {
+    cardAwaitingReleaseCents: _card,
+    nextRelease,
+    allPendingSameDate,
+    ...rest
+  } = totals;
+  const toRelease = rest.awaitingReleaseCents + held;
+  return {
+    ...rest,
+    ...(held > 0 ? { cardAwaitingReleaseCents: held } : {}),
+    ...(toRelease > 0 && nextRelease
+      ? {
+          nextRelease: {
+            date: nextRelease.date,
+            amountCents: Math.min(nextRelease.amountCents, toRelease),
+          },
+          allPendingSameDate: allPendingSameDate ?? false,
+        }
+      : {}),
+  };
+}
+
 export async function loadFinancialOverview(
   input: FinancialOverviewInput,
 ): Promise<FinancialOverview> {
@@ -400,7 +442,9 @@ export async function loadFinancialOverview(
     // Overview balances are informational. Withdrawal must fetch its own balance
     // and atomically account for holds; this DTO never authorizes money movement.
     return financialOverviewSchema.parse({
-      ...totals,
+      ...(currentBalance
+        ? withoutReleasedCards(totals, currentBalance.balanceCents)
+        : totals),
       siteId: binding.siteId,
       currency: "BRL",
       mode,

@@ -824,8 +824,8 @@ export const giftCardReleaseSchema = z
   .refine(
     (value) =>
       (value.releasedOn !== undefined) === (value.state === "RELEASED") &&
-      (value.installments === undefined || value.state === "DELAYED"),
-    "Release date only when released; installments only when delayed",
+      (value.installments === undefined || value.state !== "RELEASED"),
+    "Release date only when released; installments only while pending",
   );
 export type GiftCardRelease = z.infer<typeof giftCardReleaseSchema>;
 

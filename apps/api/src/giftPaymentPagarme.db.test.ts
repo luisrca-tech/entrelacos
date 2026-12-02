@@ -23,12 +23,14 @@ import {
 } from "@entrelacos/database/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { nextReleaseSummary, pendingCardReleases } from "./cardReleaseStatus";
 import {
   expectedCardReleaseOn,
   firstCardSettlementCheckAt,
 } from "./cardSettlementCheck";
 import {
   createCardSettlementStore,
+  realignCardSettlementChecks,
   sweepMissingCardSettlements,
 } from "./cardSettlementRepository";
 import { resolveFinancialOperatorAlert } from "./financialOperatorAlertRepository";
@@ -1503,15 +1505,19 @@ describe("card release and anticipation checks on PostgreSQL", () => {
   });
 });
 
-async function overviewTotals(fixture: {
-  siteId: string;
-  accountId: string;
-  recipientId: string;
-}) {
+async function overviewTotals(
+  fixture: {
+    siteId: string;
+    accountId: string;
+    recipientId: string;
+  },
+  /** A later clock for time travel; the real clock otherwise. */
+  at?: Date,
+) {
   const snapshot = await createFinancialOverviewRepository(database(), {
     environment: "sandbox",
     applicationEnvironment: "test",
-    now: () => new Date(),
+    now: () => at ?? new Date(),
   }).loadStoredTotals({
     provider: "PAGARME",
     siteId: fixture.siteId,
@@ -1605,6 +1611,112 @@ describe("couple to-release total on PostgreSQL", () => {
       date: last,
       amountCents: card.payment.recipientNetCents,
     });
+    await card.app.close();
+  });
+});
+
+describe("non-anticipated card installments over time on PostgreSQL", () => {
+  /** A credited card Pagar.me did not anticipate, released over 6 months. */
+  async function deniedSixInstallments() {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const net = card.payment.recipientNetCents ?? 0;
+    const share = Math.floor(net / 6);
+    const plan = Array.from({ length: 6 }, (_, index) => ({
+      installment: index + 1,
+      amount: index === 5 ? net - share * 5 : share,
+      paymentOn: civilDaysAfter(card.expectedReleaseOn, 30 * (index + 1)),
+    }));
+    function setPayables(paid: number) {
+      card.app.pagarme.payables.set(
+        card.chargeId,
+        plan.map((item) => ({
+          id: item.installment,
+          status: item.installment <= paid ? "paid" : "waiting_funds",
+          amount: item.amount,
+          fee: 0,
+          anticipation_fee: 0,
+          installment: item.installment,
+          charge_id: card.chargeId,
+          recipient_id: card.fixture.recipientId,
+          payment_date: `${item.paymentOn}T03:00:00Z`,
+          type: "credit",
+        })),
+      );
+    }
+    setPayables(0);
+    // Two late reads, then the denial.
+    for (let check = 0; check < 3; check++) await card.runDueCheck();
+    return { card, plan, setPayables };
+  }
+
+  it("records paid installments and points the next release to the next unpaid one", async () => {
+    const { card, plan, setPayables } = await deniedSixInstallments();
+    const [denied] = await settlementOf(card.fixture.siteId);
+    expect(denied).toMatchObject({
+      state: "NOT_ANTICIPATED",
+      // The first payout date, not the last one months later.
+      nextCheckAt: new Date(`${plan[0].paymentOn}T21:00:00.000Z`),
+    });
+    // Time travel: on installment 2's date, Pagar.me paid 1 and 2.
+    setPayables(2);
+    await card.runDueCheck();
+    const [row] = await settlementOf(card.fixture.siteId);
+    expect(row.nextCheckAt).toEqual(
+      new Date(`${plan[2].paymentOn}T21:00:00.000Z`),
+    );
+    expect(row.installments.map((item) => item.status)).toEqual([
+      "paid",
+      "paid",
+      "waiting_funds",
+      "waiting_funds",
+      "waiting_funds",
+      "waiting_funds",
+    ]);
+    // The overview's own computation over the stored row, on that day. The
+    // overview read itself cannot run here: the time-travelled worker stored
+    // facts later than the database clock, which the read rejects.
+    const pending = pendingCardReleases(
+      row,
+      card.payment.observedAt as Date,
+      card.payment.recipientNetCents ?? 0,
+      plan[1].paymentOn,
+    );
+    expect(pending.reduce((sum, item) => sum + item.cents, 0)).toBe(
+      plan.slice(2).reduce((sum, item) => sum + item.amount, 0),
+    );
+    expect(nextReleaseSummary(pending)).toEqual({
+      nextRelease: { date: plan[2].paymentOn, amountCents: plan[2].amount },
+      allPendingSameDate: false,
+    });
+    await card.app.close();
+  });
+
+  it("realigns a check stored on the last installment to the earliest unpaid one", async () => {
+    const { card, plan } = await deniedSixInstallments();
+    const last = new Date(`${plan[5].paymentOn}T21:00:00.000Z`);
+    // As stored before the fix: next check on the last installment.
+    await database()
+      .update(giftCardSettlement)
+      .set({ nextCheckAt: last })
+      .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
+    const now = card.clock.at;
+    expect(
+      await realignCardSettlementChecks(database(), {
+        environment: "sandbox",
+        now,
+      }),
+    ).toBe(1);
+    expect((await settlementOf(card.fixture.siteId))[0].nextCheckAt).toEqual(
+      new Date(`${plan[0].paymentOn}T21:00:00.000Z`),
+    );
+    // Idempotent: a second pass changes nothing.
+    expect(
+      await realignCardSettlementChecks(database(), {
+        environment: "sandbox",
+        now,
+      }),
+    ).toBe(0);
     await card.app.close();
   });
 });
