@@ -261,10 +261,10 @@ describe("card settlement catch-up sweep", () => {
     const t0 = new Date("2026-12-03T13:00:00.000Z").getTime();
     let now = t0;
     const run = vi
-      .fn<() => Promise<number>>()
-      .mockResolvedValueOnce(0)
+      .fn<() => Promise<{ inserted: number; realigned: number }>>()
+      .mockResolvedValueOnce({ inserted: 0, realigned: 0 })
       .mockRejectedValueOnce(new Error("connection reset"))
-      .mockResolvedValue(1);
+      .mockResolvedValue({ inserted: 1, realigned: 0 });
     const catchUp = createCardSettlementCatchUp({
       run,
       now: () => new Date(now),
@@ -293,11 +293,11 @@ describe("card settlement catch-up sweep", () => {
   it("runs once, retries a failure only after the interval and never throws", async () => {
     let now = new Date("2026-12-03T13:00:00.000Z");
     const run = vi
-      .fn<() => Promise<number>>()
+      .fn<() => Promise<{ inserted: number; realigned: number }>>()
       .mockRejectedValueOnce(
         new Error('relation "gift_card_settlement" does not exist'),
       )
-      .mockResolvedValueOnce(2);
+      .mockResolvedValueOnce({ inserted: 2, realigned: 0 });
     const observe = vi.fn();
     const onInserted = vi.fn();
     const catchUp = createCardSettlementCatchUp({
@@ -326,5 +326,29 @@ describe("card settlement catch-up sweep", () => {
     );
     await catchUp.maybeRun();
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs realigned checks as realigned, not as inserted rows", async () => {
+    const observe = vi.fn();
+    const onInserted = vi.fn();
+    const catchUp = createCardSettlementCatchUp({
+      run: async () => ({ inserted: 0, realigned: 3 }),
+      now: () => new Date("2026-12-03T13:00:00.000Z"),
+      retryAfterMs: 600_000,
+      rescanAfterMs: 6 * 3_600_000,
+      observe,
+      onInserted,
+    });
+    await catchUp.maybeRun();
+    expect(observe).toHaveBeenCalledOnce();
+    expect(observe).toHaveBeenCalledWith({
+      level: "info",
+      event: "card_settlement_sweep",
+      operation: "realignCardSettlementChecks",
+      result: "realigned",
+      count: 3,
+    });
+    // A check moved earlier may now be due.
+    expect(onInserted).toHaveBeenCalledOnce();
   });
 });

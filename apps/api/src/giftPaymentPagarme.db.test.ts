@@ -1701,22 +1701,44 @@ describe("non-anticipated card installments over time on PostgreSQL", () => {
       .set({ nextCheckAt: last })
       .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
     const now = card.clock.at;
-    expect(
-      await realignCardSettlementChecks(database(), {
-        environment: "sandbox",
-        now,
-      }),
-    ).toBe(1);
+    const [stored] = await settlementOf(card.fixture.siteId);
+    // Other tests share the sandbox environment: only this row is asserted.
+    const realign = async () =>
+      (
+        await realignCardSettlementChecks(database(), {
+          environment: "sandbox",
+          now,
+        })
+      ).filter((id) => id === stored.id);
+    expect(await realign()).toEqual([stored.id]);
     expect((await settlementOf(card.fixture.siteId))[0].nextCheckAt).toEqual(
       new Date(`${plan[0].paymentOn}T21:00:00.000Z`),
     );
     // Idempotent: a second pass changes nothing.
+    expect(await realign()).toEqual([]);
+    await card.app.close();
+  });
+
+  it("leaves a check in error backoff where the backoff put it", async () => {
+    const { card, plan } = await deniedSixInstallments();
+    const last = new Date(`${plan[5].paymentOn}T21:00:00.000Z`);
+    // A failing check: its next attempt follows the error backoff.
+    await database()
+      .update(giftCardSettlement)
+      .set({ nextCheckAt: last, errorSince: card.clock.at })
+      .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
+    const [stored] = await settlementOf(card.fixture.siteId);
     expect(
-      await realignCardSettlementChecks(database(), {
-        environment: "sandbox",
-        now,
-      }),
-    ).toBe(0);
+      (
+        await realignCardSettlementChecks(database(), {
+          environment: "sandbox",
+          now: card.clock.at,
+        })
+      ).filter((id) => id === stored.id),
+    ).toEqual([]);
+    expect((await settlementOf(card.fixture.siteId))[0].nextCheckAt).toEqual(
+      last,
+    );
     await card.app.close();
   });
 });

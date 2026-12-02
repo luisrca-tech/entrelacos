@@ -265,9 +265,15 @@ export function createGiftPaymentComposition(
   const cardSettlementCatchUp = createCardSettlementCatchUp({
     // Also realigns checks stored before they followed the earliest unpaid
     // installment, so those rows heal without a data migration.
-    run: async () =>
-      (await sweepMissingCardSettlements(db, { environment, now: now() })) +
-      (await realignCardSettlementChecks(db, { environment, now: now() })),
+    run: async () => ({
+      inserted: await sweepMissingCardSettlements(db, {
+        environment,
+        now: now(),
+      }),
+      realigned: (
+        await realignCardSettlementChecks(db, { environment, now: now() })
+      ).length,
+    }),
     now,
     retryAfterMs: 10 * 60_000,
     rescanAfterMs: 6 * 3_600_000,
