@@ -351,7 +351,8 @@ describe("withdrawal settlement read invalidation", () => {
         commissionCents: 0,
         awaitingReleaseCents: 0,
         cardAwaitingReleaseCents: 1180,
-        awaitingReleaseExpectedBy: "2026-12-03",
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: true,
         availableCents: 0,
         synchronizedAt: "2026-12-02T12:00:00.000Z",
         availability: "CURRENT",
@@ -376,7 +377,38 @@ describe("withdrawal settlement read invalidation", () => {
       expect(f.node.textContent).not.toContain(
         "Só a pessoa titular dos recebimentos pode sacar.",
       );
-      await f.render({ page: "overview", sessionEpoch: 8 });
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        nominalReceivedCents: 3180,
+        netReceivedCents: 3180,
+        processingCents: 0,
+        commissionCents: 0,
+        awaitingReleaseCents: 0,
+        cardAwaitingReleaseCents: 3180,
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: false,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        sessionEpoch: 9,
+        links: (target, label) =>
+          createElement("a", { href: `/${target}` }, label),
+      });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain(
+          "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em 03/12",
+        ),
+      );
+      expect(
+        [...f.node.querySelectorAll("a")].some(
+          (link) =>
+            link.textContent === "ver datas" &&
+            link.getAttribute("href") === "/payments",
+        ),
+      ).toBe(true);
+      await f.render({ page: "overview", sessionEpoch: 9 });
       await vi.waitFor(() =>
         expect(f.node.textContent).toContain("Disponível para saque"),
       );

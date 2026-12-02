@@ -133,8 +133,9 @@ export function ReceivingGuide({
         </h3>
         <p className="m-0">
           <strong>Pix:</strong> quando a Pagar.me libera o pagamento confirmado.{" "}
-          <strong>Cartão (à vista ou parcelado):</strong> o valor inteiro é
-          antecipado e fica disponível em cerca de 2 dias.
+          <strong>Cartão:</strong> cada pagamento tem a sua própria data de
+          liberação, mostrada no presente em Pagamentos. No parcelado, as
+          parcelas podem ser liberadas em meses diferentes.
         </p>
         <p className="m-0">
           Estornos e contestações de cartão aparecem no histórico de pagamentos

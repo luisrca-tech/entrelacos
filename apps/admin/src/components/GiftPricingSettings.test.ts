@@ -226,8 +226,9 @@ describe("gift pricing preview", () => {
       expect(dialog.textContent).not.toMatch(
         /Líquido do casal|Comissão|serviço Entrelaços|32 dias/i,
       );
+      expect(dialog.textContent).not.toMatch(/cerca de|é antecipado/);
       expect(dialog.textContent).toContain(
-        "o valor é antecipado e fica disponível em cerca de 2 dias.",
+        "No cartão, cada pagamento tem a sua própria data de liberação",
       );
     } finally {
       await view.close();

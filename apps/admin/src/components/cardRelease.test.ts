@@ -1,6 +1,11 @@
 import type { FinancialOverview } from "@entrelacos/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatCivilDate, toReleaseCents, toReleaseLine } from "./cardRelease";
+import {
+  formatCivilDate,
+  releaseBadge,
+  toReleaseCents,
+  toReleaseLine,
+} from "./cardRelease";
 
 const overview: FinancialOverview = {
   siteId: "site-a",
@@ -55,20 +60,107 @@ describe("to-release line", () => {
     expect(toReleaseCents(overview)).toBe(0);
   });
 
-  it("shows the amount and the latest expected date", () => {
+  it("states one date when every pending amount shares it", () => {
     expect(
       toReleaseLine({
         ...overview,
         cardAwaitingReleaseCents: 1180,
-        awaitingReleaseExpectedBy: "2026-12-03",
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: true,
       }),
-    ).toBe("A liberar R$ 11,80 · previsto até 03/12");
+    ).toEqual({
+      text: "A liberar R$\u00a011,80 · previsto até 03/12",
+      showDates: false,
+    });
+  });
+
+  it("states only the next release when pending amounts have different dates", () => {
+    expect(
+      toReleaseLine({
+        ...overview,
+        cardAwaitingReleaseCents: 3180,
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: false,
+      }),
+    ).toEqual({
+      text: "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em 03/12",
+      showDates: true,
+    });
   });
 
   it("shows only the amount when no date is known, and nothing at zero", () => {
-    expect(toReleaseLine({ ...overview, awaitingReleaseCents: 1180 })).toBe(
-      "A liberar R$ 11,80",
-    );
+    expect(toReleaseLine({ ...overview, awaitingReleaseCents: 1180 })).toEqual({
+      text: "A liberar R$\u00a011,80",
+      showDates: false,
+    });
     expect(toReleaseLine(overview)).toBeNull();
+  });
+});
+
+describe("per-gift release badge", () => {
+  const purchase = {
+    siteId: "site-a",
+    mode: "live" as const,
+    orderId: "order-a",
+    quoteId: "quote-a",
+    giftId: "gift-a",
+    titleSnapshot: "Presente",
+    method: "CREDIT_CARD" as const,
+    currency: "BRL" as const,
+    purchasedAtMicros: "100",
+    destinationVersion: 1,
+    policyVersion: "p1",
+    binding: "AVAILABLE" as const,
+    quoted: {
+      nominalCents: 1180,
+      commissionCents: 24,
+      processingCents: 90,
+      totalCents: 1294,
+    },
+  };
+
+  it("carries each gift's own date", () => {
+    expect(
+      releaseBadge({
+        ...purchase,
+        settlement: { state: "AWAITING_RELEASE", expectedBy: "2026-12-03" },
+      }),
+    ).toBe("A liberar · até 03/12");
+    expect(
+      releaseBadge({
+        ...purchase,
+        settlement: {
+          state: "DELAYED",
+          expectedBy: "2026-12-03",
+          installments: [
+            {
+              installment: 1,
+              recipientNetCents: 197,
+              availableOn: "2027-01-04",
+              released: true,
+            },
+            {
+              installment: 2,
+              recipientNetCents: 197,
+              availableOn: "2027-02-01",
+            },
+          ],
+        },
+      }),
+    ).toBe("A liberar · próxima em 01/02");
+  });
+
+  it("has no badge once released or for Pix", () => {
+    expect(
+      releaseBadge({
+        ...purchase,
+        settlement: {
+          state: "RELEASED",
+          expectedBy: "2026-12-03",
+          releasedOn: "2026-12-03",
+        },
+      }),
+    ).toBeNull();
+    expect(releaseBadge({ ...purchase, method: "PIX" })).toBeNull();
   });
 });

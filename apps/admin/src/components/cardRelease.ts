@@ -5,7 +5,9 @@ import type {
 import { formatCents } from "./financialFlow";
 
 // Couple-facing copy for money paid by guests that Pagar.me has not released
-// to the balance yet. Each fact is said once, where it is useful.
+// to the balance yet. Each fact is said once, where it is useful. Every
+// payment has its own release date (card installments may be months apart),
+// so no copy states one date or a generic delay for the whole amount.
 export const releaseCopy = {
   toRelease: "A liberar",
   available: "Disponível",
@@ -18,10 +20,16 @@ export const releaseCopy = {
   expectedBy: (date: string) => `prevista até ${date}`,
   releasedOn: (date: string) => `liberado em ${date}`,
   installment: (amount: string, date: string) => `${amount} em ${date}`,
+  installmentReleased: (amount: string, date: string) =>
+    `${amount} liberado em ${date}`,
+  badgeBy: (date: string) => `A liberar · até ${date}`,
+  badgeNext: (date: string) => `A liberar · próxima em ${date}`,
   awaitingRelease: "aguardando a liberação",
-  toReleaseLine: (amount: string, date: string | null) =>
-    date ? `A liberar ${amount} · previsto até ${date}` : `A liberar ${amount}`,
-  toReleaseHint: (date: string) => `previsto até ${date}`,
+  toReleaseAmount: (amount: string) => `A liberar ${amount}`,
+  sameDate: (date: string) => `previsto até ${date}`,
+  nextRelease: (amount: string, date: string) =>
+    `próxima liberação ${amount} em ${date}`,
+  seeDates: "ver datas",
   receivedHint: "pagos pelos convidados · vocês recebem 100%",
 } as const;
 
@@ -71,12 +79,24 @@ export function releasePill(
   return releaseCopy.awaitingBy(formatCivilDate(settlement.expectedBy));
 }
 
-/** Whether the purchase still waits for Pagar.me to release it. */
-export function awaitsRelease(purchase: GiftPurchaseHistoryPurchase): boolean {
-  return (
-    purchase.settlement !== undefined &&
-    purchase.settlement.state !== "RELEASED"
-  );
+/** The table badge with the gift's own next release date; null if none. */
+export function releaseBadge(
+  purchase: GiftPurchaseHistoryPurchase,
+): string | null {
+  const settlement = purchase.settlement;
+  if (!settlement || settlement.state === "RELEASED") return null;
+  const next = settlement.installments
+    ?.filter((item) => !item.released)
+    .reduce<string | null>(
+      (earliest, item) =>
+        earliest === null || item.availableOn < earliest
+          ? item.availableOn
+          : earliest,
+      null,
+    );
+  return next
+    ? releaseCopy.badgeNext(formatCivilDate(next))
+    : releaseCopy.badgeBy(formatCivilDate(settlement.expectedBy));
 }
 
 /** Uncredited payments plus credited card payables Pagar.me still holds. */
@@ -86,14 +106,31 @@ export function toReleaseCents(overview: FinancialOverview): number {
   );
 }
 
-/** "A liberar R$ Y · previsto até DD/MM", or null when nothing is pending. */
-export function toReleaseLine(overview: FinancialOverview): string | null {
+/** The secondary hint under a to-release figure, without the amount. */
+export function toReleaseHint(overview: FinancialOverview): string | null {
+  const next = overview.nextRelease;
+  if (toReleaseCents(overview) <= 0 || !next) return null;
+  const date = formatCivilDate(next.date);
+  return overview.allPendingSameDate
+    ? releaseCopy.sameDate(date)
+    : releaseCopy.nextRelease(formatCents(next.amountCents), date);
+}
+
+/**
+ * The balance line: "A liberar R$ Y · previsto até DD/MM" when every pending
+ * amount shares one date, "A liberar R$ Y · próxima liberação R$ Z em DD/MM"
+ * (with a link to each gift's date) when dates differ, the amount alone when
+ * no date is known; null when nothing is pending.
+ */
+export function toReleaseLine(
+  overview: FinancialOverview,
+): { text: string; showDates: boolean } | null {
   const cents = toReleaseCents(overview);
   if (cents <= 0) return null;
-  return releaseCopy.toReleaseLine(
-    formatCents(cents),
-    overview.awaitingReleaseExpectedBy
-      ? formatCivilDate(overview.awaitingReleaseExpectedBy)
-      : null,
-  );
+  const amount = releaseCopy.toReleaseAmount(formatCents(cents));
+  const hint = toReleaseHint(overview);
+  return {
+    text: hint ? `${amount} · ${hint}` : amount,
+    showDates: hint !== null && !overview.allPendingSameDate,
+  };
 }

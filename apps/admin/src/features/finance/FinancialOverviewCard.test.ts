@@ -218,7 +218,8 @@ describe("financial overview card", () => {
       commissionCents: 0,
       awaitingReleaseCents: 0,
       cardAwaitingReleaseCents: 1180,
-      awaitingReleaseExpectedBy: "2026-12-03",
+      nextRelease: { date: "2026-12-03", amountCents: 1180 },
+      allPendingSameDate: true,
       availableCents: 0,
       synchronizedAt: "2026-12-02T12:00:00.000Z",
       availability: "CURRENT" as const,
@@ -231,7 +232,8 @@ describe("financial overview card", () => {
       overview: {
         ...card,
         cardAwaitingReleaseCents: undefined,
-        awaitingReleaseExpectedBy: undefined,
+        nextRelease: undefined,
+        allPendingSameDate: undefined,
         availableCents: 1180,
       },
     }).replace(/<[^>]+>/g, "");
@@ -241,6 +243,38 @@ describe("financial overview card", () => {
     }).replace(/<[^>]+>/g, "");
     expect(undated).toContain("A liberar R$\u00a05,00");
     expect(undated).not.toContain("previsto até");
+  });
+
+  it("states only the next release and links to each gift's date when dates differ", () => {
+    const html = render({
+      overview: {
+        ...overview,
+        nominalReceivedCents: 3180,
+        netReceivedCents: 3180,
+        processingCents: 0,
+        commissionCents: 0,
+        awaitingReleaseCents: 0,
+        cardAwaitingReleaseCents: 3180,
+        nextRelease: { date: "2026-12-03", amountCents: 1180 },
+        allPendingSameDate: false,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      },
+      datesLink: createElement("a", { href: "/payments" }, "ver datas"),
+    });
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain(
+      "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em 03/12",
+    );
+    expect(html).toContain('<a href="/payments">ver datas</a>');
+    expect(text).not.toContain("previsto até");
+  });
+
+  it("never states a generic release delay", () => {
+    expect(render().replace(/<[^>]+>/g, "")).not.toMatch(
+      /cerca de|é antecipado|dias úteis|em até \d+ dias/,
+    );
   });
 
   it("rejects contradictory, cross-site or private financial response fields", () => {

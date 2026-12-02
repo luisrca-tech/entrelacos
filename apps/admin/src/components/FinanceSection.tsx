@@ -16,9 +16,10 @@ import {
   currentOverview,
   FinancialOverviewCard,
   OverviewNotice,
+  ToReleaseLine,
 } from "../features/finance/FinancialOverviewCard";
 import { AdminButton } from "./AdminButton";
-import { toReleaseLine } from "./cardRelease";
+import { releaseCopy } from "./cardRelease";
 import { formatCents } from "./financialFlow";
 import {
   canReadFinancialOverview,
@@ -248,6 +249,7 @@ export function FinanceSection({
               : undefined
           }
           paymentsLink={links?.("payments", "Ver pagamentos")}
+          datesLink={links?.("payments", releaseCopy.seeDates)}
         />
         {eligible && (
           <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -284,6 +286,7 @@ export function FinanceSection({
               failed={overviewFailed}
               overview={overviewValue}
               onRetry={retryOverview}
+              datesLink={links?.("payments", releaseCopy.seeDates)}
             />
             {access?.membershipRole === "SITE_ADMIN" &&
             sessionEpoch !== null ? (
@@ -363,7 +366,9 @@ function WithdrawalBalance({
   failed,
   overview,
   onRetry,
+  datesLink,
 }: {
+  datesLink?: ReactNode;
   loading: boolean;
   failed: boolean;
   overview: FinancialOverview | null;
@@ -391,13 +396,10 @@ function WithdrawalBalance({
         </div>
       </div>
     );
-  const toRelease = toReleaseLine(overview);
   return (
     <div className="grid gap-2">
       <BalanceFigure overview={overview} size="md" />
-      {toRelease && (
-        <p className="m-0 text-sm text-admin-text-secondary">{toRelease}</p>
-      )}
+      <ToReleaseLine overview={overview} datesLink={datesLink} />
     </div>
   );
 }

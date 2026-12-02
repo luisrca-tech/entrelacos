@@ -126,6 +126,28 @@ export function BalanceFigure({
   );
 }
 
+/**
+ * "A liberar R$ Y · …" under a balance. When pending amounts have different
+ * dates it states only the next release and links to the gift list, where
+ * each gift shows its own date.
+ */
+export function ToReleaseLine({
+  overview,
+  datesLink,
+}: {
+  overview: FinancialOverview;
+  datesLink?: ReactNode;
+}) {
+  const line = toReleaseLine(overview);
+  if (!line) return null;
+  return (
+    <p className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-admin-text-secondary">
+      <span>{line.text}</span>
+      {line.showDates && datesLink}
+    </p>
+  );
+}
+
 export function FinancialOverviewCard({
   siteId,
   access,
@@ -135,6 +157,7 @@ export function FinancialOverviewCard({
   onRetry,
   withdrawAction,
   paymentsLink,
+  datesLink,
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -144,6 +167,8 @@ export function FinancialOverviewCard({
   onRetry: () => void;
   withdrawAction?: ReactNode;
   paymentsLink?: ReactNode;
+  /** Link to the gift list, shown when pending amounts have different dates. */
+  datesLink?: ReactNode;
 }) {
   if (!canReadOverview(siteId, access))
     return (
@@ -183,7 +208,6 @@ export function FinancialOverviewCard({
       </OverviewNotice>
     );
   const flow = financialFlow(current);
-  const toRelease = toReleaseLine(current);
   const synchronizedAt =
     current.availability === "CURRENT" ? current.synchronizedAt : null;
   return (
@@ -202,9 +226,7 @@ export function FinancialOverviewCard({
             Disponível para saque
           </h2>
           <BalanceFigure overview={current} />
-          {toRelease && (
-            <p className="m-0 text-sm text-admin-text-secondary">{toRelease}</p>
-          )}
+          <ToReleaseLine overview={current} datesLink={datesLink} />
           {(current.platformAdjustmentOwedCents ?? 0) > 0 && (
             <p className="m-0 text-sm leading-[1.55] text-admin-text">
               Ajuste pendente de{" "}

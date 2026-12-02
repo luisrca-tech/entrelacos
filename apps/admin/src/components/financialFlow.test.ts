@@ -354,7 +354,8 @@ describe("financial flow against the provider balance", () => {
       commissionCents: 0,
       awaitingReleaseCents: 0,
       cardAwaitingReleaseCents: 1180,
-      awaitingReleaseExpectedBy: "2026-12-03",
+      nextRelease: { date: "2026-12-03", amountCents: 1180 },
+      allPendingSameDate: true,
       availableCents: 0,
     };
     const flow = financialFlow(card);
@@ -383,7 +384,8 @@ describe("financial flow against the provider balance", () => {
     const released = financialFlow({
       ...card,
       cardAwaitingReleaseCents: 0,
-      awaitingReleaseExpectedBy: undefined,
+      nextRelease: undefined,
+      allPendingSameDate: undefined,
       availableCents: 1180,
     });
     expect(released.segments.map(({ id, cents }) => [id, cents])).toEqual([

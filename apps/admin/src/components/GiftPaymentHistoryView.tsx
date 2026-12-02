@@ -24,12 +24,13 @@ import { adminStyles } from "../lib/adminStyles";
 import { AdminButton } from "./AdminButton";
 import { AdminDialogContent } from "./AdminDialog";
 import {
-  awaitsRelease,
   formatCivilDate,
   purchaseReleaseState,
+  releaseBadge,
   releaseCopy,
   releasePill,
   toReleaseCents,
+  toReleaseHint,
 } from "./cardRelease";
 import { financialFlow, formatCents, purchaseNetCents } from "./financialFlow";
 import {
@@ -305,7 +306,9 @@ function ReleaseSteps({
           ) : settlement.state === "DELAYED" && settlement.installments ? (
             settlement.installments.map((item) => (
               <span key={item.installment} className={detail}>
-                {releaseCopy.installment(
+                {(item.released
+                  ? releaseCopy.installmentReleased
+                  : releaseCopy.installment)(
                   formatCents(item.recipientNetCents),
                   formatCivilDate(item.availableOn),
                 )}
@@ -377,12 +380,8 @@ function Totals({
         {
           label: releaseCopy.toRelease,
           value: toRelease === null ? pending : formatCents(toRelease),
-          hint:
-            toRelease && overview?.awaitingReleaseExpectedBy
-              ? releaseCopy.toReleaseHint(
-                  formatCivilDate(overview.awaitingReleaseExpectedBy),
-                )
-              : null,
+          // The list below shows each gift's own date.
+          hint: overview ? toReleaseHint(overview) : null,
           tone:
             toRelease === null
               ? "text-xl text-admin-text-secondary"
@@ -603,9 +602,9 @@ export function GiftPaymentHistoryView(
                                 purchase.installmentCount,
                               )}
                             </span>
-                            {awaitsRelease(purchase) && (
-                              <span className="rounded-full bg-admin-pending-subtle px-2.5 py-1 font-bold text-admin-pending-text">
-                                {releaseCopy.toRelease}
+                            {releaseBadge(purchase) && (
+                              <span className="rounded-[10px] bg-admin-pending-subtle px-2.5 py-1 font-bold text-admin-pending-text">
+                                {releaseBadge(purchase)}
                               </span>
                             )}
                             {showSandboxNotice(purchase.mode) && (
