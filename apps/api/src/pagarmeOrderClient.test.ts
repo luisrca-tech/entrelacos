@@ -4,7 +4,10 @@ import {
   PagarmeRejectedError,
   PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
-import { createPagarmeOrderClient } from "./pagarmeOrderClient";
+import {
+  createPagarmeOrderClient,
+  readPagarmeCharge,
+} from "./pagarmeOrderClient";
 import { buildPagarmeOrderRequest } from "./pagarmeOrderPayload";
 
 const secretKey = "sk_test_fixtureSecretKey";
@@ -176,6 +179,38 @@ describe("Pagar.me order client", () => {
         fetch: respond(500, fixture("error-500")),
       }).createOrder(request),
     ).rejects.toBeInstanceOf(PagarmeUnknownOutcomeError);
+  });
+
+  it("reads only the decline signals of a refused card charge", () => {
+    const raw = JSON.parse(JSON.stringify(fixture("order-card-failed")));
+    const transaction = raw.charges[0].last_transaction;
+    transaction.acquirer_return_code = "51";
+    transaction.acquirer_message = "Saldo insuficiente para Maria";
+    transaction.antifraud_response = { status: "Approved", score: "12" };
+    const charge = readPagarmeCharge(raw.charges[0]);
+    expect(charge).toMatchObject({
+      status: "failed",
+      transactionStatus: "not_authorized",
+      paidAmountCents: null,
+      acquirerReturnCode: "51",
+      antifraudStatus: "approved",
+    });
+    expect(JSON.stringify(charge)).not.toMatch(/Maria|insuficiente|MARIA C/);
+  });
+
+  it("ignores decline signals with an unexpected shape instead of failing the read", () => {
+    const raw = JSON.parse(JSON.stringify(fixture("order-card-failed")));
+    const transaction = raw.charges[0].last_transaction;
+    transaction.acquirer_return_code = { code: 51 };
+    transaction.antifraud_response = "reproved";
+    expect(readPagarmeCharge(raw.charges[0])).toMatchObject({
+      acquirerReturnCode: null,
+      antifraudStatus: null,
+    });
+    expect(readPagarmeCharge(fixture("charge-canceled"))).toMatchObject({
+      acquirerReturnCode: null,
+      antifraudStatus: null,
+    });
   });
 
   it("treats a malformed order body as an unknown outcome", async () => {

@@ -34,6 +34,10 @@ export interface PagarmeChargeObservation {
   readonly pix: PagarmePixData | null;
   /** Split rules echoed by the last transaction, when present. */
   readonly split: readonly PagarmeSplitObservation[] | null;
+  /** ABECS (or legacy) code of a refused card transaction, when present. */
+  readonly acquirerReturnCode: string | null;
+  /** Lower-cased `antifraud_response.status` of the last transaction. */
+  readonly antifraudStatus: string | null;
 }
 
 export interface PagarmeOrderObservation {
@@ -128,6 +132,27 @@ function readSplit(value: unknown): PagarmeSplitObservation[] | null {
   });
 }
 
+/**
+ * Decline signals are diagnostic: an unexpected shape reads as absent instead
+ * of failing the whole order. The acquirer message and any cardholder data
+ * are never read.
+ */
+function signal(value: unknown, pattern: RegExp): string | null {
+  return typeof value === "string" && pattern.test(value.trim())
+    ? value.trim()
+    : null;
+}
+
+function antifraudStatus(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return (
+    signal(
+      (value as Record<string, unknown>).status,
+      /^[A-Za-z_]{1,32}$/,
+    )?.toLowerCase() ?? null
+  );
+}
+
 export function readPagarmeCharge(value: unknown): PagarmeChargeObservation {
   const charge = record(value);
   const transaction =
@@ -157,6 +182,12 @@ export function readPagarmeCharge(value: unknown): PagarmeChargeObservation {
           : malformed(),
     pix: readPix(transaction),
     split: readSplit(transaction.split),
+    acquirerReturnCode:
+      signal(
+        transaction.acquirer_return_code,
+        /^[A-Za-z0-9]{1,8}$/,
+      )?.toUpperCase() ?? null,
+    antifraudStatus: antifraudStatus(transaction.antifraud_response),
   };
 }
 

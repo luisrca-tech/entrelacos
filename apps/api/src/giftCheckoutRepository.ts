@@ -24,7 +24,10 @@ import {
   compareDatabaseTimestamps,
   readDatabaseTimestamp,
 } from "./databaseTimestamp";
-import type { GiftCheckoutOrderBinding } from "./giftCheckoutLifecycle";
+import {
+  type GiftCheckoutOrderBinding,
+  readCardDeclineErrorCode,
+} from "./giftCheckoutLifecycle";
 import {
   type GiftCheckoutIdentity,
   type GiftCheckoutRecord,
@@ -387,6 +390,10 @@ function project(raw: Record<string, unknown>): GiftCheckoutRecord {
     state,
     observedAt: observedAt === null ? null : observedAt.toISOString(),
     closedReason,
+    decline:
+      closedReason === "FAILED" && quoteSnapshot.quote.method === "CREDIT_CARD"
+        ? readCardDeclineErrorCode(row.operationErrorCode)
+        : null,
     providerOrderId: row.providerReference,
     pix,
   };

@@ -1,0 +1,16 @@
+{
+  "id": "ch_fixtureAntifraud01",
+  "amount": 1219,
+  "status": "failed",
+  "payment_method": "credit_card",
+  "last_transaction": {
+    "status": "not_authorized",
+    "acquirer_return_code": "0000",
+    "gateway_response": { "code": "200" },
+    "antifraud_response": {
+      "status": "reproved",
+      "score": "moderated",
+      "provider_name": "pagarme"
+    }
+  }
+}

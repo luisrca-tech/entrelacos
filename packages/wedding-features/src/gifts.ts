@@ -6,6 +6,7 @@ import {
   type GiftQuote,
   giftCheckoutCreateInputSchema,
   giftCheckoutCreateResultSchema,
+  giftCheckoutDeclineAccept,
   giftCheckoutStatusInputSchema,
   giftCheckoutStatusResponseSchema,
   giftQuoteInputSchema,
@@ -313,7 +314,13 @@ export class WeddingGiftsApi {
           ...(body === undefined
             ? {}
             : {
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                  "Content-Type": "application/json",
+                  // Opts in to the card decline reason (older APIs ignore it).
+                  ...(resource.startsWith("gift-checkouts")
+                    ? { Accept: giftCheckoutDeclineAccept }
+                    : {}),
+                },
                 body: JSON.stringify(body),
               }),
         },

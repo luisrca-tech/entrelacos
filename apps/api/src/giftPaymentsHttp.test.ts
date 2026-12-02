@@ -1,3 +1,4 @@
+import { giftCheckoutDeclineAccept } from "@entrelacos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthHttpOptions } from "./authHttp";
 import { GiftCheckoutServiceError } from "./giftCheckouts";
@@ -162,6 +163,58 @@ describe("public gift payment transport", () => {
       "site-one",
       recovery,
     );
+  });
+
+  it("sends the card decline only to clients that accept it", async () => {
+    const values = fixture();
+    const decline = { reason: "ISSUER", noCaptureConfirmed: true };
+    const cardCheckout = {
+      ...pixCheckout,
+      method: "CREDIT_CARD",
+      cardToken: "token_abc123",
+      billingAddress: {
+        zipCode: "01310100",
+        street: "Avenida Paulista",
+        streetNumber: "1000",
+        neighborhood: "Bela Vista",
+        city: "São Paulo",
+        state: "SP",
+      },
+    };
+    values.giftPayments.createCheckout.mockResolvedValue({
+      checkoutId: "attempt-one",
+      status: "CLOSED_UNPAID",
+      decline,
+    });
+    values.giftPayments.getStatus.mockResolvedValue({
+      ...status,
+      method: "CREDIT_CARD",
+      state: "CLOSED_UNPAID",
+      closedReason: "FAILED",
+      mayStartNewAttempt: true,
+      decline,
+    });
+    const accept = { Accept: giftCheckoutDeclineAccept };
+    expect(
+      await (await values.post("gift-checkouts", cardCheckout, accept)).json(),
+    ).toEqual({ checkoutId: "attempt-one", status: "CLOSED_UNPAID", decline });
+    expect(
+      (
+        await (
+          await values.post("gift-checkouts/status", recovery, accept)
+        ).json()
+      ).status.decline,
+    ).toEqual(decline);
+    // Sites published before the decline existed parse these responses
+    // strictly: they keep receiving the previous shape.
+    expect(
+      await (await values.post("gift-checkouts", cardCheckout)).json(),
+    ).toEqual({ checkoutId: "attempt-one", status: "CLOSED_UNPAID" });
+    const legacy = await (
+      await values.post("gift-checkouts/status", recovery)
+    ).json();
+    expect(legacy.status).toMatchObject({ state: "CLOSED_UNPAID" });
+    expect(legacy.status).not.toHaveProperty("decline");
   });
 
   it("keeps all routes unavailable without durable/provider services rather than reporting fake state", async () => {

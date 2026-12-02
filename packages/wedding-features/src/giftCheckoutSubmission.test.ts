@@ -2,6 +2,7 @@ import type { GiftQuote } from "@entrelacos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   type GiftCheckoutPayment,
+  giftCardDeclineCopy,
   submitGiftCheckout,
 } from "./giftCheckoutSubmission";
 import { WeddingGiftsApiError } from "./gifts";
@@ -210,5 +211,83 @@ describe("checkout submission ownership", () => {
     );
     expect(event).toEqual({ type: "CHECKOUT_RESOLVED", checkout });
     expect(target.removeItem).not.toHaveBeenCalled();
+  });
+  it("passes the card decline on instead of a notice", async () => {
+    const target = storage();
+    const decline = { reason: "ANTIFRAUD", noCaptureConfirmed: true } as const;
+    const event = await submitGiftCheckout(
+      {
+        createCheckout: vi.fn().mockResolvedValue({
+          checkoutId: "checkout-a",
+          status: "CLOSED_UNPAID",
+          decline,
+        }),
+      },
+      quote,
+      pending,
+      () => target,
+      () => true,
+      payment,
+    );
+    expect(event).toMatchObject({
+      type: "CHECKOUT_FAILED",
+      unknown: false,
+      invalidateQuote: true,
+      requote: true,
+      decline,
+    });
+    expect(target.removeItem).toHaveBeenCalled();
+  });
+  it("reads a decline without a reason from an older API as UNKNOWN", async () => {
+    const event = await submitGiftCheckout(
+      {
+        createCheckout: vi.fn().mockResolvedValue({
+          checkoutId: "checkout-a",
+          status: "CLOSED_UNPAID",
+        }),
+      },
+      quote,
+      pending,
+      () => storage(),
+      () => true,
+      payment,
+    );
+    expect(event).toMatchObject({
+      type: "CHECKOUT_FAILED",
+      requote: true,
+      decline: { reason: "UNKNOWN", noCaptureConfirmed: false },
+    });
+  });
+});
+
+describe("card decline copy", () => {
+  it.each([
+    [
+      { reason: "ANTIFRAUD", noCaptureConfirmed: true },
+      "Pagamento não aprovado pela análise de segurança.",
+      "Nenhum valor foi cobrado. Se aparecer uma reserva no app do banco, ela é desfeita automaticamente. Tente outro cartão ou pague com Pix.",
+    ],
+    [
+      { reason: "ANTIFRAUD", noCaptureConfirmed: false },
+      "Pagamento não aprovado pela análise de segurança.",
+      "Tente outro cartão ou pague com Pix.",
+    ],
+    [
+      { reason: "CARD_DATA", noCaptureConfirmed: true },
+      "Confira os dados do cartão.",
+      "O número, a validade ou o código de segurança não conferem.",
+    ],
+    [
+      { reason: "ISSUER", noCaptureConfirmed: true },
+      "O banco recusou o pagamento.",
+      "Fale com o banco ou use outro cartão.",
+    ],
+    [
+      { reason: "UNKNOWN", noCaptureConfirmed: true },
+      "O pagamento não foi aprovado.",
+      "Tente novamente, use outro cartão ou pague com Pix.",
+    ],
+  ] as const)("words %o", (decline, title, guidance) => {
+    expect(giftCardDeclineCopy(decline)).toEqual({ title, guidance });
   });
 });

@@ -641,7 +641,9 @@ function GiftRegistryRuntime({
               pending={state.phase === "CREATING" || preparing}
               error={operationError || state.error || undefined}
               notice={state.notice ?? undefined}
+              decline={state.decline}
               onSelectMethod={chooseMethod}
+              onCardEdited={() => dispatch({ type: "CARD_EDITED" })}
               onConfirm={(input) => void checkout(input)}
               onCancel={requestClose}
             />

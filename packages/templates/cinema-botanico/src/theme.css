@@ -41,6 +41,12 @@
     cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
+/* Errors, such as a declined card. Text on the surface: 6.75:1. */
+:root {
+  --template-danger: #9b2a1e;
+  --template-danger-surface: #fbeeeb;
+}
+
 @keyframes template-hero-media-intro {
   from {
     clip-path: inset(3%);

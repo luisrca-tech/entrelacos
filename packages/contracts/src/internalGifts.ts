@@ -712,13 +712,44 @@ export const giftCheckoutPixSchema = z
   })
   .strict();
 export type GiftCheckoutPix = z.infer<typeof giftCheckoutPixSchema>;
+export const giftCardDeclineReasonSchema = z.enum([
+  "ANTIFRAUD",
+  "CARD_DATA",
+  "ISSUER",
+  "UNKNOWN",
+]);
+/**
+ * Why Pagar.me refused a card checkout. `noCaptureConfirmed` is true only when
+ * the charge failed with a refused transaction and nothing was paid.
+ */
+export const giftCardDeclineSchema = z
+  .object({
+    reason: giftCardDeclineReasonSchema,
+    noCaptureConfirmed: z.boolean(),
+  })
+  .strict();
+export type GiftCardDecline = z.infer<typeof giftCardDeclineSchema>;
+/**
+ * Accept value a site sends to receive `decline`. Sites published before it
+ * parse checkout responses strictly, so the API omits the field for them.
+ */
+export const giftCheckoutDeclineMediaType =
+  "application/vnd.entrelacos.card-decline+json";
+export const giftCheckoutDeclineAccept = `application/json, ${giftCheckoutDeclineMediaType}`;
 export const giftCheckoutCreateResultSchema = z
   .object({
     checkoutId: id,
     status: giftCheckoutStateSchema,
     pix: giftCheckoutPixSchema.optional(),
+    decline: giftCardDeclineSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      value.decline === undefined ||
+      (value.status === "CLOSED_UNPAID" && value.pix === undefined),
+    "Only a closed card checkout carries a decline",
+  );
 export type GiftCheckoutCreateResult = z.infer<
   typeof giftCheckoutCreateResultSchema
 >;
@@ -735,6 +766,7 @@ export const giftCheckoutStatusSchema = z
     closedReason: z.enum(["FAILED", "EXPIRED", "CANCELED"]).nullable(),
     mayStartNewAttempt: z.boolean(),
     pix: giftCheckoutPixSchema.nullable(),
+    decline: giftCardDeclineSchema.optional(),
   })
   .strict()
   .refine(
@@ -742,7 +774,9 @@ export const giftCheckoutStatusSchema = z
       value.mayStartNewAttempt === (value.state === "CLOSED_UNPAID") &&
       (value.closedReason !== null) === (value.state === "CLOSED_UNPAID") &&
       (value.pix === null ||
-        (value.method === "PIX" && value.state === "AWAITING_PAYMENT")),
+        (value.method === "PIX" && value.state === "AWAITING_PAYMENT")) &&
+      (value.decline === undefined ||
+        (value.closedReason === "FAILED" && value.method === "CREDIT_CARD")),
     "Contradictory checkout status",
   );
 export type GiftCheckoutStatus = z.infer<typeof giftCheckoutStatusSchema>;

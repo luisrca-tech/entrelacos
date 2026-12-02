@@ -357,10 +357,15 @@ export function createGiftPreviewFetcher(
       if (scenario === "unknown-outcome" || scenario.endsWith("-history"))
         return jsonResponse({ code: "EXTERNAL_OUTCOME_UNKNOWN" }, 409);
       if (inputValue.method === "CREDIT_CARD")
-        return jsonResponse({
-          checkoutId: "gift-preview-checkout",
-          status: scenario === "card-declined" ? "CLOSED_UNPAID" : "RECEIVED",
-        });
+        return jsonResponse(
+          scenario === "card-declined"
+            ? {
+                checkoutId: "gift-preview-checkout",
+                status: "CLOSED_UNPAID",
+                decline: { reason: "ANTIFRAUD", noCaptureConfirmed: true },
+              }
+            : { checkoutId: "gift-preview-checkout", status: "RECEIVED" },
+        );
       return jsonResponse({
         checkoutId: "gift-preview-checkout",
         status: "AWAITING_PAYMENT",

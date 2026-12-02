@@ -557,3 +557,112 @@ describe("Pix checkout form", () => {
     expect(container.textContent).toContain("Gerar Pix");
   });
 });
+
+describe("card decline alert", () => {
+  function alert() {
+    return container.querySelector<HTMLElement>("[data-gift-card-decline]");
+  }
+
+  it("shows the decline as a focused alert right above the pay button", () => {
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    render({
+      decline: { reason: "ANTIFRAUD", noCaptureConfirmed: true },
+    });
+    const box = alert();
+    expect(box?.getAttribute("role")).toBe("alert");
+    expect(box?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(box);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    expect(box?.textContent).toContain(
+      "Pagamento não aprovado pela análise de segurança.",
+    );
+    expect(box?.textContent).toContain("Nenhum valor foi cobrado.");
+    expect(box?.textContent).toContain(
+      "Se aparecer uma reserva no app do banco, ela é desfeita automaticamente.",
+    );
+    const pay = [...container.querySelectorAll("button")].find(
+      (element) => element.getAttribute("type") === "submit",
+    );
+    expect(pay?.textContent).toContain("Pagar");
+    // The alert sits immediately before the pay button in reading order.
+    expect(
+      box && pay
+        ? box.compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING
+        : 0,
+    ).toBeTruthy();
+    expect(box?.nextElementSibling).toBe(pay);
+    // A gray notice is not used for a decline.
+    expect(
+      container.querySelector('[role="status"]')?.textContent ?? "",
+    ).not.toContain("Pagamento não aprovado");
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  });
+
+  it.each([
+    [
+      { reason: "ANTIFRAUD", noCaptureConfirmed: false },
+      "Pagamento não aprovado pela análise de segurança.",
+      "Tente outro cartão ou pague com Pix.",
+    ],
+    [
+      { reason: "CARD_DATA", noCaptureConfirmed: true },
+      "Confira os dados do cartão.",
+      "O número, a validade ou o código de segurança não conferem.",
+    ],
+    [
+      { reason: "ISSUER", noCaptureConfirmed: true },
+      "O banco recusou o pagamento.",
+      "Fale com o banco ou use outro cartão.",
+    ],
+    [
+      { reason: "UNKNOWN", noCaptureConfirmed: true },
+      "O pagamento não foi aprovado.",
+      "Tente novamente, use outro cartão ou pague com Pix.",
+    ],
+  ] as const)("shows the copy for %o", (decline, title, guidance) => {
+    render({ decline });
+    const text = alert()?.textContent ?? "";
+    expect(text).toContain(title);
+    expect(text).toContain(guidance);
+    expect(text).not.toContain("Nenhum valor foi cobrado.");
+  });
+
+  it("switches to Pix from the alert", () => {
+    const onSelectMethod = vi.fn();
+    render({
+      decline: { reason: "ISSUER", noCaptureConfirmed: false },
+      onSelectMethod,
+    });
+    const button = [...(alert()?.querySelectorAll("button") ?? [])].find(
+      (element) => element.textContent?.trim() === "Pagar com Pix",
+    );
+    expect(button?.getAttribute("type")).toBe("button");
+    act(() => button?.click());
+    expect(onSelectMethod).toHaveBeenCalledWith("PIX");
+  });
+
+  it("reports edits to the card and billing fields so the alert can clear", () => {
+    const onCardEdited = vi.fn();
+    render({
+      decline: { reason: "CARD_DATA", noCaptureConfirmed: false },
+      onCardEdited,
+    });
+    type("Nome completo", "Ana");
+    expect(onCardEdited).not.toHaveBeenCalled();
+    for (const [label, value] of [
+      ["Número do cartão", "4000"],
+      ["Nome impresso no cartão", "ANA"],
+      ["Validade", "12/30"],
+      ["CVV", "12"],
+      ["Rua", "Rua A"],
+    ])
+      type(label, value);
+    expect(onCardEdited).toHaveBeenCalledTimes(5);
+  });
+
+  it("shows no alert without a decline", () => {
+    render();
+    expect(alert()).toBeNull();
+  });
+});
