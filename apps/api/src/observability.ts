@@ -28,6 +28,11 @@ export interface ObservabilityEvent {
   providerMessage?: string;
   /** `field.path: message` entries of a provider validation error. */
   providerFields?: string[];
+  /** Opaque payment record id (never a provider or personal reference). */
+  paymentId?: string;
+  shortfallCents?: number;
+  anticipationDays?: number[];
+  predictedAnticipationDays?: number[];
 }
 
 export type ObservabilitySink = (event: ObservabilityEvent) => void;
@@ -66,6 +71,10 @@ const ALLOWED_FIELDS = [
   "providerCode",
   "providerMessage",
   "providerFields",
+  "paymentId",
+  "shortfallCents",
+  "anticipationDays",
+  "predictedAnticipationDays",
 ] as const satisfies readonly (keyof ObservabilityEvent)[];
 
 const TOKEN_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
@@ -158,11 +167,24 @@ function nonNegativeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
+/** Up to 12 non-negative day counts (one per installment). */
+function dayList(value: unknown): number[] | undefined {
+  return Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= 12 &&
+    value.every((day) => nonNegativeInteger(day) !== undefined)
+    ? [...value]
+    : undefined;
+}
 function safeFieldValue(
   field: keyof ObservabilityEvent,
   value: unknown,
-): string | number | string[] | undefined {
+): string | number | string[] | number[] | undefined {
   if (field === "providerFields") return providerFields(value);
+  if (field === "anticipationDays" || field === "predictedAnticipationDays")
+    return dayList(value);
+  if (field === "shortfallCents") return nonNegativeInteger(value);
+  if (field === "paymentId") return boundedUuid(value) ?? boundedToken(value);
   if (field === "providerMessage")
     return redactProviderText(value, PROVIDER_MESSAGE_LIMIT) || undefined;
   if (field === "timestamp") {
@@ -213,7 +235,7 @@ export function sanitizeObservabilityEvent(input: unknown): ObservabilityEvent {
   const source = input as Record<string, unknown>;
   const output: ObservabilityEvent = {};
   for (const field of ALLOWED_FIELDS) {
-    let value: string | number | string[] | undefined;
+    let value: string | number | string[] | number[] | undefined;
     try {
       value = safeFieldValue(field, source[field]);
     } catch {

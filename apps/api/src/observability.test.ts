@@ -14,6 +14,34 @@ function forbiddenValue(label: string): string {
 }
 
 describe("safe observability", () => {
+  it("keeps card settlement shortfall fields: an opaque payment id, cents and day lists", () => {
+    expect(
+      sanitizeObservabilityEvent({
+        level: "warn",
+        event: "card_settlement_couple_shortfall",
+        paymentId: "0f8fad5b-d9cb-469f-a165-70867728950e",
+        shortfallCents: 3,
+        anticipationDays: [32, 60],
+        predictedAnticipationDays: [32, 60],
+      }),
+    ).toEqual({
+      level: "warn",
+      event: "card_settlement_couple_shortfall",
+      paymentId: "0f8fad5b-d9cb-469f-a165-70867728950e",
+      shortfallCents: 3,
+      anticipationDays: [32, 60],
+      predictedAnticipationDays: [32, 60],
+    });
+    expect(
+      sanitizeObservabilityEvent({
+        paymentId: "guest@example.test",
+        shortfallCents: -1,
+        anticipationDays: [32, "x"],
+        predictedAnticipationDays: Array.from({ length: 13 }, () => 1),
+      }),
+    ).toEqual({});
+  });
+
   it("keeps only allowlisted scalar fields and drops nested forbidden values", () => {
     const forbiddenPhone = ["+55", "11", "9", "99999999"].join("");
     const forbiddenPassword = forbiddenValue("password");
