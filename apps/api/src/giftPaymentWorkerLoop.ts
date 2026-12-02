@@ -2,6 +2,7 @@ import type {
   GiftPaymentWorker,
   GiftPaymentWorkerResult,
 } from "./giftPaymentWorker";
+import { logObservabilityEvent } from "./observability";
 
 export interface GiftPaymentWorkerLoopOptions {
   worker: GiftPaymentWorker;
@@ -36,24 +37,126 @@ const nonProgressKinds: readonly GiftPaymentWorkerResult["kind"][] = [
   "UNRESOLVED",
 ];
 
+const failureKinds: readonly GiftPaymentWorkerResult["kind"][] = [
+  "CLAIM_FAILED",
+  "UNRESOLVED",
+];
+
 /**
  * Merges concurrent steps into one loop result. Precedence: progress, then a
  * deferred item (also progress, but it consults the schedule), then a
  * failure (a rejected step counts as a failed claim), then IDLE.
+ *
+ * `auxiliary` steps (the card release and anticipation checks) count only
+ * when they make progress: their failures never back off the payment queues.
  */
 export function combineGiftPaymentWorkerResults(
   results: readonly PromiseSettledResult<GiftPaymentWorkerResult>[],
+  auxiliary: readonly PromiseSettledResult<GiftPaymentWorkerResult>[] = [],
 ): GiftPaymentWorkerResult {
-  const completed = results.map((result) =>
-    result.status === "fulfilled"
-      ? result.value
-      : ({ kind: "CLAIM_FAILED" } as const),
-  );
+  const completed = [
+    ...results.map((result) =>
+      result.status === "fulfilled"
+        ? result.value
+        : ({ kind: "CLAIM_FAILED" } as const),
+    ),
+    ...auxiliary
+      .filter(
+        (result): result is PromiseFulfilledResult<GiftPaymentWorkerResult> =>
+          result.status === "fulfilled" &&
+          !failureKinds.includes(result.value.kind),
+      )
+      .map((result) => result.value),
+  ];
   return (
     completed.find(({ kind }) => !nonProgressKinds.includes(kind)) ??
     completed.find(({ kind }) => kind === "RETRY") ??
     completed.find(({ kind }) => kind !== "IDLE") ?? { kind: "IDLE" }
   );
+}
+
+/**
+ * The earliest deadline. A failed primary read (inbox, reconciliation)
+ * rejects as before; a failed auxiliary read is reported and ignored, so it
+ * never hides the payment queues' deadlines.
+ */
+export function combineGiftPaymentDeadlines(
+  primary: readonly PromiseSettledResult<number | null>[],
+  auxiliary: readonly PromiseSettledResult<number | null>[],
+  onAuxiliaryFailure: (reason: unknown) => void,
+): number | null {
+  const due: number[] = [];
+  for (const result of primary) {
+    if (result.status === "rejected") throw result.reason;
+    if (result.value !== null) due.push(result.value);
+  }
+  for (const result of auxiliary) {
+    if (result.status === "rejected") {
+      try {
+        onAuxiliaryFailure(result.reason);
+      } catch {
+        /* Reporting never changes the schedule. */
+      }
+    } else if (result.value !== null) due.push(result.value);
+  }
+  return due.length ? Math.min(...due) : null;
+}
+
+/** An auxiliary queue whose claim failed is retried after this delay. */
+export const AUXILIARY_QUEUE_RETRY_MS = 60_000;
+
+/**
+ * Wraps an auxiliary queue so a failed or rejected claim never rejects into
+ * the loop, and its overdue deadline (the row it could not claim) waits
+ * AUXILIARY_QUEUE_RETRY_MS instead of driving the loop's backoff.
+ */
+export function isolateAuxiliaryQueue(
+  queue: {
+    processNext(): Promise<GiftPaymentWorkerResult>;
+    nextDueAt(): Promise<number | null>;
+  },
+  options: {
+    /** Queue name for the PII-free failure log. */
+    queue?: string;
+    observe?(event: {
+      level: "warn";
+      event: "check_queue_claim_failed";
+      operation: string;
+      errorCode: GiftPaymentWorkerResult["kind"];
+    }): void;
+  } = {},
+) {
+  let failed = false;
+  return {
+    async processNext(): Promise<GiftPaymentWorkerResult> {
+      let result: GiftPaymentWorkerResult;
+      try {
+        result = await queue.processNext();
+      } catch {
+        result = { kind: "CLAIM_FAILED" };
+      }
+      failed = failureKinds.includes(result.kind);
+      if (failed) {
+        try {
+          (options.observe ?? logObservabilityEvent)({
+            level: "warn",
+            event: "check_queue_claim_failed",
+            operation: options.queue ?? "check_queue",
+            errorCode: result.kind,
+          });
+        } catch {
+          /* Logging never changes the loop. */
+        }
+      }
+      return result;
+    },
+    async nextDueAt(): Promise<number | null> {
+      const dueAt = await queue.nextDueAt();
+      return failed && dueAt !== null
+        ? Math.max(dueAt, Date.now() + AUXILIARY_QUEUE_RETRY_MS)
+        : dueAt;
+    },
+  };
 }
 
 function releaseWait(run: OwnedRun) {

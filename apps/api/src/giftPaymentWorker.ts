@@ -6,6 +6,7 @@ import type { GiftCheckoutIdentity } from "./giftCheckouts";
 import type { GiftPaymentInboxClaim } from "./giftPaymentInboxRepository";
 import type { GiftPaymentPostingRepository } from "./giftPaymentPostingRepository";
 import { GIFT_PAYMENT_RECONCILE_AFTER_MS } from "./giftPaymentReconciliation";
+import { logObservabilityEvent } from "./observability";
 import { PagarmeRejectedError } from "./pagarmeHttpClient";
 import type {
   PagarmeOrderClient,
@@ -66,10 +67,38 @@ export interface GiftPaymentWorkerOptions {
   posting: GiftPaymentPostingRepository;
   /** Re-reads the recipient (GET /recipients/{id}) and stores its state. */
   refreshReceiving?(siteId: string): Promise<void>;
+  /**
+   * Makes the account's automatic anticipation check due now; called after
+   * a `recipient.updated` is handled.
+   */
+  scheduleAnticipationCheck?(account: {
+    siteId: string;
+    accountId: string;
+    environment: "sandbox" | "live";
+  }): Promise<void>;
+  /** Receives PII-free operational events; defaults to the structured log. */
+  observe?(event: {
+    level: "warn";
+    event: "anticipation_check_schedule_failed";
+    operation: "scheduleAnticipationCheck";
+    siteId: string;
+    errorCode: "ANTICIPATION_CHECK_UNAVAILABLE";
+  }): void;
   now(): Date;
 }
 
 export type { GiftCheckoutIdentity };
+
+/** Postgres `undefined_table` (SQLSTATE 42P01), possibly wrapped by Drizzle. */
+function isUndefinedTable(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (typeof current !== "object" || current === null) return false;
+    if ((current as { code?: unknown }).code === "42P01") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
 
 class Deferred extends Error {
   constructor(readonly code: string) {
@@ -155,6 +184,32 @@ export function createGiftPaymentWorker(
           await options.refreshReceiving(claim.siteId);
         } catch {
           throw new Deferred("PROVIDER_READ_UNAVAILABLE");
+        }
+        if (options.scheduleAnticipationCheck) {
+          // Only a missing table (API deployed before migration 0034) is
+          // skipped, so the event never retries or dead-letters for it; any
+          // other failure retries the event as before.
+          try {
+            await options.scheduleAnticipationCheck({
+              siteId: claim.siteId,
+              accountId: claim.accountId,
+              environment: claim.environment,
+            });
+          } catch (error) {
+            if (!isUndefinedTable(error))
+              throw new Deferred("ANTICIPATION_CHECK_UNAVAILABLE");
+            try {
+              (options.observe ?? logObservabilityEvent)({
+                level: "warn",
+                event: "anticipation_check_schedule_failed",
+                operation: "scheduleAnticipationCheck",
+                siteId: claim.siteId,
+                errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
+              });
+            } catch {
+              /* Logging never changes the event outcome. */
+            }
+          }
         }
         await options.inbox.complete(claim, null);
         return { kind: "OBSERVED" };

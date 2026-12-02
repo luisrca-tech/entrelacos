@@ -11,6 +11,16 @@ How the API takes guest payments through Pagar.me v5, what the operator configur
 | `PAGARME_PLATFORM_RECIPIENT_ID` | `rp_…` of the Entrelaços default recipient. It is the `liable` recipient on every split. |
 | `PAGARME_WEBHOOK_BASIC_USER` / `PAGARME_WEBHOOK_BASIC_PASSWORD` | Credentials Pagar.me sends on each webhook. Password: 32+ random printable characters, different per environment (`openssl rand -base64 36`). Only a sha256 of `user:password` stays in memory. |
 | `PAGARME_BACKGROUND_PROCESSING` | `true` runs the payment worker outside production too. |
+| `CARD_SETTLEMENT_ALERTS_ENABLED` | `true` lets the card release and anticipation checks open `ANTICIPATION_DENIED` alerts. Default `false`: the checks still run and record states, but open no alert. Enable it only after a real anticipated payable confirmed the classifier. |
+
+## Card release and anticipation checks
+
+Pagar.me v5 sends no payable or anticipation webhook, so the payment worker loop checks them on a schedule (no extra cron or service). Two queues share the loop and its `nextDueAt`:
+
+- `gift_card_settlement`: one row per credited card charge, created in the transaction that posts the credit (in a savepoint: a failure never undoes the credit, and a catch-up sweep adds missing rows on the worker's first cycle, then again no sooner than 6 h after a success or 10 min after a failure, as the loop wakes up). `expected_release_on` is the São Paulo capture date + 2 business days (Mon–Fri, no holidays). The first read is `GET /payables?recipient_id=&charge_id=&size=100` at 10:00 (São Paulo) on that date. All couple payables dated on or before it plus 1 business day (holiday tolerance): `ANTICIPATED`, read again at 18:00 on the latest payment date to confirm `paid` (`RELEASED`). Any payable later than that, still late after 2 more business-day reads: `NOT_ANTICIPATED`, alert `ANTICIPATION_DENIED` (`details.reason = PAYABLE_NOT_ANTICIPATED`) and a recipient check. Provider errors back off 1 h, 6 h, then 24 h; 7 days without a valid read alert `CHECK_UNAVAILABLE`.
+- `receiving_anticipation_check`: one row per Pagar.me account, due 5 minutes after the recipient is created or reconciled and again on each `recipient.updated`. It expects `automatic_anticipation_settings` = enabled, type `1025`, delay `1`, volume 100% (or absent). The PATCH is re-sent (retries at 1 h, 6 h, 24 h) only when our own PATCH failed; any other divergence is `MISMATCH` with `reason = RECIPIENT_SETTINGS_MISMATCH` and nothing is sent.
+
+Alerts open only with `CARD_SETTLEMENT_ALERTS_ENABLED=true`, at most one open per environment, kind and charge (or recipient). The tables hold only ids, amounts, dates, statuses and settings.
 
 ## Webhook setup
 

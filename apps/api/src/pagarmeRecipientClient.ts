@@ -100,7 +100,26 @@ export interface PagarmeRecipient {
     /** Matches the withdrawal preview mask: `Conta **** 1234`. */
     readonly maskedAccount: string;
   } | null;
+  /**
+   * `automatic_anticipation_settings`; null when Pagar.me sent none. A field
+   * that cannot be read is null, so a check sees a divergence instead of the
+   * recipient read failing.
+   */
+  readonly automaticAnticipation?: PagarmeAutomaticAnticipation | null;
 }
+
+export interface PagarmeAutomaticAnticipation {
+  readonly enabled: boolean | null;
+  readonly type: string | null;
+  /** Days; Pagar.me may send it as a numeric string. */
+  readonly delay: number | null;
+  readonly volumePercentage: number | null;
+}
+
+/** A created recipient, and whether the anticipation PATCH that follows applied. */
+export type PagarmeCreatedRecipient = PagarmeRecipient & {
+  readonly anticipationApplied: boolean;
+};
 
 export interface PagarmeRecipientKyc {
   /** Null when Pagar.me sent no `kyc_details`. */
@@ -122,6 +141,9 @@ export interface PagarmeWithdrawal {
 
 export interface PagarmePayable {
   readonly id: string;
+  readonly recipientId: string | null;
+  /** `credit` for a sale payable; null when Pagar.me sent no type. */
+  readonly type: string | null;
   readonly status: string;
   readonly amountCents: number;
   readonly feeCents: number;
@@ -145,7 +167,7 @@ export interface PagarmeRecipientClient {
     code: string,
     input: PagarmeRecipientInput,
     attempt?: number,
-  ): Promise<PagarmeRecipient>;
+  ): Promise<PagarmeCreatedRecipient>;
   getRecipient(recipientId: string): Promise<PagarmeRecipient>;
   /**
    * Reads every recipient (GET only) and returns the one created with this
@@ -176,6 +198,12 @@ export interface PagarmeRecipientClient {
     recipientId: string,
     createdSince: string,
   ): Promise<PagarmeWithdrawal[]>;
+  /**
+   * One page (`size=100`) of the recipient's payables, optionally of one
+   * charge. A page with a forward cursor is refused: one charge never has
+   * that many payables. Only this recipient's credit payables (or untyped
+   * ones) are returned.
+   */
   listPayables(
     recipientId: string,
     filter?: { chargeId?: string },
@@ -347,6 +375,36 @@ function readKyc(value: unknown): PagarmeRecipientKyc {
   });
 }
 
+function optionalNumber(value: unknown): number | null {
+  const parsed =
+    typeof value === "string" && /^\d{1,6}$/.test(value)
+      ? Number(value)
+      : value;
+  return Number.isSafeInteger(parsed) && (parsed as number) >= 0
+    ? (parsed as number)
+    : null;
+}
+
+/** Reads `automatic_anticipation_settings` without ever failing the read. */
+function readAutomaticAnticipation(
+  value: unknown,
+): PagarmeAutomaticAnticipation | null {
+  if (value === null || value === undefined) return null;
+  const raw =
+    typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  return Object.freeze({
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : null,
+    type:
+      typeof raw.type === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(raw.type)
+        ? raw.type
+        : null,
+    delay: optionalNumber(raw.delay),
+    volumePercentage: optionalNumber(raw.volume_percentage),
+  });
+}
+
 function readRecipient(value: unknown): PagarmeRecipient {
   const raw = record(value);
   const status = text(raw.status, 64);
@@ -375,6 +433,9 @@ function readRecipient(value: unknown): PagarmeRecipient {
           ),
         })
       : null,
+    automaticAnticipation: readAutomaticAnticipation(
+      raw.automatic_anticipation_settings,
+    ),
   });
 }
 
@@ -443,6 +504,9 @@ function createdAt(value: unknown): number {
   const raw = record(value);
   return Date.parse(instant(raw.date_created ?? raw.created_at));
 }
+
+/** One charge has a handful of payables; a cursor beyond this page is refused. */
+const PAYABLE_PAGE_SIZE = 100;
 
 /** GET /transfers answers at most this many items per page. */
 const TRANSFER_PAGE_SIZE = 1_000;
@@ -637,8 +701,11 @@ export function createPagarmeRecipientClient(
             body.register_information.document)
       )
         return invalid();
-      await client.applyAutomaticAnticipation(recipient.id, recipientCode);
-      return recipient;
+      const anticipationApplied = await client.applyAutomaticAnticipation(
+        recipient.id,
+        recipientCode,
+      );
+      return Object.freeze({ ...recipient, anticipationApplied });
     },
     async applyAutomaticAnticipation(recipientId, recipientCode) {
       const notApplied = (
@@ -859,29 +926,59 @@ export function createPagarmeRecipientClient(
       const query = new URLSearchParams({ recipient_id: id });
       if (filter.chargeId !== undefined)
         query.set("charge_id", providerId(["ch"])(filter.chargeId));
+      // `page` is deprecated: `size` plus `paging.forward_cursor` paginate
+      // (https://docs.pagar.me/reference/retornando-receb%C3%ADveis.md).
+      query.set("size", String(PAYABLE_PAGE_SIZE));
       const raw = record(await http.request("GET", `/payables?${query}`));
       if (!Array.isArray(raw.data)) return invalid();
-      return raw.data.map((item) => {
+      const paging = raw.paging;
+      if (
+        paging !== undefined &&
+        paging !== null &&
+        record(paging).forward_cursor !== undefined &&
+        record(paging).forward_cursor !== null
+      )
+        return invalid();
+      const payables: PagarmePayable[] = [];
+      for (const item of raw.data) {
         const payable = record(item);
-        if (payable.recipient_id !== undefined && payable.recipient_id !== id)
-          return invalid();
-        return Object.freeze({
-          id: String(code(String(payable.id))),
-          status: text(payable.status, 64),
-          amountCents: Number.isSafeInteger(payable.amount)
-            ? (payable.amount as number)
-            : invalid(),
-          feeCents: cents(payable.fee ?? 0),
-          anticipationFeeCents: cents(payable.anticipation_fee ?? 0),
-          installment: Number.isSafeInteger(payable.installment)
-            ? (payable.installment as number)
-            : null,
-          chargeId:
-            typeof payable.charge_id === "string" ? payable.charge_id : null,
-          paymentDate:
-            payable.payment_date == null ? null : instant(payable.payment_date),
-        });
-      });
+        const owner =
+          payable.recipient_id === undefined || payable.recipient_id === null
+            ? null
+            : readPagarmeRecipientId(payable.recipient_id);
+        const type =
+          payable.type === undefined || payable.type === null
+            ? null
+            : text(payable.type, 64);
+        if (
+          (owner !== null && owner !== id) ||
+          (type !== null && type !== "credit")
+        )
+          continue;
+        payables.push(
+          Object.freeze({
+            id: String(code(String(payable.id))),
+            recipientId: owner ?? id,
+            type,
+            status: text(payable.status, 64),
+            amountCents: Number.isSafeInteger(payable.amount)
+              ? (payable.amount as number)
+              : invalid(),
+            feeCents: cents(payable.fee ?? 0),
+            anticipationFeeCents: cents(payable.anticipation_fee ?? 0),
+            installment: Number.isSafeInteger(payable.installment)
+              ? (payable.installment as number)
+              : null,
+            chargeId:
+              typeof payable.charge_id === "string" ? payable.charge_id : null,
+            paymentDate:
+              payable.payment_date == null
+                ? null
+                : instant(payable.payment_date),
+          }),
+        );
+      }
+      return payables;
     },
   };
   return Object.freeze(client);

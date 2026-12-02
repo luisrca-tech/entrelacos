@@ -4,10 +4,13 @@ import type {
   GiftPaymentWorkerResult,
 } from "./giftPaymentWorker";
 import {
+  AUXILIARY_QUEUE_RETRY_MS,
+  combineGiftPaymentDeadlines,
   combineGiftPaymentWorkerResults,
   createGiftPaymentWorkerLoop,
   type GiftPaymentWorkerLoop,
   type GiftPaymentWorkerLoopOptions,
+  isolateAuxiliaryQueue,
 } from "./giftPaymentWorkerLoop";
 
 function deferred<T>() {
@@ -852,5 +855,155 @@ describe("combined payment worker step", () => {
     },
   ] as const)("reports $kind for $name", ({ results, kind }) => {
     expect(combineGiftPaymentWorkerResults(results)).toEqual({ kind });
+  });
+});
+
+describe("auxiliary check queues", () => {
+  const fulfilled = <T>(value: T) =>
+    ({ status: "fulfilled", value }) as const satisfies PromiseSettledResult<T>;
+  const rejected = {
+    status: "rejected",
+    reason: new Error("relation does not exist"),
+  } as const satisfies PromiseSettledResult<never>;
+
+  it("ignores failures of the auxiliary queues when combining results", () => {
+    expect(
+      combineGiftPaymentWorkerResults(
+        [fulfilled({ kind: "IDLE" }), fulfilled({ kind: "IDLE" })],
+        [rejected, fulfilled({ kind: "CLAIM_FAILED" })],
+      ),
+    ).toEqual({ kind: "IDLE" });
+    expect(
+      combineGiftPaymentWorkerResults(
+        [fulfilled({ kind: "IDLE" }), fulfilled({ kind: "IDLE" })],
+        [fulfilled({ kind: "OBSERVED" }), rejected],
+      ),
+    ).toEqual({ kind: "OBSERVED" });
+    // Inbox and reconciliation keep their semantics.
+    expect(
+      combineGiftPaymentWorkerResults(
+        [rejected, fulfilled({ kind: "IDLE" })],
+        [fulfilled({ kind: "IDLE" })],
+      ),
+    ).toEqual({ kind: "CLAIM_FAILED" });
+  });
+
+  it("drops a failed auxiliary deadline but propagates a failed primary one", () => {
+    const onAuxiliaryFailure = vi.fn();
+    expect(
+      combineGiftPaymentDeadlines(
+        [fulfilled(500), fulfilled(null)],
+        [rejected, fulfilled(300)],
+        onAuxiliaryFailure,
+      ),
+    ).toBe(300);
+    expect(onAuxiliaryFailure).toHaveBeenCalledOnce();
+    expect(
+      combineGiftPaymentDeadlines([fulfilled(null)], [rejected], () => {}),
+    ).toBeNull();
+    expect(() =>
+      combineGiftPaymentDeadlines([rejected], [fulfilled(1)], () => {}),
+    ).toThrow("relation does not exist");
+  });
+
+  it("logs a failed or rejected auxiliary claim without personal data", async () => {
+    const observe = vi.fn();
+    const isolated = isolateAuxiliaryQueue(
+      {
+        processNext: vi
+          .fn<() => Promise<{ kind: "CLAIM_FAILED" | "IDLE" }>>()
+          .mockResolvedValueOnce({ kind: "CLAIM_FAILED" })
+          .mockRejectedValueOnce(new Error("relation does not exist"))
+          .mockResolvedValue({ kind: "IDLE" }),
+        nextDueAt: async () => null,
+      },
+      { queue: "card_settlement", observe },
+    );
+    await isolated.processNext();
+    await isolated.processNext();
+    await isolated.processNext();
+    expect(observe.mock.calls).toEqual([
+      [
+        {
+          level: "warn",
+          event: "check_queue_claim_failed",
+          operation: "card_settlement",
+          errorCode: "CLAIM_FAILED",
+        },
+      ],
+      [
+        {
+          level: "warn",
+          event: "check_queue_claim_failed",
+          operation: "card_settlement",
+          errorCode: "CLAIM_FAILED",
+        },
+      ],
+    ]);
+  });
+
+  it("defers the deadline of an auxiliary queue whose last claim failed", async () => {
+    const now = Date.now();
+    const queue = {
+      processNext: vi
+        .fn<() => Promise<{ kind: "IDLE" | "CLAIM_FAILED" }>>()
+        .mockResolvedValueOnce({ kind: "CLAIM_FAILED" })
+        .mockResolvedValue({ kind: "IDLE" }),
+      nextDueAt: vi.fn(async () => now - 1_000),
+    };
+    const isolated = isolateAuxiliaryQueue(queue);
+    expect(await isolated.processNext()).toEqual({ kind: "CLAIM_FAILED" });
+    expect(await isolated.nextDueAt()).toBeGreaterThanOrEqual(
+      now + AUXILIARY_QUEUE_RETRY_MS,
+    );
+    await isolated.processNext();
+    expect(await isolated.nextDueAt()).toBe(now - 1_000);
+  });
+
+  describe("in the loop", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("honors the inbox deadline without backing off when only a new queue fails", async () => {
+      const inboxDueAt = Date.now() + 70;
+      const inbox = vi.fn(async () => ({ kind: "IDLE" as const }));
+      const failing = isolateAuxiliaryQueue({
+        processNext: async () => {
+          throw new Error("relation does not exist");
+        },
+        nextDueAt: async () => {
+          throw new Error("relation does not exist");
+        },
+      });
+      const loop = createGiftPaymentWorkerLoop({
+        worker: {
+          async processNextReceivedPayment() {
+            return combineGiftPaymentWorkerResults(
+              await Promise.allSettled([inbox()]),
+              await Promise.allSettled([failing.processNext()]),
+            );
+          },
+        },
+        async nextDueAt() {
+          return combineGiftPaymentDeadlines(
+            await Promise.allSettled([Promise.resolve(inboxDueAt)]),
+            await Promise.allSettled([failing.nextDueAt()]),
+            () => {},
+          );
+        },
+        idleDelayMs: 1_000,
+        retryDelayMs: 20,
+        maxRetryDelayMs: 500,
+      });
+      loop.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(inbox).toHaveBeenCalledTimes(1);
+      // A backoff would run the next cycle after 20 ms.
+      await vi.advanceTimersByTimeAsync(60);
+      expect(inbox).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(inbox).toHaveBeenCalledTimes(2);
+      await loop.stop();
+    });
   });
 });

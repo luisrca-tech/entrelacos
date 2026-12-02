@@ -1,0 +1,197 @@
+import {
+  addSaoPauloBusinessDays,
+  saoPauloCivilDate,
+  saoPauloInstant,
+} from "./businessCalendar";
+
+/**
+ * Release check of one card charge for the couple recipient (Pagar.me has no
+ * payable or anticipation webhook, so the check is scheduled).
+ *
+ * The decision is by date (D3): the charge counts as anticipated when every
+ * couple payable is due on or before `expectedReleaseOn` + 1 business day
+ * (the holiday tolerance). `anticipation_fee`
+ * is kept only as evidence because its meaning for type 1025 is undocumented.
+ */
+export const cardSettlementStates = [
+  "SCHEDULED",
+  "ANTICIPATED",
+  "NOT_ANTICIPATED",
+  "RELEASED",
+] as const;
+export type CardSettlementState = (typeof cardSettlementStates)[number];
+
+/** Business days between the capture and the promised release (D4). */
+export const CARD_RELEASE_BUSINESS_DAYS = 2;
+/** Late reads before a denial, for payables that may still be anticipated. */
+export const CARD_SETTLEMENT_LATE_READS = 2;
+/** Business days past the expected date still counted as anticipated. */
+const HOLIDAY_TOLERANCE_DAYS = 1;
+const FIRST_CHECK_HOUR = 10;
+const PAID_CHECK_HOUR = 18;
+const HOUR_MS = 3_600_000;
+/** A check whose target already passed waits this long instead. */
+const OVERDUE_RETRY_MS = 6 * HOUR_MS;
+export const CARD_SETTLEMENT_UNAVAILABLE_AFTER_MS = 7 * 24 * HOUR_MS;
+
+/** Payable statuses documented by GET /payables. */
+const knownStatuses = new Set(["paid", "waiting_funds"]);
+
+export interface CardSettlementPayable {
+  readonly recipientId: string | null;
+  readonly type: string | null;
+  readonly status: string;
+  readonly amountCents: number;
+  readonly feeCents: number;
+  readonly anticipationFeeCents: number;
+  readonly installment: number | null;
+  /** ISO instant; read on its São Paulo date. */
+  readonly paymentDate: string | null;
+}
+
+export interface CardSettlementSnapshot {
+  readonly state: CardSettlementState;
+  readonly recipientReference: string;
+  /** `YYYY-MM-DD` São Paulo civil date. */
+  readonly expectedReleaseOn: string;
+  /** Valid reads already recorded. */
+  readonly attempts: number;
+  /** Couple net credited for the charge (`recipient_net_cents`). */
+  readonly recipientNetCents: number;
+  /** Anticipation the couple split carries (`anticipation_cents`). */
+  readonly anticipationCents: number;
+}
+
+/** Only amounts, dates and statuses: no personal data. */
+export interface CardSettlementInstallment {
+  readonly installment: number;
+  readonly amountCents: number;
+  readonly anticipationFeeCents: number;
+  readonly paymentOn: string;
+  readonly status: string;
+}
+
+interface Read {
+  readonly installments: readonly CardSettlementInstallment[];
+  readonly anticipationFeeCents: number;
+  readonly latestPaymentOn: string;
+}
+
+export type CardSettlementClassification =
+  | ({ kind: "RELEASED"; releasedOn: string } & Read)
+  | ({ kind: "ANTICIPATED"; nextCheckAt: Date } & Read)
+  /** Still SCHEDULED: read again on the next business day. */
+  | ({ kind: "DELAYED"; nextCheckAt: Date } & Read)
+  | ({ kind: "NOT_ANTICIPATED"; nextCheckAt: Date } & Read)
+  /** Empty list, unknown status or amount: the state is left unchanged. */
+  | { kind: "UNRECOGNIZED" };
+
+/** The expected release date: capture date in São Paulo + 2 business days. */
+export function expectedCardReleaseOn(capturedAt: Date): string {
+  return addSaoPauloBusinessDays(capturedAt, CARD_RELEASE_BUSINESS_DAYS);
+}
+
+/** First check: 10:00 in São Paulo on the expected release date. */
+export function firstCardSettlementCheckAt(expectedReleaseOn: string): Date {
+  return saoPauloInstant(expectedReleaseOn, FIRST_CHECK_HOUR);
+}
+
+/** Provider error backoff: 1 h, then 6 h, then every 24 h. */
+export function cardSettlementErrorDelayMs(
+  errorSince: Date,
+  now: Date,
+): number {
+  const elapsed = now.getTime() - errorSince.getTime();
+  if (elapsed < HOUR_MS) return HOUR_MS;
+  if (elapsed < 7 * HOUR_MS) return 6 * HOUR_MS;
+  return 24 * HOUR_MS;
+}
+
+function notBefore(target: Date, now: Date): Date {
+  return target.getTime() > now.getTime()
+    ? target
+    : new Date(now.getTime() + OVERDUE_RETRY_MS);
+}
+
+function paymentOn(value: string | null): string | null {
+  if (value === null) return null;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? saoPauloCivilDate(parsed) : null;
+}
+
+/**
+ * Classifies the payables of one charge. Only the couple's credit payables
+ * count (another recipient's or a refund payable is ignored). Pure: the caller
+ * persists the result.
+ */
+export function classifyCardSettlement(
+  snapshot: CardSettlementSnapshot,
+  payables: readonly CardSettlementPayable[],
+  now: Date,
+): CardSettlementClassification {
+  const relevant = payables.filter(
+    (payable) =>
+      payable.recipientId === snapshot.recipientReference &&
+      (payable.type === null || payable.type === "credit"),
+  );
+  if (!relevant.length) return { kind: "UNRECOGNIZED" };
+  const installments: CardSettlementInstallment[] = [];
+  let totalCents = 0;
+  let anticipationFeeCents = 0;
+  for (const [index, payable] of relevant.entries()) {
+    const on = paymentOn(payable.paymentDate);
+    if (on === null || !knownStatuses.has(payable.status))
+      return { kind: "UNRECOGNIZED" };
+    totalCents += payable.amountCents;
+    anticipationFeeCents += payable.anticipationFeeCents;
+    installments.push({
+      installment: payable.installment ?? index + 1,
+      amountCents: payable.amountCents,
+      anticipationFeeCents: payable.anticipationFeeCents,
+      paymentOn: on,
+      status: payable.status,
+    });
+  }
+  // The couple split is net + anticipation; a payable may also show the
+  // amount already net of the anticipation.
+  if (
+    totalCents !== snapshot.recipientNetCents &&
+    totalCents !== snapshot.recipientNetCents + snapshot.anticipationCents
+  )
+    return { kind: "UNRECOGNIZED" };
+  installments.sort((left, right) => left.installment - right.installment);
+  const latestPaymentOn = installments
+    .map((item) => item.paymentOn)
+    .reduce((latest, on) => (on > latest ? on : latest));
+  const read: Read = {
+    installments,
+    anticipationFeeCents,
+    latestPaymentOn,
+  };
+  if (installments.every((item) => item.status === "paid"))
+    return { kind: "RELEASED", releasedOn: latestPaymentOn, ...read };
+  const confirmPaidAt = notBefore(
+    saoPauloInstant(latestPaymentOn, PAID_CHECK_HOUR),
+    now,
+  );
+  // Holidays are not modelled: one business day past the expected date is
+  // still the anticipated term (D4), so it is never denied.
+  if (
+    latestPaymentOn <=
+    addSaoPauloBusinessDays(snapshot.expectedReleaseOn, HOLIDAY_TOLERANCE_DAYS)
+  )
+    return { kind: "ANTICIPATED", nextCheckAt: confirmPaidAt, ...read };
+  if (
+    snapshot.state !== "NOT_ANTICIPATED" &&
+    snapshot.attempts < CARD_SETTLEMENT_LATE_READS
+  )
+    return {
+      kind: "DELAYED",
+      nextCheckAt: saoPauloInstant(
+        addSaoPauloBusinessDays(now, 1),
+        FIRST_CHECK_HOUR,
+      ),
+      ...read,
+    };
+  return { kind: "NOT_ANTICIPATED", nextCheckAt: confirmPaidAt, ...read };
+}

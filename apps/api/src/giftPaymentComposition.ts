@@ -8,6 +8,12 @@ import type { DatabaseConnection } from "@entrelacos/database";
 import { receivingAccount, site } from "@entrelacos/database/schema";
 import { and, eq } from "drizzle-orm";
 import type { ApiOptions } from "./app";
+import {
+  createCardSettlementCatchUp,
+  createCardSettlementProcessor,
+  createCardSettlementStore,
+  sweepMissingCardSettlements,
+} from "./cardSettlementRepository";
 import { createGiftCheckoutRepository } from "./giftCheckoutRepository";
 import { createGiftCheckoutService } from "./giftCheckouts";
 import { platformTariffPolicy, quoteGiftPurchaseAmounts } from "./giftMoney";
@@ -20,8 +26,10 @@ import { createGiftPaymentPostingRepository } from "./giftPaymentPostingReposito
 import { createGiftPaymentReconciliation } from "./giftPaymentReconciliation";
 import { createGiftPaymentWorker } from "./giftPaymentWorker";
 import {
+  combineGiftPaymentDeadlines,
   combineGiftPaymentWorkerResults,
   createGiftPaymentWorkerLoop,
+  isolateAuxiliaryQueue,
 } from "./giftPaymentWorkerLoop";
 import { previewGiftPricing } from "./giftPricingPreview";
 import { findPublishedGiftForQuote } from "./giftQuoteLookup";
@@ -34,12 +42,18 @@ import {
 import { allowsLiveSite } from "./liveSitePolicy";
 import { logObservabilityEvent } from "./observability";
 import { createPagarmeOrderClient } from "./pagarmeOrderClient";
+import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
 import { createPagarmeWebhookReceiver } from "./pagarmeWebhook";
 import {
   loadReceivingContext,
   loadReceivingContextInTransaction,
   readReceivingReadiness,
 } from "./receivingRepository";
+import {
+  createRecipientAnticipationCheckProcessor,
+  createRecipientAnticipationCheckStore,
+  scheduleRecipientAnticipationCheckNow,
+} from "./recipientAnticipationCheck";
 
 type PaymentPorts = Pick<
   ApiOptions,
@@ -219,6 +233,58 @@ export function createGiftPaymentComposition(
       inbox.enqueueReconcile(tx, target, sequence),
     onEnqueued: wakeWorker,
   });
+  // Card release and recipient anticipation checks (no Pagar.me webhook
+  // exists for payables): two more queues of the same worker loop.
+  const recipients = createPagarmeRecipientClient({
+    secretKey: config.secretKey,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    timeoutMs: 15_000,
+  });
+  const alertsEnabled = config.cardSettlementAlertsEnabled === true;
+  const anticipationChecks = createRecipientAnticipationCheckProcessor({
+    store: createRecipientAnticipationCheckStore(db, {
+      environment,
+      instanceId,
+    }),
+    recipients,
+    alertsEnabled,
+    now,
+  });
+  const cardSettlements = createCardSettlementProcessor({
+    store: createCardSettlementStore(db, { environment, instanceId }),
+    payables: recipients,
+    alertsEnabled,
+    now,
+    onRecipientCheckScheduled: () => anticipationChecks.markDue(),
+  });
+  // Adds release checks missing because a credit was posted before 0034
+  // existed, by an older API or after a failed savepoint: first cycle, then
+  // not before 6 h after a success or 10 min after a failure (the loop wakes
+  // at least every idleDelayMs, so the real cadence can be later).
+  const cardSettlementCatchUp = createCardSettlementCatchUp({
+    run: () => sweepMissingCardSettlements(db, { environment, now: now() }),
+    now,
+    retryAfterMs: 10 * 60_000,
+    rescanAfterMs: 6 * 3_600_000,
+    onInserted: () => cardSettlements.markDue(),
+  });
+  // The check queues are auxiliary: their failures never delay or back off
+  // the inbox and reconciliation queues.
+  const auxiliaryQueues = [
+    isolateAuxiliaryQueue(
+      {
+        processNext: async () => {
+          await cardSettlementCatchUp.maybeRun();
+          return cardSettlements.processNext();
+        },
+        nextDueAt: () => cardSettlements.nextDueAt(),
+      },
+      { queue: "card_settlement" },
+    ),
+    isolateAuxiliaryQueue(anticipationChecks, {
+      queue: "recipient_anticipation_check",
+    }),
+  ];
   const worker = createGiftPaymentWorker({
     inbox,
     checkouts: checkoutRepository,
@@ -227,6 +293,15 @@ export function createGiftPaymentComposition(
     ...(options.refreshReceiving
       ? { refreshReceiving: options.refreshReceiving }
       : {}),
+    async scheduleAnticipationCheck(account) {
+      if (account.environment !== environment) return;
+      await scheduleRecipientAnticipationCheckNow(db, {
+        ...account,
+        at: now(),
+      });
+      anticipationChecks.markDue();
+      wakeWorker();
+    },
     now,
   });
   const checkoutService = createGiftCheckoutService({
@@ -356,21 +431,36 @@ export function createGiftPaymentComposition(
   const loop = (options.createWorkerLoop ?? createGiftPaymentWorkerLoop)({
     worker: {
       async processNextReceivedPayment() {
-        return combineGiftPaymentWorkerResults(
-          await Promise.allSettled([
-            worker.processNextReceivedPayment(),
-            reconciliation.processNextReceivedPayment(),
-          ]),
+        const primary = Promise.allSettled([
+          worker.processNextReceivedPayment(),
+          reconciliation.processNextReceivedPayment(),
+        ]);
+        const auxiliary = Promise.allSettled(
+          auxiliaryQueues.map((queue) => queue.processNext()),
         );
+        return combineGiftPaymentWorkerResults(await primary, await auxiliary);
       },
     },
     async nextDueAt() {
-      const deadlines = await Promise.all([
+      const primary = Promise.allSettled([
         inbox.nextDueAt(),
         reconciliation.nextDueAt(),
       ]);
-      const due = deadlines.filter((value): value is number => value !== null);
-      return due.length ? Math.min(...due) : null;
+      const auxiliary = Promise.allSettled(
+        auxiliaryQueues.map((queue) => queue.nextDueAt()),
+      );
+      return combineGiftPaymentDeadlines(await primary, await auxiliary, () => {
+        try {
+          logObservabilityEvent({
+            level: "warn",
+            event: "settlement_check_schedule_unavailable",
+            operation: "nextDueAt",
+            errorCode: "CHECK_QUEUE_UNAVAILABLE",
+          });
+        } catch {
+          /* Logging never changes the schedule. */
+        }
+      });
     },
     idleDelayMs: 30 * 60_000,
     retryDelayMs: 5_000,

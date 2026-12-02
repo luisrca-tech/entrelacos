@@ -14,6 +14,12 @@ export type GiftPaymentConfig =
       readonly providerMode: "test" | "live";
       readonly applicationEnvironment: DatabaseTarget;
       readonly backgroundProcessing?: true;
+      /**
+       * CARD_SETTLEMENT_ALERTS_ENABLED=true lets the card release and
+       * recipient anticipation checks open ANTICIPATION_DENIED alerts. Off by
+       * default: the checks still run and record their states.
+       */
+      readonly cardSettlementAlertsEnabled?: true;
       readonly liveDemoSiteIds?: readonly string[];
       /** Basic auth username for the Pagar.me API (empty password). */
       readonly secretKey: string;
@@ -82,6 +88,13 @@ export function readGiftPaymentConfig(
     backgroundProcessing !== "false"
   )
     invalid();
+  const settlementAlerts = env.CARD_SETTLEMENT_ALERTS_ENABLED;
+  if (
+    settlementAlerts !== undefined &&
+    settlementAlerts !== "true" &&
+    settlementAlerts !== "false"
+  )
+    invalid();
   const key = secretKey(env.PAGARME_SECRET_KEY, mode);
   const platformRecipientId = required(env.PAGARME_PLATFORM_RECIPIENT_ID);
   if (!pagarmeRecipientIdPattern.test(platformRecipientId)) invalid();
@@ -94,6 +107,9 @@ export function readGiftPaymentConfig(
     providerMode: mode,
     applicationEnvironment,
     ...(backgroundProcessing === "true" ? { backgroundProcessing: true } : {}),
+    ...(settlementAlerts === "true"
+      ? { cardSettlementAlertsEnabled: true }
+      : {}),
     ...(liveDemoSiteIds === undefined ? {} : { liveDemoSiteIds }),
     secretKey: key,
     platformRecipientId,

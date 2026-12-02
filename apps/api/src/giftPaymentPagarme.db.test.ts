@@ -10,9 +10,11 @@ import {
   financialLedgerEntry,
   financialOperation,
   financialOperatorAlert,
+  giftCardSettlement,
   giftItem,
   giftPaymentRecord,
   receivingAccount,
+  receivingAnticipationCheck,
   receivingDestination,
   receivingVerificationEvidence,
   site,
@@ -21,6 +23,14 @@ import {
 } from "@entrelacos/database/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  expectedCardReleaseOn,
+  firstCardSettlementCheckAt,
+} from "./cardSettlementCheck";
+import {
+  createCardSettlementStore,
+  sweepMissingCardSettlements,
+} from "./cardSettlementRepository";
 import { resolveFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import { createFinancialOverviewRepository } from "./financialOverviewRepository";
 import { createGiftPaymentComposition } from "./giftPaymentComposition";
@@ -47,7 +57,7 @@ afterAll(async () => {
 const webhookUser = "entrelacos-webhook";
 const webhookPassword = "w".repeat(40);
 const authorization = `Basic ${Buffer.from(`${webhookUser}:${webhookPassword}`).toString("base64")}`;
-const config: GiftPaymentConfig = {
+const config: Exclude<GiftPaymentConfig, { mode: "disabled" }> = {
   mode: "sandbox",
   providerMode: "test",
   applicationEnvironment: "test",
@@ -82,6 +92,11 @@ type Order = Record<string, unknown> & {
 function fakePagarme() {
   const orders = new Map<string, Order>();
   const calls: string[] = [];
+  // Couple payables per charge id, and the anticipation settings read back.
+  const payables = new Map<string, Record<string, unknown>[]>();
+  const recipient: { settings: Record<string, unknown> } = {
+    settings: { enabled: true, type: "1025", delay: 1, volume_percentage: 100 },
+  };
   const fetch = vi.fn(
     async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -150,6 +165,27 @@ function fakePagarme() {
         const order = orders.get(match[1]);
         return order ? reply(200, order) : reply(404, { message: "Not found" });
       }
+      if (method === "GET" && url.pathname === "/core/v5/payables") {
+        const chargeId = url.searchParams.get("charge_id") ?? "";
+        return reply(200, { data: payables.get(chargeId) ?? [], paging: {} });
+      }
+      const recipientPath =
+        /^\/core\/v5\/recipients\/(rp_[A-Za-z0-9]+)(\/automatic-anticipation-settings)?$/.exec(
+          url.pathname,
+        );
+      if (recipientPath && method === "PATCH" && recipientPath[2]) {
+        recipient.settings = JSON.parse(String(init?.body));
+        return reply(200, {});
+      }
+      if (recipientPath && method === "GET" && !recipientPath[2]) {
+        const { gateway_recipients: _gateways, ...active } =
+          fixtureJson("recipient-active");
+        return reply(200, {
+          ...active,
+          id: recipientPath[1],
+          automatic_anticipation_settings: recipient.settings,
+        });
+      }
       if (method === "GET" && url.pathname === "/core/v5/orders") {
         const code = url.searchParams.get("code");
         return reply(200, {
@@ -169,7 +205,7 @@ function fakePagarme() {
     order.charges[0].status = chargeStatus;
     if (chargeStatus === "paid") order.charges[0].paid_amount = order.amount;
   }
-  return { fetch, orders, calls, setStatus };
+  return { fetch, orders, calls, setStatus, payables, recipient };
 }
 
 async function receivingFixture() {
@@ -273,25 +309,32 @@ async function receivingFixture() {
   return { siteId, accountId, recipientId, giftId };
 }
 
-function compose(options: { now?: () => Date } = {}) {
+function compose(
+  options: { now?: () => Date; settings?: GiftPaymentConfig } = {},
+) {
   const pagarme = fakePagarme();
   let worker: GiftPaymentWorker | undefined;
+  let nextDueAt: (() => Promise<number | null>) | undefined;
+  const wake = vi.fn();
   const refreshReceiving = vi.fn(async () => {});
-  const composition = createGiftPaymentComposition(config, {
+  const composition = createGiftPaymentComposition(options.settings ?? config, {
     db: database(),
     fetch: pagarme.fetch as typeof globalThis.fetch,
     refreshReceiving,
     ...(options.now ? { now: options.now } : {}),
     createWorkerLoop: (loop) => {
       worker = loop.worker;
-      return { start: async () => {}, wake() {}, stop: async () => {} };
+      nextDueAt = loop.nextDueAt;
+      return { start: async () => {}, wake, stop: async () => {} };
     },
   });
   const ports = composition.ports;
-  if (!ports.giftPayments || !ports.pagarmeWebhook || !worker)
+  if (!ports.giftPayments || !ports.pagarmeWebhook || !worker || !nextDueAt)
     throw new Error("Composition unavailable");
   return {
     pagarme,
+    nextDueAt,
+    wake,
     refreshReceiving,
     payments: ports.giftPayments,
     webhook: ports.pagarmeWebhook,
@@ -966,6 +1009,496 @@ describe("Pagar.me checkout, webhook and ledger on PostgreSQL", () => {
         ),
     ).toEqual([]);
     expect(unroutable).toMatch(/^hook_/);
+    await app.close();
+  });
+});
+
+// Card release checks (§1.3). Each test parks the queue rows of earlier tests
+// so only its own rows can be due.
+async function parkCheckQueues() {
+  await database().execute(
+    sql`UPDATE ${giftCardSettlement} SET next_check_at = NULL, lease_owner = NULL, lease_expires_at = NULL`,
+  );
+  await database().execute(
+    sql`UPDATE ${receivingAnticipationCheck} SET next_check_at = NULL, lease_owner = NULL, lease_expires_at = NULL`,
+  );
+}
+
+async function settlementOf(siteId: string) {
+  return database()
+    .select()
+    .from(giftCardSettlement)
+    .where(eq(giftCardSettlement.siteId, siteId));
+}
+
+async function anticipationAlerts(paymentReference: string) {
+  return database()
+    .select({
+      kind: financialOperatorAlert.kind,
+      details: financialOperatorAlert.details,
+      resolvedAt: financialOperatorAlert.resolvedAt,
+    })
+    .from(financialOperatorAlert)
+    .where(
+      and(
+        eq(financialOperatorAlert.kind, "ANTICIPATION_DENIED"),
+        eq(financialOperatorAlert.paymentReference, paymentReference),
+      ),
+    );
+}
+
+/** A credited card checkout, with helpers to answer its couple payables. */
+async function creditedCard(options: { alerts?: boolean } = {}) {
+  const clock = { at: new Date() };
+  const fixture = await receivingFixture();
+  const app = compose({
+    now: () => clock.at,
+    settings: options.alerts
+      ? { ...config, cardSettlementAlertsEnabled: true }
+      : config,
+  });
+  const { created, providerOrderId } = await checkout(
+    app,
+    fixture.siteId,
+    fixture.giftId,
+    "CREDIT_CARD",
+  );
+  await drain(app.worker);
+  const order = app.pagarme.orders.get(providerOrderId) as Order;
+  const chargeId = String(order.charges[0].id);
+  const [payment] = await database()
+    .select()
+    .from(giftPaymentRecord)
+    .where(eq(giftPaymentRecord.siteId, fixture.siteId));
+  const coupleCents =
+    (payment.recipientNetCents ?? 0) + (payment.anticipationCents ?? 0);
+  const expectedReleaseOn = expectedCardReleaseOn(payment.observedAt as Date);
+  function setPayables(paymentOn: string, status = "waiting_funds") {
+    app.pagarme.payables.set(chargeId, [
+      {
+        id: 1,
+        status,
+        amount: coupleCents,
+        fee: 0,
+        anticipation_fee: 0,
+        installment: 1,
+        charge_id: chargeId,
+        recipient_id: fixture.recipientId,
+        // Midnight in São Paulo.
+        payment_date: `${paymentOn}T03:00:00Z`,
+        type: "credit",
+      },
+    ]);
+  }
+  /** Moves the clock to the stored next check and runs the woken cycle. */
+  async function runDueCheck() {
+    const [row] = await settlementOf(fixture.siteId);
+    if (!row?.nextCheckAt) throw new Error("No check scheduled");
+    clock.at = row.nextCheckAt;
+    await app.nextDueAt();
+    await drain(app.worker);
+  }
+  return {
+    fixture,
+    app,
+    chargeId,
+    payment,
+    clock,
+    created,
+    providerOrderId,
+    expectedReleaseOn,
+    setPayables,
+    runDueCheck,
+  };
+}
+
+function civilDaysAfter(date: string, days: number) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+describe("card release and anticipation checks on PostgreSQL", () => {
+  it("schedules exactly one release check when a card charge is credited", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, chargeId, payment } = card;
+    // A replayed paid event does not schedule a second check.
+    await app.webhook.receive(
+      authorization,
+      event(
+        "charge.paid",
+        card.providerOrderId,
+        card.created.checkoutId,
+        chargeId,
+      ),
+    );
+    await drain(app.worker);
+    const rows = await settlementOf(fixture.siteId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      paymentId: payment.id,
+      chargeReference: chargeId,
+      recipientReference: fixture.recipientId,
+      state: "SCHEDULED",
+      // Capture date in São Paulo + 2 business days, checked at 10:00.
+      expectedReleaseOn: card.expectedReleaseOn,
+      nextCheckAt: firstCardSettlementCheckAt(card.expectedReleaseOn),
+      capturedAt: payment.observedAt,
+      attempts: 0,
+      installments: [],
+    });
+    await app.close();
+  });
+
+  it("credits a card even when its release check cannot be written, and a later start-up sweep adds it once", async () => {
+    await parkCheckQueues();
+    // The API may be deployed before Database CD applies 0034.
+    await database().execute(
+      sql`ALTER TABLE gift_card_settlement RENAME TO gift_card_settlement_hidden`,
+    );
+    let card: Awaited<ReturnType<typeof creditedCard>>;
+    try {
+      card = await creditedCard();
+    } finally {
+      await database().execute(
+        sql`ALTER TABLE gift_card_settlement_hidden RENAME TO gift_card_settlement`,
+      );
+    }
+    const { fixture, app, payment } = card;
+    expect(await ledger(fixture.siteId)).toEqual([
+      expect.objectContaining({ kind: "GIFT_RECEIVED", direction: "CREDIT" }),
+    ]);
+    const inbox = await database()
+      .select({ state: financialEventInbox.state })
+      .from(financialEventInbox)
+      .where(eq(financialEventInbox.siteId, fixture.siteId));
+    expect(inbox.map((row) => row.state)).toEqual(["PROCESSED"]);
+    expect(await settlementOf(fixture.siteId)).toEqual([]);
+    await app.close();
+    // A later start runs the catch-up sweep on its first cycle.
+    const restarted = compose();
+    await drain(restarted.worker);
+    const rows = await settlementOf(fixture.siteId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      paymentId: payment.id,
+      state: "SCHEDULED",
+      expectedReleaseOn: card.expectedReleaseOn,
+      nextCheckAt: firstCardSettlementCheckAt(card.expectedReleaseOn),
+    });
+    await restarted.close();
+    // Running it again inserts nothing.
+    expect(
+      await sweepMissingCardSettlements(database(), {
+        environment: "sandbox",
+        now: new Date(),
+      }),
+    ).toBe(0);
+    expect(await settlementOf(fixture.siteId)).toHaveLength(1);
+  });
+
+  it("sweeps only credited Pagar.me card payments, never Pix, refunded or other providers", async () => {
+    await parkCheckQueues();
+    const kept = await creditedCard();
+    const refunded = await creditedCard();
+    const otherProvider = await creditedCard();
+    // A credited Pix payment.
+    const pixFixture = await receivingFixture();
+    const pixApp = compose();
+    const pix = await checkout(pixApp, pixFixture.siteId, pixFixture.giftId);
+    const pixOrder = pixApp.pagarme.orders.get(pix.providerOrderId) as Order;
+    pixApp.pagarme.setStatus(pix.providerOrderId, "paid", "paid");
+    await pixApp.webhook.receive(
+      authorization,
+      event(
+        "order.paid",
+        pix.providerOrderId,
+        pix.created.checkoutId,
+        String(pixOrder.charges[0].id),
+      ),
+    );
+    await drain(pixApp.worker);
+    expect(await ledger(pixFixture.siteId)).toHaveLength(1);
+    const sites = [kept, refunded, otherProvider].map(
+      (card) => card.fixture.siteId,
+    );
+    // As if every release check had been missed.
+    await database().execute(
+      sql`DELETE FROM ${giftCardSettlement} WHERE site_id IN (${sql.join(sites, sql`, `)})`,
+    );
+    await database().execute(
+      sql`UPDATE ${giftPaymentRecord} SET provider_status = 'REFUNDED' WHERE site_id = ${refunded.fixture.siteId}`,
+    );
+    await database().execute(
+      sql`UPDATE ${receivingAccount} SET provider = 'ASAAS' WHERE site_id = ${otherProvider.fixture.siteId}`,
+    );
+    await sweepMissingCardSettlements(database(), {
+      environment: "sandbox",
+      now: new Date(),
+    });
+    expect(await settlementOf(kept.fixture.siteId)).toEqual([
+      expect.objectContaining({
+        paymentId: kept.payment.id,
+        state: "SCHEDULED",
+      }),
+    ]);
+    for (const siteId of [
+      refunded.fixture.siteId,
+      otherProvider.fixture.siteId,
+      pixFixture.siteId,
+    ])
+      expect(await settlementOf(siteId)).toEqual([]);
+    for (const app of [kept.app, refunded.app, otherProvider.app, pixApp])
+      await app.close();
+  });
+
+  it("keeps the inbox and reconciliation schedule when the new queues fail", async () => {
+    await parkCheckQueues();
+    const fixture = await receivingFixture();
+    const app = compose();
+    // A pending Pix checkout: the reconciliation sweep is due in 10 minutes.
+    await checkout(app, fixture.siteId, fixture.giftId);
+    await drain(app.worker);
+    const expected = await app.nextDueAt();
+    expect(expected).not.toBeNull();
+    await database().execute(
+      sql`ALTER TABLE gift_card_settlement RENAME TO gift_card_settlement_hidden`,
+    );
+    try {
+      // Neither the failed claim nor the failed MIN pushes the loop into backoff.
+      expect(await app.worker.processNextReceivedPayment()).not.toEqual({
+        kind: "CLAIM_FAILED",
+      });
+      expect(await app.nextDueAt()).toBeLessThanOrEqual(expected as number);
+    } finally {
+      await database().execute(
+        sql`ALTER TABLE gift_card_settlement_hidden RENAME TO gift_card_settlement`,
+      );
+    }
+    await app.close();
+  });
+
+  it("reaches RELEASED through ANTICIPATED with two Pagar.me reads", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, expectedReleaseOn } = card;
+    card.setPayables(expectedReleaseOn);
+    app.pagarme.calls.length = 0;
+    await card.runDueCheck();
+    expect((await settlementOf(fixture.siteId))[0]).toMatchObject({
+      state: "ANTICIPATED",
+      attempts: 1,
+      // 18:00 in São Paulo on the payment date.
+      nextCheckAt: new Date(`${expectedReleaseOn}T21:00:00.000Z`),
+    });
+    card.setPayables(expectedReleaseOn, "paid");
+    await card.runDueCheck();
+    const [row] = await settlementOf(fixture.siteId);
+    expect(row).toMatchObject({
+      state: "RELEASED",
+      releasedOn: expectedReleaseOn,
+      nextCheckAt: null,
+      attempts: 2,
+      leaseOwner: null,
+    });
+    expect(row.installments).toEqual([
+      expect.objectContaining({
+        installment: 1,
+        paymentOn: expectedReleaseOn,
+        status: "paid",
+      }),
+    ]);
+    expect(
+      app.pagarme.calls.filter((call) => call.includes("/payables")),
+    ).toHaveLength(2);
+    await app.close();
+  });
+
+  it("denies a late charge after two late checks with one open alert, never two", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard({ alerts: true });
+    const { fixture, app, chargeId, expectedReleaseOn } = card;
+    const lateOn = civilDaysAfter(expectedReleaseOn, 30);
+    card.setPayables(lateOn);
+    for (let check = 0; check < 3; check++) await card.runDueCheck();
+    const [row] = await settlementOf(fixture.siteId);
+    expect(row).toMatchObject({
+      state: "NOT_ANTICIPATED",
+      attempts: 3,
+      nextCheckAt: new Date(`${lateOn}T21:00:00.000Z`),
+      installments: [
+        expect.objectContaining({ installment: 1, paymentOn: lateOn }),
+      ],
+    });
+    expect(await anticipationAlerts(chargeId)).toEqual([
+      expect.objectContaining({
+        kind: "ANTICIPATION_DENIED",
+        resolvedAt: null,
+        details: {
+          reason: "PAYABLE_NOT_ANTICIPATED",
+          expectedReleaseOn,
+          latestPaymentOn: lateOn,
+        },
+      }),
+    ]);
+    // The denial also made the recipient settings check run.
+    const [check] = await database()
+      .select()
+      .from(receivingAnticipationCheck)
+      .where(eq(receivingAnticipationCheck.accountId, fixture.accountId));
+    expect(check).toMatchObject({
+      recipientReference: fixture.recipientId,
+      state: "CONFIRMED",
+    });
+    // A second denial of the same charge (state reset by hand) adds no alert.
+    await database().execute(
+      sql`UPDATE ${giftCardSettlement} SET state = 'SCHEDULED', attempts = 2,
+        next_check_at = ${card.clock.at.toISOString()}::timestamptz WHERE site_id = ${fixture.siteId}`,
+    );
+    await card.runDueCheck();
+    expect((await settlementOf(fixture.siteId))[0].state).toBe(
+      "NOT_ANTICIPATED",
+    );
+    expect(await anticipationAlerts(chargeId)).toHaveLength(1);
+    await app.close();
+  });
+
+  it("records the denial but opens no alert while CARD_SETTLEMENT_ALERTS_ENABLED is off", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, chargeId, expectedReleaseOn } = card;
+    card.setPayables(civilDaysAfter(expectedReleaseOn, 30));
+    // A recipient whose setting diverged would alert too, if alerts were on.
+    app.pagarme.recipient.settings = {
+      enabled: false,
+      type: "full",
+      delay: 29,
+    };
+    for (let check = 0; check < 3; check++) await card.runDueCheck();
+    expect((await settlementOf(fixture.siteId))[0].state).toBe(
+      "NOT_ANTICIPATED",
+    );
+    const [check] = await database()
+      .select()
+      .from(receivingAnticipationCheck)
+      .where(eq(receivingAnticipationCheck.accountId, fixture.accountId));
+    expect(check).toMatchObject({ state: "MISMATCH", nextCheckAt: null });
+    expect(await anticipationAlerts(chargeId)).toEqual([]);
+    expect(await anticipationAlerts(fixture.recipientId)).toEqual([]);
+    // Our own PATCH never failed for this account: nothing is re-sent.
+    expect(
+      app.pagarme.calls.filter((call) => call.startsWith("PATCH")),
+    ).toEqual([]);
+    await app.close();
+  });
+
+  it("lets only one of two concurrent workers claim a due check", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    // Two API instances racing for the same row.
+    const [store, other] = ["instance-a", "instance-b"].map((instanceId) =>
+      createCardSettlementStore(database(), {
+        environment: "sandbox",
+        instanceId,
+      }),
+    );
+    const at = firstCardSettlementCheckAt(card.expectedReleaseOn);
+    const claims = await Promise.all([
+      store.claimNext(at),
+      other.claimNext(at),
+      store.claimNext(at),
+      other.claimNext(at),
+    ]);
+    const claimed = claims.filter((claim) => claim !== null);
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0]?.siteId).toBe(card.fixture.siteId);
+    // While the 2-minute lease holds, nobody else takes the row.
+    expect(await other.claimNext(new Date(at.getTime() + 60_000))).toBeNull();
+    expect((await store.claimNext(new Date(at.getTime() + 121_000)))?.id).toBe(
+      claimed[0]?.id,
+    );
+    await card.app.close();
+  });
+
+  it("includes both check queues in nextDueAt and makes no Pagar.me call when nothing is due", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app } = card;
+    const firstCheck = firstCardSettlementCheckAt(card.expectedReleaseOn);
+    expect(await app.nextDueAt()).toBeLessThanOrEqual(firstCheck.getTime());
+    const recipientDue = new Date(card.clock.at.getTime() - 60_000);
+    await database().execute(
+      sql`INSERT INTO ${receivingAnticipationCheck} (account_id, site_id, environment, recipient_reference, next_check_at)
+        VALUES (${fixture.accountId}, ${fixture.siteId}, 'sandbox', ${fixture.recipientId}, ${recipientDue.toISOString()}::timestamptz)
+        ON CONFLICT (account_id) DO UPDATE SET next_check_at = EXCLUDED.next_check_at`,
+    );
+    expect(await app.nextDueAt()).toBeLessThanOrEqual(recipientDue.getTime());
+    await database().execute(
+      sql`UPDATE ${receivingAnticipationCheck} SET next_check_at = NULL WHERE account_id = ${fixture.accountId}`,
+    );
+    // Nothing of the new queues is due: a cycle reads only their MINs.
+    await app.nextDueAt();
+    const pool = connection?.pool as DatabaseConnection["pool"];
+    const queries = vi.spyOn(pool, "query");
+    app.pagarme.calls.length = 0;
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await app.worker.processNextReceivedPayment();
+      await app.nextDueAt();
+    }
+    const checkQueries = queries.mock.calls
+      .map(([query]) =>
+        typeof query === "string"
+          ? query
+          : String((query as { text?: string })?.text),
+      )
+      .filter((text) =>
+        /gift_card_settlement|receiving_anticipation_check/.test(text),
+      );
+    queries.mockRestore();
+    expect(checkQueries).toHaveLength(6);
+    for (const text of checkQueries) expect(text).toMatch(/min\(/i);
+    expect(
+      app.pagarme.calls.filter((call) => /payables|recipients/.test(call)),
+    ).toEqual([]);
+    await app.close();
+  });
+
+  it("schedules the recipient check on recipient.updated and wakes the worker", async () => {
+    await parkCheckQueues();
+    const fixture = await receivingFixture();
+    const app = compose();
+    app.pagarme.recipient.settings = { enabled: true, type: "1025", delay: 1 };
+    await app.webhook.receive(
+      authorization,
+      JSON.stringify({
+        id: `hook_${randomUUID().replaceAll("-", "")}`,
+        type: "recipient.updated",
+        data: { id: fixture.recipientId, status: "active" },
+      }),
+    );
+    app.wake.mockClear();
+    await drain(app.worker);
+    expect(app.wake).toHaveBeenCalled();
+    const [check] = await database()
+      .select()
+      .from(receivingAnticipationCheck)
+      .where(eq(receivingAnticipationCheck.accountId, fixture.accountId));
+    // The woken cycle read the recipient and confirmed the setting.
+    expect(check).toMatchObject({
+      recipientReference: fixture.recipientId,
+      state: "CONFIRMED",
+      nextCheckAt: null,
+      observed: {
+        enabled: true,
+        type: "1025",
+        delay: 1,
+        volumePercentage: null,
+      },
+    });
+    expect(app.pagarme.calls).toContain(
+      `GET /core/v5/recipients/${fixture.recipientId}`,
+    );
     await app.close();
   });
 });

@@ -5,6 +5,7 @@ import {
   giftPaymentRecord,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
+import { insertCardSettlement } from "./cardSettlementRepository";
 import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import {
   cardDeclineErrorCode,
@@ -13,6 +14,7 @@ import {
 } from "./giftCheckoutLifecycle";
 import { giftReceivedEffectKey } from "./giftPaymentReconciliation";
 import { postGiftPaymentReversal } from "./giftPaymentRestrictions";
+import { logObservabilityEvent } from "./observability";
 
 export interface GiftOrderPostingInput {
   binding: GiftCheckoutOrderBinding;
@@ -37,7 +39,15 @@ export interface GiftPaymentPostingRepository {
 }
 
 export interface GiftPaymentPostingOptions {
-  generateId(kind: "payment" | "ledger" | "alert"): string;
+  generateId(kind: "payment" | "ledger" | "alert" | "settlement"): string;
+  /** Receives PII-free operational events; defaults to the structured log. */
+  observe?(event: {
+    level: "warn";
+    event: "card_settlement_schedule_failed";
+    operation: "insertCardSettlement";
+    siteId: string;
+    errorCode: "CARD_SETTLEMENT_UNAVAILABLE";
+  }): void;
 }
 
 export class GiftPaymentPostingRepositoryError extends Error {
@@ -138,6 +148,8 @@ export function createGiftPaymentPostingRepository(
     tx: Transaction,
     input: GiftOrderPostingInput,
     charge: { chargeId: string; paidCents: number; coupleSplitCents: number },
+    /** A paid card credit schedules its release check (not a reversal). */
+    scheduleRelease = false,
   ) {
     const { binding } = input;
     const existing = await findPayment(tx, binding, charge.chargeId);
@@ -174,6 +186,37 @@ export function createGiftPaymentPostingRepository(
         ${binding.attemptId}, ${input.eventId}, ${at}::timestamptz)
       ON CONFLICT (site_id, account_id, environment, effect_key) DO NOTHING RETURNING id`);
     if (ledger.rows.length !== 1) return unavailable();
+    if (scheduleRelease && binding.method === "CREDIT_CARD") {
+      // Best effort inside a savepoint: the credit never depends on the
+      // release check (the API may run before migration 0034 is applied).
+      // The start-up sweep of the worker adds a missing row later.
+      try {
+        await tx.transaction((savepoint) =>
+          insertCardSettlement(savepoint, {
+            id: options.generateId("settlement"),
+            siteId: binding.siteId,
+            accountId: binding.accountId,
+            environment: binding.environment,
+            paymentId,
+            chargeReference: charge.chargeId,
+            recipientReference: binding.coupleRecipientId,
+            capturedAt: input.observedAt,
+          }),
+        );
+      } catch {
+        try {
+          (options.observe ?? logObservabilityEvent)({
+            level: "warn",
+            event: "card_settlement_schedule_failed",
+            operation: "insertCardSettlement",
+            siteId: binding.siteId,
+            errorCode: "CARD_SETTLEMENT_UNAVAILABLE",
+          });
+        } catch {
+          /* Logging never changes the credit. */
+        }
+      }
+    }
     return { paymentId, ledgerEntryId };
   }
 
@@ -268,7 +311,7 @@ export function createGiftPaymentPostingRepository(
               }
               case "PAID": {
                 await bindOperation(tx, input, operation.state);
-                const posted = await ensurePayment(tx, input, transition);
+                const posted = await ensurePayment(tx, input, transition, true);
                 return {
                   outcome: posted.ledgerEntryId ? "POSTED" : "UNCHANGED",
                   ...posted,

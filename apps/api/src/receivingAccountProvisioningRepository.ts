@@ -35,6 +35,7 @@ import {
   readReceivingProvisioningResult,
   receivingDispatchReleaseCodes,
 } from "./receivingNomination";
+import { scheduleRecipientAnticipationCheckAfterCreate } from "./recipientAnticipationCheck";
 import { resolveSiteAccess } from "./siteAccess";
 
 type Database = Pick<DatabaseConnection["db"], "execute" | "transaction">;
@@ -558,6 +559,13 @@ export function createReceivingAccountProvisioningRepository(
     });
   };
   return Object.freeze<ReceivingAccountProvisioningRepository>({
+    async scheduleAnticipationCheck(input) {
+      if (input.environment !== mode) return unavailable();
+      await scheduleRecipientAnticipationCheckAfterCreate(db, {
+        ...input,
+        at: now(),
+      });
+    },
     async claimOriginal(input, authorization) {
       const nomination = readReceivingNominationSnapshot(input.nomination);
       const draft = readReceivingProvisioningRecord({
