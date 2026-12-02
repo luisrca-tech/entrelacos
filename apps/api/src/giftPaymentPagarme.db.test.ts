@@ -1198,6 +1198,61 @@ describe("card release and anticipation checks on PostgreSQL", () => {
     expect(await settlementOf(fixture.siteId)).toHaveLength(1);
   });
 
+  it("sweeps only credited Pagar.me card payments, never Pix, refunded or other providers", async () => {
+    await parkCheckQueues();
+    const kept = await creditedCard();
+    const refunded = await creditedCard();
+    const otherProvider = await creditedCard();
+    // A credited Pix payment.
+    const pixFixture = await receivingFixture();
+    const pixApp = compose();
+    const pix = await checkout(pixApp, pixFixture.siteId, pixFixture.giftId);
+    const pixOrder = pixApp.pagarme.orders.get(pix.providerOrderId) as Order;
+    pixApp.pagarme.setStatus(pix.providerOrderId, "paid", "paid");
+    await pixApp.webhook.receive(
+      authorization,
+      event(
+        "order.paid",
+        pix.providerOrderId,
+        pix.created.checkoutId,
+        String(pixOrder.charges[0].id),
+      ),
+    );
+    await drain(pixApp.worker);
+    expect(await ledger(pixFixture.siteId)).toHaveLength(1);
+    const sites = [kept, refunded, otherProvider].map(
+      (card) => card.fixture.siteId,
+    );
+    // As if every release check had been missed.
+    await database().execute(
+      sql`DELETE FROM ${giftCardSettlement} WHERE site_id IN (${sql.join(sites, sql`, `)})`,
+    );
+    await database().execute(
+      sql`UPDATE ${giftPaymentRecord} SET provider_status = 'REFUNDED' WHERE site_id = ${refunded.fixture.siteId}`,
+    );
+    await database().execute(
+      sql`UPDATE ${receivingAccount} SET provider = 'ASAAS' WHERE site_id = ${otherProvider.fixture.siteId}`,
+    );
+    await sweepMissingCardSettlements(database(), {
+      environment: "sandbox",
+      now: new Date(),
+    });
+    expect(await settlementOf(kept.fixture.siteId)).toEqual([
+      expect.objectContaining({
+        paymentId: kept.payment.id,
+        state: "SCHEDULED",
+      }),
+    ]);
+    for (const siteId of [
+      refunded.fixture.siteId,
+      otherProvider.fixture.siteId,
+      pixFixture.siteId,
+    ])
+      expect(await settlementOf(siteId)).toEqual([]);
+    for (const app of [kept.app, refunded.app, otherProvider.app, pixApp])
+      await app.close();
+  });
+
   it("keeps the inbox and reconciliation schedule when the new queues fail", async () => {
     await parkCheckQueues();
     const fixture = await receivingFixture();
