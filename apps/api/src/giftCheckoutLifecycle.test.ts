@@ -280,10 +280,10 @@ function charge(
 }
 
 describe("card decline classification", () => {
-  // TODO(pending calibration): this fixture follows the documented Pagar.me
-  // shape (`antifraud_response.status`); the real declined charge of
-  // 2026-12-01 is being read to confirm which field carries the verdict.
-  it("reads the antifraud refusal fixture as ANTIFRAUD with no capture", () => {
+  // Calibrated against the real antifraud-declined live charge (2x, 1219
+  // cents): the acquirer answered "0000" (approved), the verdict is in
+  // last_transaction.antifraud_response.status and paid_amount is absent.
+  it("reads the real antifraud refusal as ANTIFRAUD with no capture", () => {
     const fixture = JSON.parse(
       readFileSync(
         new URL(
@@ -293,10 +293,30 @@ describe("card decline classification", () => {
         "utf8",
       ),
     );
-    expect(classifyCardDecline(readPagarmeCharge(fixture))).toEqual({
+    expect(fixture).not.toHaveProperty("paid_amount");
+    const charge = readPagarmeCharge(fixture);
+    expect(charge).toMatchObject({
+      status: "failed",
+      transactionStatus: "not_authorized",
+      paidAmountCents: null,
+      acquirerReturnCode: "0000",
+      antifraudStatus: "reproved",
+    });
+    expect(classifyCardDecline(charge)).toEqual({
       reason: "ANTIFRAUD",
       noCaptureConfirmed: true,
     });
+  });
+
+  it("never reads the approved acquirer code 0000 as a card or issuer refusal", () => {
+    expect(
+      classifyCardDecline(charge({ acquirerReturnCode: "0000" })).reason,
+    ).toBe("UNKNOWN");
+    expect(
+      classifyCardDecline(
+        charge({ acquirerReturnCode: "0000", antifraudStatus: "reproved" }),
+      ).reason,
+    ).toBe("ANTIFRAUD");
   });
 
   it("matches the antifraud verdict case-insensitively and ahead of any code", () => {
