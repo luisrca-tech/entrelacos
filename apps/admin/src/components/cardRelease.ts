@@ -1,46 +1,33 @@
 import type {
   FinancialOverview,
+  GiftCardRelease,
   GiftPurchaseHistoryPurchase,
 } from "@entrelacos/contracts";
-import { formatCents } from "./financialFlow";
+import { financialFlow, formatCents } from "./financialFlow";
+import { releaseCopy } from "./releaseCopy";
 
-// Couple-facing copy for money paid by guests that Pagar.me has not released
-// to the balance yet. Each fact is said once, where it is useful. Every
-// payment has its own release date (card installments may be months apart),
-// so no copy states one date or a generic delay for the whole amount.
-export const releaseCopy = {
-  toRelease: "A liberar",
-  available: "Disponível",
-  availableToWithdraw: "Disponível para saque",
-  awaitingBy: (date: string) => `Aguardando liberação · prevista até ${date}`,
-  availableSince: (date: string) => `Disponível para saque desde ${date}`,
-  inInstallments: "Liberação em parcelas",
-  paidByGuest: "Pago pelo convidado",
-  providerRelease: "Liberação pela Pagar.me",
-  expectedBy: (date: string) => `prevista até ${date}`,
-  releasedOn: (date: string) => `liberado em ${date}`,
-  installment: (amount: string, date: string) => `${amount} em ${date}`,
-  installmentReleased: (amount: string, date: string) =>
-    `${amount} liberado em ${date}`,
-  badgeBy: (date: string) => `A liberar · até ${date}`,
-  badgeNext: (date: string) => `A liberar · próxima em ${date}`,
-  awaitingRelease: "aguardando a liberação",
-  toReleaseAmount: (amount: string) => `A liberar ${amount}`,
-  sameDate: (date: string) => `previsto até ${date}`,
-  nextRelease: (amount: string, date: string) =>
-    `próxima liberação ${amount} em ${date}`,
-  seeDates: "ver datas",
-  receivedHint: "pagos pelos convidados · vocês recebem 100%",
-} as const;
+export { releaseCopy };
 
 const civilDate = /^(\d{4})-(\d{2})-(\d{2})$/;
+const saoPauloDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Today's civil date (`YYYY-MM-DD`) in São Paulo for an injected instant. */
+export function saoPauloToday(now: Date): string {
+  return saoPauloDate.format(now);
+}
 
 /**
- * Formats a São Paulo civil date (`YYYY-MM-DD`) as DD/MM. It is a calendar
- * day, not an instant: parsing it as UTC midnight and formatting it in a
- * local zone would move it to the previous day west of Greenwich.
+ * Formats a São Paulo civil date (`YYYY-MM-DD`) as DD/MM, or DD/MM/YYYY when
+ * it is not in `today`'s year. It is a calendar day, not an instant: parsing
+ * it as UTC midnight and formatting it in a local zone would move it to the
+ * previous day west of Greenwich.
  */
-export function formatCivilDate(value: string): string {
+export function formatCivilDate(value: string, today: string): string {
   const match = civilDate.exec(value);
   const epoch = match
     ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
@@ -51,7 +38,9 @@ export function formatCivilDate(value: string): string {
     new Date(epoch).toISOString().slice(0, 10) !== value
   )
     throw new RangeError("Expected a YYYY-MM-DD civil date");
-  return `${match[3]}/${match[2]}`;
+  return value.slice(0, 4) === today.slice(0, 4)
+    ? `${match[3]}/${match[2]}`
+    : `${match[3]}/${match[2]}/${match[1]}`;
 }
 
 export type ReleaseState = "AWAITING_RELEASE" | "RELEASED" | "DELAYED" | "PIX";
@@ -64,56 +53,86 @@ export function purchaseReleaseState(
   return purchase.method === "PIX" ? "PIX" : null;
 }
 
+/** The receivables that carry money (zero-amount payables are noise). */
+function paidOut(settlement: GiftCardRelease) {
+  return (settlement.installments ?? []).filter(
+    (item) => item.recipientNetCents > 0,
+  );
+}
+
+/** A card Pagar.me did not anticipate, released over several months. */
+function inInstallments(settlement: GiftCardRelease): boolean {
+  return settlement.state === "DELAYED" && paidOut(settlement).length > 1;
+}
+
+/**
+ * The dates a pending card still waits for: each unpaid receivable when the
+ * release check read them, otherwise the expected date. A date before today
+ * is no forecast, so it is left out (the copy then says no date).
+ */
+function upcomingDates(settlement: GiftCardRelease, today: string): string[] {
+  const read = paidOut(settlement);
+  const dates = read.length
+    ? read.filter((item) => !item.released).map((item) => item.availableOn)
+    : [settlement.expectedBy];
+  return dates.filter((date) => date >= today).sort();
+}
+
 /** The status pill under the gift title. */
 export function releasePill(
   purchase: GiftPurchaseHistoryPurchase,
+  today: string,
 ): string | null {
   const settlement = purchase.settlement;
   if (!settlement)
     return purchase.method === "PIX" ? releaseCopy.availableToWithdraw : null;
-  if (settlement.state === "RELEASED")
-    return releaseCopy.availableSince(
-      formatCivilDate(settlement.releasedOn ?? settlement.expectedBy),
-    );
-  if (settlement.state === "DELAYED") return releaseCopy.inInstallments;
-  return releaseCopy.awaitingBy(formatCivilDate(settlement.expectedBy));
+  // The release date is said once, in the steps below the pill.
+  if (settlement.state === "RELEASED") return releaseCopy.availableToWithdraw;
+  if (inInstallments(settlement)) return releaseCopy.inInstallments;
+  const [next] = upcomingDates(settlement, today);
+  return next
+    ? releaseCopy.awaitingBy(formatCivilDate(next, today))
+    : releaseCopy.awaitingRelease;
 }
 
 /** The table badge with the gift's own next release date; null if none. */
 export function releaseBadge(
   purchase: GiftPurchaseHistoryPurchase,
+  today: string,
 ): string | null {
   const settlement = purchase.settlement;
   if (!settlement || settlement.state === "RELEASED") return null;
-  const next = settlement.installments
-    ?.filter((item) => !item.released)
-    .reduce<string | null>(
-      (earliest, item) =>
-        earliest === null || item.availableOn < earliest
-          ? item.availableOn
-          : earliest,
-      null,
-    );
-  return next
-    ? releaseCopy.badgeNext(formatCivilDate(next))
-    : releaseCopy.badgeBy(formatCivilDate(settlement.expectedBy));
+  const [next] = upcomingDates(settlement, today);
+  if (!next) return releaseCopy.toRelease;
+  const date = formatCivilDate(next, today);
+  return inInstallments(settlement)
+    ? releaseCopy.badgeNext(date)
+    : releaseCopy.badgeBy(date);
 }
 
-/** Uncredited payments plus credited card payables Pagar.me still holds. */
+/**
+ * "A liberar": uncredited payments plus credited card payables Pagar.me still
+ * holds. The flow bar's computation, so every figure on a screen agrees.
+ */
 export function toReleaseCents(overview: FinancialOverview): number {
-  return (
-    overview.awaitingReleaseCents + (overview.cardAwaitingReleaseCents ?? 0)
-  );
+  return financialFlow(overview).toReleaseCents;
 }
 
 /** The secondary hint under a to-release figure, without the amount. */
-export function toReleaseHint(overview: FinancialOverview): string | null {
+export function toReleaseHint(
+  overview: FinancialOverview,
+  today: string,
+): string | null {
+  const cents = toReleaseCents(overview);
   const next = overview.nextRelease;
-  if (toReleaseCents(overview) <= 0 || !next) return null;
-  const date = formatCivilDate(next.date);
+  if (cents <= 0 || !next || next.date < today) return null;
+  const date = formatCivilDate(next.date, today);
   return overview.allPendingSameDate
     ? releaseCopy.sameDate(date)
-    : releaseCopy.nextRelease(formatCents(next.amountCents), date);
+    : releaseCopy.nextRelease(
+        formatCents(Math.min(next.amountCents, cents)),
+        date,
+      );
 }
 
 /**
@@ -124,11 +143,12 @@ export function toReleaseHint(overview: FinancialOverview): string | null {
  */
 export function toReleaseLine(
   overview: FinancialOverview,
+  today: string,
 ): { text: string; showDates: boolean } | null {
   const cents = toReleaseCents(overview);
   if (cents <= 0) return null;
   const amount = releaseCopy.toReleaseAmount(formatCents(cents));
-  const hint = toReleaseHint(overview);
+  const hint = toReleaseHint(overview, today);
   return {
     text: hint ? `${amount} · ${hint}` : amount,
     showDates: hint !== null && !overview.allPendingSameDate,

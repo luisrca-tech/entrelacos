@@ -44,6 +44,8 @@ function render(
       access,
       overview,
       onRetry: vi.fn(),
+      // "Today" in São Paulo, injected: never the real clock.
+      today: "2026-12-02",
       ...props,
     }),
   );
@@ -225,7 +227,7 @@ describe("financial overview card", () => {
       availability: "CURRENT" as const,
     };
     const text = render({ overview: card }).replace(/<[^>]+>/g, "");
-    expect(text).toContain("A liberar R$\u00a011,80 · previsto até 03/12");
+    expect(text).toContain("A liberar R$\u00a011,80 · previsto até\u00a003/12");
     expect(text.match(/previsto até/g)).toHaveLength(1);
     expect(text).not.toMatch(/Mais R\$|aguardando liberação|cerca de 2 dias/);
     const released = render({
@@ -265,7 +267,7 @@ describe("financial overview card", () => {
     });
     const text = html.replace(/<[^>]+>/g, "");
     expect(text).toContain(
-      "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em 03/12",
+      "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em\u00a003/12",
     );
     expect(html).toContain('<a href="/payments">ver datas</a>');
     expect(text).not.toContain("previsto até");

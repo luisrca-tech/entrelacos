@@ -19,7 +19,7 @@ import {
   ToReleaseLine,
 } from "../features/finance/FinancialOverviewCard";
 import { AdminButton } from "./AdminButton";
-import { releaseCopy } from "./cardRelease";
+import { releaseCopy, saoPauloToday } from "./cardRelease";
 import { formatCents } from "./financialFlow";
 import {
   canReadFinancialOverview,
@@ -37,7 +37,12 @@ import {
 } from "./GiftPaymentHistoryView";
 import type { HistoryPorts } from "./giftPaymentHistory";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
-import { ReadOnlyNote, readyCard, readyLabel } from "./receivingUi";
+import {
+  ReadOnlyNote,
+  readyCard,
+  readyLabel,
+  receivingPrimaryAction,
+} from "./receivingUi";
 import {
   RecentWithdrawals,
   WithdrawalHistoryView,
@@ -68,6 +73,7 @@ export function FinanceSection({
   historyPorts,
   page = "overview",
   links,
+  today = saoPauloToday(new Date()),
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -75,6 +81,8 @@ export function FinanceSection({
   historyPorts?: HistoryPorts;
   page?: "overview" | "payments" | "withdrawals";
   links?: FinanceLinks;
+  /** São Paulo civil date; injected so tests never read the real clock. */
+  today?: string;
 }) {
   const [overviewRead, setOverviewRead] =
     useState<SessionFinancialRead<FinancialOverview> | null>(null);
@@ -217,6 +225,9 @@ export function FinanceSection({
     eligible &&
     access?.membershipRole === "SITE_ADMIN" &&
     access.capabilities.requestWithdrawal;
+  const nothingToWithdraw =
+    overviewValue?.availability === "CURRENT" &&
+    overviewValue.availableCents === 0;
   if (page === "payments")
     return (
       <GiftPaymentHistoryView
@@ -244,12 +255,18 @@ export function FinanceSection({
           error={overviewFailed}
           onRetry={retryOverview}
           withdrawAction={
-            canWithdraw
-              ? links?.("withdrawals", "Sacar para minha conta", "primary")
-              : undefined
+            !canWithdraw ? undefined : nothingToWithdraw ? (
+              // Nothing to withdraw yet: the action is shown, but disabled.
+              <button type="button" className={receivingPrimaryAction} disabled>
+                Sacar para minha conta
+              </button>
+            ) : (
+              links?.("withdrawals", "Sacar para minha conta", "primary")
+            )
           }
           paymentsLink={links?.("payments", "Ver pagamentos")}
           datesLink={links?.("payments", releaseCopy.seeDates)}
+          today={today}
         />
         {eligible && (
           <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -287,6 +304,7 @@ export function FinanceSection({
               overview={overviewValue}
               onRetry={retryOverview}
               datesLink={links?.("payments", releaseCopy.seeDates)}
+              today={today}
             />
             {access?.membershipRole === "SITE_ADMIN" &&
             sessionEpoch !== null ? (
@@ -367,8 +385,10 @@ function WithdrawalBalance({
   overview,
   onRetry,
   datesLink,
+  today,
 }: {
   datesLink?: ReactNode;
+  today: string;
   loading: boolean;
   failed: boolean;
   overview: FinancialOverview | null;
@@ -399,7 +419,7 @@ function WithdrawalBalance({
   return (
     <div className="grid gap-2">
       <BalanceFigure overview={overview} size="md" />
-      <ToReleaseLine overview={overview} datesLink={datesLink} />
+      <ToReleaseLine overview={overview} datesLink={datesLink} today={today} />
     </div>
   );
 }

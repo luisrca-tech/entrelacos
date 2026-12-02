@@ -8,7 +8,11 @@ import { showSandboxNotice } from "@entrelacos/ui";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { AdminButton } from "../../components/AdminButton";
-import { releaseCopy, toReleaseLine } from "../../components/cardRelease";
+import {
+  releaseCopy,
+  saoPauloToday,
+  toReleaseLine,
+} from "../../components/cardRelease";
 import {
   type FinancialFlowSegmentId,
   financialFlow,
@@ -134,11 +138,14 @@ export function BalanceFigure({
 export function ToReleaseLine({
   overview,
   datesLink,
+  today,
 }: {
   overview: FinancialOverview;
   datesLink?: ReactNode;
+  /** São Paulo civil date; injected so tests never read the real clock. */
+  today: string;
 }) {
-  const line = toReleaseLine(overview);
+  const line = toReleaseLine(overview, today);
   if (!line) return null;
   return (
     <p className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-admin-text-secondary">
@@ -158,6 +165,7 @@ export function FinancialOverviewCard({
   withdrawAction,
   paymentsLink,
   datesLink,
+  today = saoPauloToday(new Date()),
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -169,6 +177,8 @@ export function FinancialOverviewCard({
   paymentsLink?: ReactNode;
   /** Link to the gift list, shown when pending amounts have different dates. */
   datesLink?: ReactNode;
+  /** São Paulo civil date; injected so tests never read the real clock. */
+  today?: string;
 }) {
   if (!canReadOverview(siteId, access))
     return (
@@ -226,14 +236,18 @@ export function FinancialOverviewCard({
             Disponível para saque
           </h2>
           <BalanceFigure overview={current} />
-          <ToReleaseLine overview={current} datesLink={datesLink} />
+          <ToReleaseLine
+            overview={current}
+            datesLink={datesLink}
+            today={today}
+          />
           {(current.platformAdjustmentOwedCents ?? 0) > 0 && (
             <p className="m-0 text-sm leading-[1.55] text-admin-text">
               Ajuste pendente de{" "}
               <strong>
                 {formatCents(current.platformAdjustmentOwedCents ?? 0)}
               </strong>{" "}
-              em pagamentos anteriores, a ser creditado pelo EntreLaços.
+              em pagamentos anteriores, a ser creditado pelo Entrelaços.
             </p>
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">

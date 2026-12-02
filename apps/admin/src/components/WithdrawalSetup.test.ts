@@ -1968,6 +1968,34 @@ describe("collapsible withdrawal request", () => {
   });
 });
 
+describe("withdrawal request without balance", () => {
+  it("keeps Solicitar saque disabled while nothing can be withdrawn", async () => {
+    const f = await fixture(context());
+    try {
+      const node = document.createElement("div");
+      document.body.append(node);
+      const root = createRoot(node);
+      mounts.push({ root, node });
+      await act(async () => {
+        root.render(
+          createElement(WithdrawalSetup, {
+            ...f.scope,
+            ports: f.ports,
+            collapsible: true,
+            availableCents: 0,
+          }),
+        );
+      });
+      const button = [...node.querySelectorAll("button")].find(
+        (item) => item.textContent === "Solicitar saque",
+      );
+      expect(button?.disabled).toBe(true);
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
 describe("withdrawal fee before confirmation", () => {
   const fee = GIFT_PLATFORM_TARIFFS.withdrawalFeeCents;
   const text = (node: HTMLElement) =>

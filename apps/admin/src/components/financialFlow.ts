@@ -2,6 +2,7 @@ import type {
   FinancialOverview,
   GiftPurchaseHistoryPurchase,
 } from "@entrelacos/contracts";
+import { releaseCopy } from "./releaseCopy";
 
 export type FinancialFlowSegmentId =
   | "awaiting"
@@ -33,7 +34,11 @@ export type FinancialFlowSegment = {
 // which the balance card shows.
 // Credited card payables Pagar.me still holds (`cardAwaitingReleaseCents`)
 // are part of the recorded remainder; they move from it into the to-release
-// segment, so the bar total is unchanged and nothing is counted twice.
+// segment, so the bar total is unchanged and nothing is counted twice. With a
+// current balance, only the part of the remainder Pagar.me does not already
+// report as available can still be held (the release check may lag). This is
+// the one "A liberar" computation: the bar, the balance line and the payment
+// totals all read `toReleaseCents`.
 export function financialFlow(overview: FinancialOverview) {
   const availableCents =
     overview.availability === "CURRENT" ? overview.availableCents : null;
@@ -46,38 +51,40 @@ export function financialFlow(overview: FinancialOverview) {
   );
   const cardHeldCents = Math.min(
     overview.cardAwaitingReleaseCents ?? 0,
-    recordedCents,
+    availableCents === null
+      ? recordedCents
+      : Math.max(0, recordedCents - availableCents),
   );
   const remainderCents = recordedCents - cardHeldCents;
   const toReleaseCents = overview.awaitingReleaseCents + cardHeldCents;
   const candidates: (FinancialFlowSegment & { always: boolean })[] = [
     {
       id: "awaiting",
-      label: "A liberar",
+      label: releaseCopy.toRelease,
       cents: toReleaseCents,
-      always: true,
+      always: false,
     },
     {
       id: "fees",
-      label: "Taxas",
+      label: releaseCopy.flow.fees,
       cents: overview.commissionCents + overview.processingCents,
       always: true,
     },
     {
       id: "withdrawn",
-      label: "Já sacado",
+      label: releaseCopy.flow.withdrawn,
       cents: overview.withdrawnCents,
       always: true,
     },
     {
       id: "pending",
-      label: "Saques em andamento",
+      label: releaseCopy.flow.pending,
       cents: overview.pendingCommitmentsCents,
       always: false,
     },
     {
       id: "refunded",
-      label: "Reembolsado",
+      label: releaseCopy.flow.refunded,
       cents: overview.refundedCents,
       always: false,
     },
@@ -85,7 +92,7 @@ export function financialFlow(overview: FinancialOverview) {
   if (availableCents === null)
     candidates.push({
       id: "unconfirmed",
-      label: "Saldo ainda não confirmado",
+      label: releaseCopy.flow.unconfirmed,
       cents: remainderCents,
       always: true,
     });
@@ -94,13 +101,13 @@ export function financialFlow(overview: FinancialOverview) {
     candidates.push(
       {
         id: "available",
-        label: "Disponível para saque",
+        label: releaseCopy.availableToWithdraw,
         cents: withdrawableCents,
         always: true,
       },
       {
         id: "providerPending",
-        label: "Ainda não liberado pela Pagar.me",
+        label: releaseCopy.flow.providerPending,
         cents: remainderCents - withdrawableCents,
         always: false,
       },
@@ -115,7 +122,8 @@ export function financialFlow(overview: FinancialOverview) {
     totalCents: segments.reduce((sum, { cents }) => sum + cents, 0),
     // Still to be released by Pagar.me: uncredited plus held card payables.
     toReleaseCents,
-    // What guests paid for gifts the provider has already released.
+    // What guests paid for the gifts credited to the couple, fees included,
+    // whether or not Pagar.me has released them to the balance yet.
     releasedGrossCents:
       overview.netReceivedCents -
       (overview.platformAdjustmentFundedCents ?? 0) +

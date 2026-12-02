@@ -321,6 +321,8 @@ describe("withdrawal settlement read invalidation", () => {
             siteId: access.siteId,
             access,
             sessionEpoch: 7,
+            // "Today" in São Paulo, injected: never the real clock.
+            today: "2026-12-02",
             ...props,
           }),
         ),
@@ -360,7 +362,7 @@ describe("withdrawal settlement read invalidation", () => {
       await f.render({ sessionEpoch: 8 });
       await vi.waitFor(() =>
         expect(f.node.textContent).toContain(
-          "A liberar R$\u00a011,80 · previsto até 03/12",
+          "A liberar R$\u00a011,80 · previsto até\u00a003/12",
         ),
       );
       expect(f.node.textContent).not.toMatch(
@@ -398,7 +400,7 @@ describe("withdrawal settlement read invalidation", () => {
       });
       await vi.waitFor(() =>
         expect(f.node.textContent).toContain(
-          "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em 03/12",
+          "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80 em\u00a003/12",
         ),
       );
       expect(
@@ -413,6 +415,59 @@ describe("withdrawal settlement read invalidation", () => {
         expect(f.node.textContent).toContain("Disponível para saque"),
       );
       expect(f.node.textContent).not.toMatch(/A prévia mostra a tarifa/);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it("disables the withdrawal action while the available balance is zero", async () => {
+    const f = await setup();
+    try {
+      const holder = {
+        ...access,
+        capabilities: { ...access.capabilities, requestWithdrawal: true },
+      };
+      const links = (target: string, label: string) =>
+        createElement("a", { href: `/${target}` }, label);
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        page: "overview",
+        sessionEpoch: 8,
+        access: holder,
+        links,
+      });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain("Sacar para minha conta"),
+      );
+      const action = [...f.node.querySelectorAll("a, button")].find((item) =>
+        item.textContent?.includes("Sacar para minha conta"),
+      );
+      expect(action?.tagName).toBe("BUTTON");
+      expect((action as HTMLButtonElement).disabled).toBe(true);
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        availableCents: 500,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        page: "overview",
+        sessionEpoch: 9,
+        access: holder,
+        links,
+      });
+      await vi.waitFor(() =>
+        expect(
+          [...f.node.querySelectorAll("a")].some((item) =>
+            item.textContent?.includes("Sacar para minha conta"),
+          ),
+        ).toBe(true),
+      );
     } finally {
       await f.cleanup();
     }

@@ -231,7 +231,7 @@ describe("mounted gift history", () => {
       await click(f.node, "Ver detalhes de Lua de mel privada");
       expect(document.body.textContent).not.toContain("Taxas registradas");
       expect(document.body.textContent).toContain(
-        `Ajuste do EntreLaços ${label} · R$ 1,00`,
+        `Ajuste do Entrelaços ${label} · R$ 1,00`,
       );
     },
   );
@@ -465,7 +465,9 @@ describe("mounted gift history", () => {
     );
     expect(document.body.textContent).not.toContain("já liberados");
     expect(document.body.textContent).not.toContain("Você recebe");
-    expect(document.body.textContent).toContain("DisponívelIndisponível");
+    expect(document.body.textContent).toContain(
+      "Disponível para saqueIndisponível",
+    );
     expect(document.body.textContent).toMatch(/A liberarR\$\s526,00/);
   });
   it("shows what can be withdrawn and what is still to be released as two numbers", async () => {
@@ -495,9 +497,9 @@ describe("mounted gift history", () => {
         },
       },
     } as typeof f.props);
-    expect(document.body.textContent).toMatch(/DisponívelR\$\s0,00/);
+    expect(document.body.textContent).toMatch(/Disponível para saqueR\$\s0,00/);
     expect(document.body.textContent).toMatch(
-      /A liberarR\$\s11,80previsto até 03\/12/,
+      /A liberarR\$\s11,80previsto até\s03\/12/,
     );
     expect(document.body.textContent).toContain("Pago pelos convidados");
   });
@@ -529,9 +531,41 @@ describe("mounted gift history", () => {
       },
     } as typeof f.props);
     expect(document.body.textContent).toMatch(
-      /A liberarR\$\s31,80próxima liberação R\$\s11,80 em 03\/12/,
+      /A liberarR\$\s31,80próxima liberação R\$\s11,80 em\s03\/12/,
     );
     expect(document.body.textContent).not.toContain("previsto até");
+  });
+  it("shows no to-release figure when nothing is pending and drops the quote footer", async () => {
+    const f = await mounted();
+    await f.render({
+      ...f.props,
+      totals: {
+        loading: false,
+        overview: {
+          siteId: access.siteId,
+          currency: "BRL",
+          nominalReceivedCents: 1180,
+          netReceivedCents: 1180,
+          processingCents: 0,
+          commissionCents: 0,
+          awaitingReleaseCents: 0,
+          availableCents: 1180,
+          pendingCommitmentsCents: 0,
+          withdrawnCents: 0,
+          refundedCents: 0,
+          synchronizedAt: "2026-12-02T12:00:00.000Z",
+          availability: "CURRENT",
+          mode: "sandbox",
+        },
+      },
+    } as typeof f.props);
+    expect(document.body.textContent).toMatch(
+      /Disponível para saqueR\$\s11,80/,
+    );
+    expect(document.body.textContent).not.toContain("A liberar");
+    expect(document.body.textContent).not.toContain(
+      "Valores conforme a cotação do momento da compra",
+    );
   });
   it("does not traverse empty fresh cursors automatically", async () => {
     const f = await mounted();
@@ -671,9 +705,9 @@ describe("couple-facing release status", () => {
     [
       "AWAITING_RELEASE 1x card",
       cardRelease({ state: "AWAITING_RELEASE", expectedBy: "2026-12-03" }),
-      "Aguardando liberação · prevista até 03/12",
-      ["Liberação pela Pagar.me", "prevista até 03/12"],
-      "A liberar · até 03/12",
+      "Aguardando liberação · prevista até\u00a003/12",
+      ["Liberação pela Pagar.me", "prevista até\u00a003/12"],
+      "A liberar · até\u00a003/12",
     ],
     [
       "RELEASED card",
@@ -682,8 +716,9 @@ describe("couple-facing release status", () => {
         expectedBy: "2026-12-03",
         releasedOn: "2026-12-03",
       }),
-      "Disponível para saque desde 03/12",
-      ["Liberação pela Pagar.me", "liberado em 03/12"],
+      // The release date is said once, in the steps.
+      "Disponível para saque",
+      ["Liberação pela Pagar.me", "liberado em\u00a003/12"],
       null,
     ],
     [
@@ -697,6 +732,7 @@ describe("couple-facing release status", () => {
               installment: 1,
               recipientNetCents: 197,
               availableOn: "2027-01-04",
+              released: true,
             },
             {
               installment: 2,
@@ -710,10 +746,11 @@ describe("couple-facing release status", () => {
       "Liberação em parcelas",
       [
         "Liberação pela Pagar.me",
-        "R$\u00a01,97 em 04/01",
-        "R$\u00a01,97 em 01/02",
+        // Paid installments are marked; other years show the year.
+        "✓ R$\u00a01,97 liberado em\u00a004/01/2027",
+        "R$\u00a01,97 em\u00a001/02/2027",
       ],
-      "A liberar · próxima em 04/01",
+      "A liberar · próxima em\u00a001/02/2027",
     ],
     [
       "Pix",
@@ -742,6 +779,10 @@ describe("couple-facing release status", () => {
       );
       expect(items[0]).toContain("Pago pelo convidado");
       expect(items[0]).toContain("01/12/2026, 22:19");
+      // The header states the same paid time as the first step.
+      expect(
+        dialog?.querySelector("[data-paid-at]")?.textContent ?? "",
+      ).toContain("01/12/2026, 22:19");
       if (steps.length) {
         expect(items).toHaveLength(3);
         for (const step of steps) expect(items[1]).toContain(step);

@@ -131,7 +131,6 @@ describe("financial flow reconciliation", () => {
     expect(
       flow.segments.map(({ id, label, cents }) => [id, label, cents]),
     ).toEqual([
-      ["awaiting", "A liberar", 0],
       ["fees", "Taxas", 2778],
       ["withdrawn", "Já sacado", 0],
       ["unconfirmed", "Saldo ainda não confirmado", 15000],
@@ -173,7 +172,6 @@ describe("financial flow reconciliation", () => {
       availability: "CURRENT",
     });
     expect(flow.segments.map(({ id }) => id)).toEqual([
-      "awaiting",
       "fees",
       "withdrawn",
       "refunded",
@@ -283,7 +281,6 @@ describe("financial flow against the provider balance", () => {
         availableCents: null,
       });
       expect(rows(flow)).toEqual([
-        ["awaiting", "A liberar", 0],
         ["fees", "Taxas", 3828],
         ["withdrawn", "Já sacado", 0],
         ["unconfirmed", "Saldo ainda não confirmado", 45000],
@@ -297,7 +294,6 @@ describe("financial flow against the provider balance", () => {
   it("splits the remainder into available and not yet released by Pagar.me (B)", () => {
     const flow = financialFlow({ ...devGifts, availableCents: 16546 });
     expect(rows(flow)).toEqual([
-      ["awaiting", "A liberar", 0],
       ["fees", "Taxas", 3828],
       ["withdrawn", "Já sacado", 0],
       ["available", "Disponível para saque", 16546],
@@ -311,7 +307,6 @@ describe("financial flow against the provider balance", () => {
   it("shows the whole net as not yet released when the provider holds it all (C)", () => {
     const flow = financialFlow(devGifts);
     expect(rows(flow)).toEqual([
-      ["awaiting", "A liberar", 0],
       ["fees", "Taxas", 3828],
       ["withdrawn", "Já sacado", 0],
       ["available", "Disponível para saque", 0],
@@ -389,7 +384,6 @@ describe("financial flow against the provider balance", () => {
       availableCents: 1180,
     });
     expect(released.segments.map(({ id, cents }) => [id, cents])).toEqual([
-      ["awaiting", 0],
       ["fees", 0],
       ["withdrawn", 0],
       ["available", 1180],
@@ -404,7 +398,6 @@ describe("financial flow against the provider balance", () => {
       availableCents: 20000,
     });
     expect(flow.segments.map(({ id, cents }) => [id, cents])).toEqual([
-      ["awaiting", 0],
       ["fees", 3828],
       ["withdrawn", 30000],
       ["available", 15000],

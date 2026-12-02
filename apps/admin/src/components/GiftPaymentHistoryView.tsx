@@ -29,6 +29,7 @@ import {
   releaseBadge,
   releaseCopy,
   releasePill,
+  saoPauloToday,
   toReleaseCents,
   toReleaseHint,
 } from "./cardRelease";
@@ -213,6 +214,7 @@ const paidStates = new Set<GiftPurchaseHistoryPayment["recordedState"]>([
 function releaseView(
   purchase: GiftPurchaseHistoryPurchase,
   samples: readonly GiftPurchaseHistoryPayment[],
+  today: string,
 ) {
   const state = purchaseReleaseState(purchase);
   const paid = samples
@@ -222,7 +224,7 @@ function releaseView(
     )
     .map((sample) => BigInt(sample.observedAtMicros as string))
     .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-  const pill = releasePill(purchase);
+  const pill = releasePill(purchase, today);
   if (!state || !pill || paid.length === 0) return null;
   return {
     pill,
@@ -236,14 +238,16 @@ function AdjustmentLines({ sample }: { sample: GiftPurchaseHistoryPayment }) {
     <>
       {(sample.platformAdjustmentFundedCents ?? 0) > 0 && (
         <span className="text-[13px] text-admin-text-secondary">
-          Ajuste do EntreLaços creditado ·{" "}
-          {formatCents(sample.platformAdjustmentFundedCents ?? 0)}
+          {releaseCopy.adjustmentFunded(
+            formatCents(sample.platformAdjustmentFundedCents ?? 0),
+          )}
         </span>
       )}
       {(sample.platformAdjustmentOwedCents ?? 0) > 0 && (
         <span className="text-[13px] text-admin-text-secondary">
-          Ajuste do EntreLaços a creditar ·{" "}
-          {formatCents(sample.platformAdjustmentOwedCents ?? 0)}
+          {releaseCopy.adjustmentOwed(
+            formatCents(sample.platformAdjustmentOwedCents ?? 0),
+          )}
         </span>
       )}
     </>
@@ -282,14 +286,32 @@ function ReleaseSteps({
   purchase,
   paidAtMicros,
   samples,
+  today,
 }: {
   purchase: GiftPurchaseHistoryPurchase;
   paidAtMicros: string;
   samples: readonly GiftPurchaseHistoryPayment[];
+  today: string;
 }) {
   const settlement = purchase.settlement;
   const released = !settlement || settlement.state === "RELEASED";
   const detail = "text-[13px] text-admin-text-secondary";
+  // Receivables that carry money; a single one is shown as its date only.
+  const receivables = (settlement?.installments ?? []).filter(
+    (item) => item.recipientNetCents > 0,
+  );
+  // A past date is no forecast: the step then names no date.
+  const upcoming = (
+    receivables.length
+      ? receivables
+          .filter((item) => !item.released)
+          .map((item) => item.availableOn)
+      : settlement
+        ? [settlement.expectedBy]
+        : []
+  )
+    .filter((date) => date >= today)
+    .sort()[0];
   return (
     <ol className="m-0 grid list-none gap-3 p-0">
       <Step done title={releaseCopy.paidByGuest}>
@@ -300,31 +322,34 @@ function ReleaseSteps({
           {settlement.state === "RELEASED" ? (
             <span className={detail}>
               {releaseCopy.releasedOn(
-                formatCivilDate(settlement.releasedOn ?? settlement.expectedBy),
+                formatCivilDate(
+                  settlement.releasedOn ?? settlement.expectedBy,
+                  today,
+                ),
               )}
             </span>
-          ) : settlement.state === "DELAYED" && settlement.installments ? (
-            settlement.installments.map((item) => (
+          ) : receivables.length > 1 ? (
+            receivables.map((item) => (
               <span key={item.installment} className={detail}>
                 {(item.released
                   ? releaseCopy.installmentReleased
                   : releaseCopy.installment)(
                   formatCents(item.recipientNetCents),
-                  formatCivilDate(item.availableOn),
+                  formatCivilDate(item.availableOn, today),
                 )}
               </span>
             ))
           ) : (
-            <span className={detail}>
-              {releaseCopy.expectedBy(formatCivilDate(settlement.expectedBy))}
-            </span>
+            upcoming && (
+              <span className={detail}>
+                {releaseCopy.expectedBy(formatCivilDate(upcoming, today))}
+              </span>
+            )
           )}
         </Step>
       )}
       <Step done={released} title={releaseCopy.availableToWithdraw}>
-        {!released && (
-          <span className={detail}>{releaseCopy.awaitingRelease}</span>
-        )}
+        {!released && <span className={detail}>{releaseCopy.pendingStep}</span>}
         {samples.map((sample) => (
           <AdjustmentLines key={sample.paymentId} sample={sample} />
         ))}
@@ -342,10 +367,12 @@ function Totals({
   count,
   more,
   totals,
+  today,
 }: {
   count: number;
   more: boolean;
   totals?: PaymentTotals;
+  today: string;
 }) {
   const overview = totals?.overview ?? null;
   const flow = overview ? financialFlow(overview) : null;
@@ -369,7 +396,7 @@ function Totals({
           tone: flow ? "text-admin-text" : "text-xl text-admin-text-secondary",
         },
         {
-          label: releaseCopy.available,
+          label: releaseCopy.availableToWithdraw,
           value: available === null ? pending : formatCents(available),
           hint: null,
           tone:
@@ -377,16 +404,21 @@ function Totals({
               ? "text-xl text-admin-text-secondary"
               : "text-admin-success-text",
         },
-        {
-          label: releaseCopy.toRelease,
-          value: toRelease === null ? pending : formatCents(toRelease),
-          // The list below shows each gift's own date.
-          hint: overview ? toReleaseHint(overview) : null,
-          tone:
-            toRelease === null
-              ? "text-xl text-admin-text-secondary"
-              : "text-admin-text",
-        },
+        // Nothing pending: no "A liberar R$ 0,00".
+        ...(toRelease === 0
+          ? []
+          : [
+              {
+                label: releaseCopy.toRelease,
+                value: toRelease === null ? pending : formatCents(toRelease),
+                // The list below shows each gift's own date.
+                hint: overview ? toReleaseHint(overview, today) : null,
+                tone:
+                  toRelease === null
+                    ? "text-xl text-admin-text-secondary"
+                    : "text-admin-text",
+              },
+            ]),
       ].map((item) => (
         <div
           key={item.label}
@@ -428,7 +460,11 @@ export function GiftPaymentHistoryView(
   const [method, setMethod] = useState<GiftPurchaseMethodFilter>("ALL");
   const purchases = filterLoadedGiftPurchases(state.purchases, search, method);
   const detailHeading = useRef<HTMLHeadingElement | null>(null);
-  const release = detail ? releaseView(detail.purchase, detail.samples) : null;
+  // Civil "today" from the injected clock, so tests never read the real one.
+  const today = saoPauloToday(new Date(props.ports?.now?.() ?? Date.now()));
+  const release = detail
+    ? releaseView(detail.purchase, detail.samples, today)
+    : null;
   useEffect(() => {
     if (!bound) return;
     if (state.status === "unavailable")
@@ -468,6 +504,7 @@ export function GiftPaymentHistoryView(
         count={state.purchases.length}
         more={!!state.nextIndexCursor}
         totals={props.totals}
+        today={today}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <label
@@ -565,7 +602,7 @@ export function GiftPaymentHistoryView(
                   </th>
                   <th
                     scope="col"
-                    className="w-[104px] px-5 py-3.5 text-right font-semibold whitespace-nowrap"
+                    className="w-[104px] py-3.5 pr-5 pl-2 text-right font-semibold whitespace-nowrap sm:px-5"
                   >
                     Para vocês
                   </th>
@@ -575,13 +612,14 @@ export function GiftPaymentHistoryView(
                 {purchases.map((purchase) => {
                   const selected =
                     detail?.purchase.orderId === purchase.orderId;
+                  const badge = releaseBadge(purchase, today);
                   return (
                     <tr
                       key={purchase.orderId}
                       data-selected={selected}
                       className={`relative border-t border-admin-subtle ${selected ? "bg-admin-accent-subtle" : "hover:bg-admin-canvas"}`}
                     >
-                      <td className="px-5 py-3.5 align-middle">
+                      <td className="py-3.5 pr-2 pl-5 align-middle sm:px-5">
                         <button
                           type="button"
                           disabled={disabled}
@@ -602,17 +640,18 @@ export function GiftPaymentHistoryView(
                                 purchase.installmentCount,
                               )}
                             </span>
-                            {releaseBadge(purchase) && (
-                              <span className="rounded-[10px] bg-admin-pending-subtle px-2.5 py-1 font-bold text-admin-pending-text">
-                                {releaseBadge(purchase)}
+                            {badge && (
+                              <span className="rounded-full bg-admin-pending-subtle px-2.5 py-1 font-bold whitespace-nowrap text-admin-pending-text">
+                                {badge}
                               </span>
                             )}
                             {showSandboxNotice(purchase.mode) && (
                               <Badge variant="outline">Sandbox</Badge>
                             )}
-                            <span className="md:hidden">
-                              {instant(purchase.purchasedAtMicros)}
-                            </span>
+                          </span>
+                          {/* Own line on small screens: same order in every row. */}
+                          <span className="text-xs text-admin-text-secondary md:hidden">
+                            {instant(purchase.purchasedAtMicros)}
                           </span>
                         </button>
                       </td>
@@ -622,7 +661,7 @@ export function GiftPaymentHistoryView(
                       <td className="hidden px-2 py-3.5 text-right whitespace-nowrap text-admin-text sm:table-cell">
                         {formatCents(purchase.quoted.totalCents)}
                       </td>
-                      <td className="px-5 py-3.5 text-right font-bold whitespace-nowrap text-admin-text">
+                      <td className="py-3.5 pr-5 pl-2 text-right font-bold whitespace-nowrap text-admin-text sm:px-5">
                         {formatCents(purchaseNetCents(purchase.quoted))}
                       </td>
                     </tr>
@@ -639,8 +678,7 @@ export function GiftPaymentHistoryView(
           )}
           {state.purchases.length > 0 && (
             <p className="m-0 border-t border-admin-subtle px-5 py-3 text-[12.5px] leading-[1.5] text-admin-text-secondary">
-              Clique em um presente para ver as taxas e o histórico. Valores
-              conforme a cotação do momento da compra.
+              Clique em um presente para ver as taxas e o histórico.
             </p>
           )}
           {(state.nextIndexCursor ||
@@ -702,7 +740,13 @@ export function GiftPaymentHistoryView(
                     detail.purchase.method,
                     detail.purchase.installmentCount,
                   )}{" "}
-                  · {instant(detail.purchase.purchasedAtMicros)}
+                  · {/* The same instant as "Pago pelo convidado" below. */}
+                  <span data-paid-at>
+                    {instant(
+                      release?.paidAtMicros ??
+                        detail.purchase.purchasedAtMicros,
+                    )}
+                  </span>
                 </p>
                 {release && (
                   <p
@@ -758,6 +802,7 @@ export function GiftPaymentHistoryView(
                     purchase={detail.purchase}
                     paidAtMicros={release.paidAtMicros}
                     samples={detail.samples}
+                    today={today}
                   />
                 ) : (
                   <ol className="m-0 grid list-none gap-3 p-0">
