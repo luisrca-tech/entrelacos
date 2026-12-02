@@ -8,6 +8,14 @@ import {
   suggestReceivingHolderName,
 } from "@entrelacos/contracts";
 import { showSandboxNotice } from "@entrelacos/ui";
+import {
+  applyInputMask,
+  BRAZIL_PHONE_MASK_LENGTH,
+  formatBrazilPhone,
+  formatCep,
+  formatCpf,
+  type InputMask,
+} from "@entrelacos/ui/input-masks";
 import { Link } from "@tanstack/react-router";
 import { Check, Clock, Gift, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import {
@@ -645,6 +653,8 @@ type DetailFieldSpec = {
   // schema still validates the normalized account on submit.
   pattern?: string;
   title?: string;
+  /** Reformats the typed value, such as "000.000.000-00" for the CPF. */
+  mask?: InputMask;
   options?: readonly { value: string; label: string }[];
 };
 
@@ -663,6 +673,8 @@ const detailFields: DetailFieldSpec[] = [
     type: "text",
     placeholder: "000.000.000-00",
     inputMode: "numeric",
+    maxLength: 14,
+    mask: formatCpf,
   },
   { name: "birthDate", label: "Data de nascimento", type: "date" },
   {
@@ -679,6 +691,8 @@ const detailFields: DetailFieldSpec[] = [
     placeholder: "(11) 90000-0000",
     inputMode: "tel",
     autoComplete: "tel-national",
+    maxLength: BRAZIL_PHONE_MASK_LENGTH,
+    mask: formatBrazilPhone,
   },
   {
     name: "monthlyIncome",
@@ -701,6 +715,8 @@ const detailFields: DetailFieldSpec[] = [
     placeholder: "00000-000",
     inputMode: "numeric",
     autoComplete: "postal-code",
+    maxLength: 9,
+    mask: formatCep,
   },
   {
     name: "street",
@@ -814,6 +830,7 @@ function DetailFieldInput({
   error?: string;
 }) {
   const fieldId = `${id}-${field.name}`;
+  const { mask } = field;
   const described =
     [
       describedBy ?? (field.hint ? `${fieldId}-hint` : undefined),
@@ -854,6 +871,7 @@ function DetailFieldInput({
       autoComplete={field.autoComplete ?? "off"}
       aria-invalid={error ? true : undefined}
       aria-describedby={described}
+      onInput={mask && ((event) => applyInputMask(event.currentTarget, mask))}
       onChange={onChange && ((event) => onChange(event.currentTarget.value))}
       className={`${receivingField} ${invalidField}`}
     />

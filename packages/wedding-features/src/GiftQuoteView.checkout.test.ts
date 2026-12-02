@@ -274,6 +274,23 @@ describe("transparent card checkout form", () => {
     );
   });
 
+  it("formats the card, CPF and phone while the guest types", () => {
+    render();
+    type("Número do cartão", "5502091829063404");
+    type("Validade", "0832");
+    type("CVV", "70a1");
+    type("CPF", "52998224725");
+    type("Celular", "11987654321");
+    expect(field("Número do cartão").value).toBe("5502 0918 2906 3404");
+    expect(field("Validade").value).toBe("08/32");
+    expect(field("Validade").getAttribute("placeholder")).toBe("MM/AA");
+    expect(field("CVV").value).toBe("701");
+    expect(field("CPF").value).toBe("529.982.247-25");
+    expect(field("Celular").value).toBe("(11) 98765-4321");
+    type("Validade", "082032");
+    expect(field("Validade").value).toBe("08/2032");
+  });
+
   it("asks for the card billing address and keeps an incomplete one in the form", () => {
     const onConfirm = render();
     expect(field("CEP").getAttribute("autocomplete")).toBe(
