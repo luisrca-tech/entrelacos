@@ -4395,7 +4395,7 @@ describe("actual React withdrawal DOM", () => {
     ).toHaveLength(0);
     f.cleanup();
   });
-  it("explicitly labels live original terms without claiming bank credit", async () => {
+  it("shows live original terms without a live mode label or bank credit claim", async () => {
     const value = {
       ...open(),
       mode: "live" as const,
@@ -4403,7 +4403,7 @@ describe("actual React withdrawal DOM", () => {
     };
     const f = await fixture({ ...openContext(value), mode: "live" });
     const { node } = await mount(f);
-    expect(node.textContent).toContain("Live — valores reais");
+    expect(node.textContent).not.toContain("Live — valores reais");
     expect(node.textContent).toContain("Banco **** 1234");
     f.cleanup();
   });

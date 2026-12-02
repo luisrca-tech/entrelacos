@@ -1950,9 +1950,6 @@ function WithdrawalSetupView({
       <h2 id="withdrawal-setup-title" className="sr-only">
         Solicitação de saque
       </h2>
-      {(state.request?.mode ?? state.context?.mode) === "live" && (
-        <p className={muted}>Live — valores reais.</p>
-      )}
       {showSandboxNotice(state.request?.mode ?? state.context?.mode) && (
         <p className={muted}>Sandbox — valores de teste.</p>
       )}
