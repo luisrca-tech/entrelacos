@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ReceivingReadiness, SiteAccess } from "@entrelacos/contracts";
 import {
+  withdrawalPreviewSchema,
   withdrawalRequestContextSchema,
   withdrawalRequestStatusSchema,
 } from "@entrelacos/contracts";
@@ -19,6 +20,7 @@ import { quotePagarmeWithdrawalFee } from "./withdrawalComposition";
 import {
   createWithdrawalReservationService,
   hashWithdrawalConsentSnapshot,
+  readWithdrawalConsentRecord,
   readWithdrawalConsentSnapshot,
   readWithdrawalReservationRecord,
   readWithdrawalReservationSnapshot,
@@ -2032,5 +2034,118 @@ describe("Pagar.me fixed withdrawal fee", () => {
     await v.preview(10_000);
     await rejected(v.confirm(), "INSUFFICIENT_FUNDS", 409);
     expect(v.getConsent()?.state).toBe("OPEN");
+  });
+});
+
+describe("withdrawal consent stored by a previous provider", () => {
+  // Shape stored by the ASAAS custody until the Pagar.me switch: a reviewed
+  // Pix payout binding in the presentation and its owner in the preview.
+  const payout = {
+    destinationId: "pix-destination-1",
+    destinationVersion: 3,
+    configurationHash: "c".repeat(64),
+    reviewId: "review-1",
+    holderId: "holder-1",
+    holderConsentId: "holder-consent-1",
+    acceptThirdParty: false,
+    keyType: "CPF",
+    maskedKey: "***.456.789-**",
+    ownerName: "Maria Silva",
+  };
+  const maskedDestination = "Pix CPF: ***.456.789-**";
+  function legacy() {
+    const base = structuredClone(fixture().consent.snapshot);
+    return {
+      ...base,
+      preview: {
+        ...base.preview,
+        maskedDestination,
+        payoutRecipientName: payout.ownerName,
+      },
+      presentation: { ...base.presentation, maskedDestination, payout },
+    };
+  }
+
+  it("reads the legacy payout and keeps the hash the old custody stored", () => {
+    const stored = legacy();
+    const read = readWithdrawalConsentSnapshot(stored);
+    expect(read.presentation.payout).toEqual(payout);
+    expect(read.preview.payoutRecipientName).toBe(payout.ownerName);
+    // The old reader normalized the payout right before maskedDestination.
+    const { payoutRecipientName: _owner, ...plainPreview } = stored.preview;
+    const { payout: _payout, ...plainPresentation } = stored.presentation;
+    const plain = readWithdrawalConsentSnapshot({
+      ...stored,
+      preview: plainPreview,
+      presentation: plainPresentation,
+    });
+    const {
+      maskedDestination: _masked,
+      operatorDisplayName,
+      ...head
+    } = plain.presentation;
+    const original = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "withdrawal.consent.v1",
+          {
+            preview: withdrawalPreviewSchema.parse(stored.preview),
+            scope: plain.scope,
+            operatorUserId: plain.operatorUserId,
+            recipientReference: plain.recipientReference,
+            presentation: {
+              ...head,
+              payout,
+              maskedDestination,
+              operatorDisplayName,
+            },
+            feeQuote: plain.feeQuote,
+          },
+        ]),
+        "utf8",
+      )
+      .digest("hex");
+    expect(hashWithdrawalConsentSnapshot(read)).toBe(original);
+    expect(
+      readWithdrawalConsentRecord({
+        snapshot: stored,
+        previewHash: original,
+        requestRevision: "2",
+        state: "COMMITTED",
+      }).snapshot,
+    ).toEqual(read);
+  });
+
+  it.each([
+    [
+      "an owner differing from the preview",
+      (value: ReturnType<typeof legacy>) => {
+        value.preview.payoutRecipientName = "Other Person";
+      },
+    ],
+    [
+      "a destination differing from the Pix key",
+      (value: ReturnType<typeof legacy>) => {
+        value.presentation.payout.maskedKey = "***.000.000-**";
+      },
+    ],
+    [
+      "an unexpected payout field",
+      (value: ReturnType<typeof legacy>) => {
+        Object.assign(value.presentation.payout, { extra: true });
+      },
+    ],
+    [
+      "a preview owner without a payout",
+      (value: ReturnType<typeof legacy>) => {
+        Reflect.deleteProperty(value.presentation, "payout");
+      },
+    ],
+  ])("still rejects %s", (_name, corrupt) => {
+    const value = legacy();
+    corrupt(value);
+    expect(() => readWithdrawalConsentSnapshot(value)).toThrowError(
+      expect.objectContaining({ code: "WITHDRAWAL_UNAVAILABLE" }),
+    );
   });
 });

@@ -418,7 +418,8 @@ function fixture(live = false) {
               a.id === row.accountId &&
               a.siteId === row.siteId &&
               a.environment === row.environment &&
-              a.operatorUserId === params[2],
+              a.operatorUserId === params[2] &&
+              a.provider === "PAGARME",
           );
         const actual =
           tables.financial_event_inbox.filter(
@@ -626,7 +627,12 @@ function fixture(live = false) {
       if (/FROM "user" u/i.test(text)) return { rows: [storedUser] };
       if (/FROM "session" se/i.test(text)) return { rows: [storedSession] };
       if (/FROM "site_membership" m/i.test(text)) return { rows: [membership] };
-      if (/FROM "receiving_account" a/i.test(text)) return { rows: [account] };
+      if (/FROM "receiving_account" a/i.test(text))
+        return {
+          rows: /WHERE a\.id=\$1/.test(text)
+            ? tables.receiving_account.filter((row) => row.id === params[0])
+            : [account],
+        };
       if (/FROM "receiving_destination" d/i.test(text))
         return { rows: [destination] };
       if (/FROM "receiving_verification_evidence" ev/i.test(text))
@@ -3394,5 +3400,169 @@ describe("withdrawal history from a previous provider's account", () => {
         requestAttempt(v),
       ),
     ).rejects.toMatchObject({ code: "WITHDRAWAL_UNAVAILABLE", status: 503 });
+  });
+});
+
+describe("withdrawal requests from a previous provider's account", () => {
+  // The ASAAS custody stored a reviewed Pix payout in every consent.
+  const payout = {
+    destinationId: "pix-destination-1",
+    destinationVersion: 3,
+    configurationHash: "c".repeat(64),
+    reviewId: "review-1",
+    holderId: "holder-1",
+    holderConsentId: "holder-consent-1",
+    acceptThirdParty: false,
+    keyType: "CPF",
+    maskedKey: "***.456.789-**",
+    ownerName: "Maria Silva",
+  };
+  const maskedDestination = "Pix CPF: ***.456.789-**";
+  async function addLegacyRequest(
+    v: ReturnType<typeof fixture>,
+    state: "COMMITTED" | "OPEN",
+  ) {
+    const added = await addRetainedWithdrawal(
+      v,
+      "account-legacy",
+      "REQUESTED",
+      "REQUESTED",
+    );
+    const legacy = v.tables.receiving_account.find(
+      (row) => row.id === "account-legacy",
+    );
+    if (!legacy) throw new Error("Missing legacy account fixture");
+    legacy.provider = "ASAAS";
+    const base = v.consentSnapshot;
+    const consent = readWithdrawalConsentSnapshot({
+      preview: {
+        ...base.preview,
+        requestId: "historical-request",
+        amountCents: 1000,
+        feeCents: 500,
+        netCents: 500,
+        maskedDestination,
+        payoutRecipientName: payout.ownerName,
+      },
+      scope: {
+        ...base.scope,
+        accountId: "account-legacy",
+        accountReference: "acct_old",
+        bankReference: "bank-old",
+        amountCents: 1000,
+      },
+      operatorUserId: base.operatorUserId,
+      recipientReference: "wallet_old",
+      presentation: {
+        ...base.presentation,
+        accountId: "account-legacy",
+        accountReference: "acct_old",
+        bankReference: "bank-old",
+        amountCents: 1000,
+        recipientReference: "wallet_old",
+        maskedDestination,
+        payout,
+      },
+      feeQuote: base.feeQuote,
+    });
+    if (state === "COMMITTED") {
+      Object.assign(added.intent, {
+        state: "COMPLETED",
+        reservationState: "CONSUMED",
+        reservedCents: 0,
+        providerReference: "asaas-transfer-1",
+        receiptReference: "asaas-withdrawal:legacy-receipt",
+        resolutionObservedAt: now.toISOString(),
+      });
+      Object.assign(added.operation, {
+        state: "SUCCEEDED",
+        attempts: 1,
+        providerOperationReference: "asaas-transfer-1",
+      });
+    } else {
+      v.tables.withdrawal_intent.pop();
+      v.tables.financial_operation.pop();
+    }
+    v.tables.withdrawal_request.push({
+      id: "legacy-request-row",
+      siteId: "site-1",
+      accountId: "account-legacy",
+      environment: "sandbox",
+      operatorUserId: base.operatorUserId,
+      destinationVersion: 3,
+      requestId: "historical-request",
+      previewSnapshot: jsonbRoundTrip(consent),
+      previewHash: hashWithdrawalConsentSnapshot(consent),
+      expiresAt: consent.preview.expiresAt,
+      state,
+      requestRevision: state === "OPEN" ? 1n : 2n,
+      withdrawalIntentId:
+        state === "COMMITTED" ? "historical-withdrawal" : null,
+      sealedAt: null,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    });
+    return consent;
+  }
+  function writes(v: ReturnType<typeof fixture>) {
+    return v.queries.filter((query) =>
+      /^(INSERT|UPDATE|DELETE)/i.test(query.sql),
+    );
+  }
+
+  it("reads a committed legacy request beside its completed withdrawal", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    await addLegacyRequest(v, "COMMITTED");
+    const repo = createWithdrawalReservationRepository(v.db, v.options);
+    expect(await repo.readContext?.(requestAttempt(v))).toMatchObject({
+      newRequestAllowed: true,
+      reason: null,
+      openRequest: null,
+      recoverableRequests: [
+        {
+          state: "EXISTING",
+          requestId: "historical-request",
+          preview: { payoutRecipientName: payout.ownerName },
+          withdrawal: { id: "historical-withdrawal", state: "COMPLETED" },
+        },
+      ],
+    });
+    expect(
+      await repo.readRequest?.(requestAttempt(v, "historical-request")),
+    ).toMatchObject({ state: "EXISTING", requestRevision: "2" });
+    expect(writes(v)).toHaveLength(0);
+  });
+
+  it("closes an abandoned legacy preview so a new request is allowed", async () => {
+    const v = fixture();
+    v.tables.withdrawal_request.length = 0;
+    await addLegacyRequest(v, "OPEN");
+    const repo = createWithdrawalReservationRepository(v.db, v.options);
+    expect(await repo.readContext?.(requestAttempt(v))).toMatchObject({
+      reason: "OPEN_REQUEST",
+      openRequest: { requestId: "historical-request", state: "OPEN" },
+    });
+    const attempt = {
+      ...requestAttempt(v, "historical-request"),
+      recentAuth: v.authorization.recentAuth,
+    };
+    await expect(repo.recoverWithdrawal?.(attempt)).rejects.toMatchObject({
+      code: "RECIPIENT_REQUIRED",
+      status: 403,
+    });
+    expect(await repo.sealUncreatedRequest?.(attempt)).toMatchObject({
+      state: "SEALED_NOT_CREATED",
+    });
+    expect(v.tables.withdrawal_intent).toHaveLength(0);
+    expect(v.tables.financial_operation).toHaveLength(0);
+    expect(await repo.readContext?.(requestAttempt(v))).toMatchObject({
+      newRequestAllowed: true,
+      reason: null,
+      openRequest: null,
+      recoverableRequests: [
+        { requestId: "historical-request", state: "SEALED_NOT_CREATED" },
+      ],
+    });
   });
 });
