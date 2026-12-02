@@ -468,9 +468,11 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Disponível para saqueIndisponível",
     );
-    expect(document.body.textContent).toMatch(/A liberarR\$\s526,00/);
+    // Each gift carries its own release date in the list: no 4th card.
+    expect(f.node.querySelector("dl")?.textContent).not.toContain("A liberar");
+    expect(f.node.querySelectorAll("dl > div")).toHaveLength(3);
   });
-  it("shows what can be withdrawn and what is still to be released as two numbers", async () => {
+  it("shows what can be withdrawn without a to-release card, even with card money held", async () => {
     const f = await mounted();
     await f.render({
       ...f.props,
@@ -498,42 +500,11 @@ describe("mounted gift history", () => {
       },
     } as typeof f.props);
     expect(document.body.textContent).toMatch(/Disponível para saqueR\$\s0,00/);
-    expect(document.body.textContent).toMatch(
-      /A liberarR\$\s11,80previsto até\s03\/12/,
-    );
-    expect(document.body.textContent).toContain("Pago pelos convidados");
-  });
-  it("shows only the next release under the to-release total when dates differ", async () => {
-    const f = await mounted();
-    await f.render({
-      ...f.props,
-      totals: {
-        loading: false,
-        overview: {
-          siteId: access.siteId,
-          currency: "BRL",
-          nominalReceivedCents: 3180,
-          netReceivedCents: 3180,
-          processingCents: 0,
-          commissionCents: 0,
-          awaitingReleaseCents: 0,
-          cardAwaitingReleaseCents: 3180,
-          nextRelease: { date: "2026-12-03", amountCents: 1180 },
-          allPendingSameDate: false,
-          availableCents: 0,
-          pendingCommitmentsCents: 0,
-          withdrawnCents: 0,
-          refundedCents: 0,
-          synchronizedAt: "2026-12-02T12:00:00.000Z",
-          availability: "CURRENT",
-          mode: "sandbox",
-        },
-      },
-    } as typeof f.props);
-    expect(document.body.textContent).toMatch(
-      /A liberarR\$\s31,80próxima liberação R\$\s11,80\sem\s03\/12/,
-    );
-    expect(document.body.textContent).not.toContain("previsto até");
+    const totals = f.node.querySelector("dl")?.textContent ?? "";
+    expect(totals).toContain("Pago pelos convidados");
+    expect(totals).not.toContain("A liberar");
+    expect(totals).not.toContain("previsto até");
+    expect(totals).not.toContain("próxima liberação");
   });
   it("shows no to-release figure when nothing is pending and drops the quote footer", async () => {
     const f = await mounted();
@@ -566,6 +537,38 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).not.toContain(
       "Valores conforme a cotação do momento da compra",
     );
+  });
+  it("marks every row with a decorative details icon inside its one button", async () => {
+    const history = structuredClone(page);
+    history.items = [
+      original,
+      {
+        ...original,
+        orderId: "order-b",
+        quoteId: "quote-b",
+        giftId: "gift-b",
+        purchasedAtMicros: "90",
+        titleSnapshot: "Jantar a dois",
+      },
+    ];
+    const f = await mounted(false, history);
+    expect(f.node.querySelector("thead th:last-child")?.textContent).toBe(
+      "Detalhes",
+    );
+    const rows = [...f.node.querySelectorAll("tbody tr")];
+    expect(rows).toHaveLength(2);
+    for (const [index, row] of rows.entries()) {
+      const icons = row.querySelectorAll("svg.lucide-eye");
+      expect(icons).toHaveLength(1);
+      expect(icons[0].getAttribute("aria-hidden")).toBe("true");
+      expect(icons[0].closest("button")).toBeNull();
+      // Still one focusable target per row, named after the gift.
+      const buttons = row.querySelectorAll("button");
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].getAttribute("aria-label")).toBe(
+        `Ver detalhes de ${history.items[index].titleSnapshot}`,
+      );
+    }
   });
   it("does not traverse empty fresh cursors automatically", async () => {
     const f = await mounted();
@@ -795,7 +798,7 @@ describe("couple-facing release status", () => {
       available: "depois da liberação",
     },
     {
-      name: "late read with installments stored as SCHEDULED",
+      name: "anticipated card with receivables on different dates",
       alert: false,
       fixture: cardRelease({
         state: "AWAITING_RELEASE",
