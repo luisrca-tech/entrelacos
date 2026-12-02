@@ -5,6 +5,7 @@ import {
   giftPaymentRecord,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
+import { insertCardSettlement } from "./cardSettlementRepository";
 import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import {
   cardDeclineErrorCode,
@@ -37,7 +38,7 @@ export interface GiftPaymentPostingRepository {
 }
 
 export interface GiftPaymentPostingOptions {
-  generateId(kind: "payment" | "ledger" | "alert"): string;
+  generateId(kind: "payment" | "ledger" | "alert" | "settlement"): string;
 }
 
 export class GiftPaymentPostingRepositoryError extends Error {
@@ -138,6 +139,8 @@ export function createGiftPaymentPostingRepository(
     tx: Transaction,
     input: GiftOrderPostingInput,
     charge: { chargeId: string; paidCents: number; coupleSplitCents: number },
+    /** A paid card credit schedules its release check (not a reversal). */
+    scheduleRelease = false,
   ) {
     const { binding } = input;
     const existing = await findPayment(tx, binding, charge.chargeId);
@@ -174,6 +177,17 @@ export function createGiftPaymentPostingRepository(
         ${binding.attemptId}, ${input.eventId}, ${at}::timestamptz)
       ON CONFLICT (site_id, account_id, environment, effect_key) DO NOTHING RETURNING id`);
     if (ledger.rows.length !== 1) return unavailable();
+    if (scheduleRelease && binding.method === "CREDIT_CARD")
+      await insertCardSettlement(tx, {
+        id: options.generateId("settlement"),
+        siteId: binding.siteId,
+        accountId: binding.accountId,
+        environment: binding.environment,
+        paymentId,
+        chargeReference: charge.chargeId,
+        recipientReference: binding.coupleRecipientId,
+        capturedAt: input.observedAt,
+      });
     return { paymentId, ledgerEntryId };
   }
 
@@ -268,7 +282,7 @@ export function createGiftPaymentPostingRepository(
               }
               case "PAID": {
                 await bindOperation(tx, input, operation.state);
-                const posted = await ensurePayment(tx, input, transition);
+                const posted = await ensurePayment(tx, input, transition, true);
                 return {
                   outcome: posted.ledgerEntryId ? "POSTED" : "UNCHANGED",
                   ...posted,

@@ -1,0 +1,231 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  type CardSettlementClaim,
+  type CardSettlementStore,
+  type CardSettlementWrite,
+  createCardSettlementProcessor,
+} from "./cardSettlementRepository";
+import { PagarmeUnknownOutcomeError } from "./pagarmeHttpClient";
+import type { PagarmePayable } from "./pagarmeRecipientClient";
+
+const recipient = "rp_coupleRecipient01";
+
+function payable(change: Partial<PagarmePayable> = {}): PagarmePayable {
+  return {
+    id: "1",
+    recipientId: recipient,
+    type: "credit",
+    status: "waiting_funds",
+    amountCents: 1_027,
+    feeCents: 0,
+    anticipationFeeCents: 0,
+    installment: 1,
+    chargeId: "ch_fixtureCharge0001",
+    paymentDate: "2026-12-03T03:00:00.000Z",
+    ...change,
+  };
+}
+
+function harness(
+  claim: Partial<CardSettlementClaim>,
+  reads: Array<PagarmePayable[] | Error>,
+  options: { alertsEnabled?: boolean; at?: Date } = {},
+) {
+  let now = options.at ?? new Date("2026-12-03T13:00:00.000Z");
+  let row: CardSettlementClaim = {
+    id: "settlement-1",
+    siteId: "site-1",
+    accountId: "account-1",
+    environment: "live",
+    paymentId: "payment-1",
+    chargeReference: "ch_fixtureCharge0001",
+    recipientReference: recipient,
+    state: "SCHEDULED",
+    expectedReleaseOn: "2026-12-03",
+    attempts: 0,
+    recipientNetCents: 1_000,
+    anticipationCents: 27,
+    errorSince: null,
+    leaseOwner: "lease-1",
+    ...claim,
+  };
+  let due: number | null = now.getTime();
+  const writes: CardSettlementWrite[] = [];
+  const store: CardSettlementStore = {
+    claimNext: vi.fn(async () =>
+      due !== null && due <= now.getTime() ? row : null,
+    ),
+    write: vi.fn(async (_claim, write) => {
+      writes.push(write);
+      row = {
+        ...row,
+        state: write.state,
+        attempts: write.attempts,
+        errorSince: write.errorSince,
+      };
+      due = write.nextCheckAt?.getTime() ?? null;
+      return true;
+    }),
+    nextDueAt: vi.fn(async () => due),
+  };
+  const queue = [...reads];
+  const payables = {
+    listPayables: vi.fn(async () => {
+      const next = queue.shift();
+      if (!next) throw new Error("unexpected read");
+      if (next instanceof Error) throw next;
+      return next;
+    }),
+  };
+  const onRecipientCheckScheduled = vi.fn();
+  const processor = createCardSettlementProcessor({
+    store,
+    payables,
+    alertsEnabled: options.alertsEnabled ?? true,
+    now: () => now,
+    onRecipientCheckScheduled,
+  });
+  return {
+    processor,
+    store,
+    payables,
+    writes,
+    onRecipientCheckScheduled,
+    advance(to: Date) {
+      now = to;
+    },
+  };
+}
+
+describe("card settlement processor", () => {
+  it("reads the charge payables of the couple recipient only", async () => {
+    const { processor, payables } = harness({}, [[payable()]]);
+    await processor.processNext();
+    expect(payables.listPayables).toHaveBeenCalledExactlyOnceWith(recipient, {
+      chargeId: "ch_fixtureCharge0001",
+    });
+  });
+
+  it("reaches RELEASED through ANTICIPATED with two Pagar.me reads", async () => {
+    const { processor, payables, writes, advance } = harness({}, [
+      [payable({ anticipationFeeCents: 27 })],
+      [payable({ status: "paid", anticipationFeeCents: 27 })],
+    ]);
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      attempts: 1,
+      anticipationFeeCents: 27,
+      nextCheckAt: new Date("2026-12-03T21:00:00.000Z"),
+      lastErrorCode: null,
+      alert: null,
+    });
+    advance(new Date("2026-12-03T21:00:00.000Z"));
+    await processor.nextDueAt();
+    await processor.processNext();
+    expect(writes[1]).toMatchObject({
+      state: "RELEASED",
+      releasedOn: "2026-12-03",
+      nextCheckAt: null,
+      attempts: 2,
+    });
+    await processor.nextDueAt();
+    expect(await processor.processNext()).toEqual({ kind: "IDLE" });
+    expect(payables.listPayables).toHaveBeenCalledTimes(2);
+  });
+
+  it("denies after two late reads, alerts once and asks for a recipient check", async () => {
+    const late = [payable({ paymentDate: "2027-01-04T03:00:00.000Z" })];
+    const { processor, writes, onRecipientCheckScheduled } = harness(
+      { attempts: 2 },
+      [late],
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "NOT_ANTICIPATED",
+      nextCheckAt: new Date("2027-01-04T21:00:00.000Z"),
+      scheduleRecipientCheck: true,
+      alert: {
+        reason: "PAYABLE_NOT_ANTICIPATED",
+        expectedReleaseOn: "2026-12-03",
+        latestPaymentOn: "2027-01-04",
+      },
+    });
+    expect(onRecipientCheckScheduled).toHaveBeenCalledOnce();
+  });
+
+  it("does not alert again on a read after the denial", async () => {
+    const late = [payable({ paymentDate: "2027-01-04T03:00:00.000Z" })];
+    const { processor, writes } = harness(
+      { attempts: 3, state: "NOT_ANTICIPATED" },
+      [late],
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "NOT_ANTICIPATED",
+      alert: null,
+      scheduleRecipientCheck: false,
+    });
+  });
+
+  it("records the denial without an alert while the flag is off", async () => {
+    const late = [payable({ paymentDate: "2027-01-04T03:00:00.000Z" })];
+    const { processor, writes } = harness({ attempts: 2 }, [late], {
+      alertsEnabled: false,
+    });
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "NOT_ANTICIPATED",
+      alert: null,
+      scheduleRecipientCheck: true,
+    });
+  });
+
+  it("keeps the state on unrecognized payables and backs off", async () => {
+    const { processor, writes } = harness({}, [[]]);
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "SCHEDULED",
+      attempts: 0,
+      lastErrorCode: "PAYABLES_UNRECOGNIZED",
+      errorSince: new Date("2026-12-03T13:00:00.000Z"),
+      nextCheckAt: new Date("2026-12-03T14:00:00.000Z"),
+      alert: null,
+    });
+  });
+
+  it("backs off provider errors and alerts after 7 days without a valid read", async () => {
+    const error = new PagarmeUnknownOutcomeError("server", 503);
+    const since = new Date("2026-12-03T13:00:00.000Z");
+    const first = harness({ errorSince: since }, [error], {
+      at: new Date("2026-12-04T13:00:00.000Z"),
+    });
+    await first.processor.processNext();
+    expect(first.writes[0]).toMatchObject({
+      lastErrorCode: "PROVIDER_READ_UNAVAILABLE",
+      errorSince: since,
+      nextCheckAt: new Date("2026-12-05T13:00:00.000Z"),
+      alert: null,
+    });
+    const week = harness({ errorSince: since }, [error], {
+      at: new Date("2026-12-10T13:00:00.000Z"),
+    });
+    await week.processor.processNext();
+    expect(week.writes[0]).toMatchObject({
+      state: "SCHEDULED",
+      nextCheckAt: new Date("2026-12-11T13:00:00.000Z"),
+      alert: { reason: "CHECK_UNAVAILABLE" },
+    });
+  });
+
+  it("makes no query and no Pagar.me call when nothing is due", async () => {
+    const { processor, store, payables } = harness({}, []);
+    vi.mocked(store.nextDueAt).mockResolvedValue(null);
+    await processor.nextDueAt();
+    for (let cycle = 0; cycle < 3; cycle++)
+      expect(await processor.processNext()).toEqual({ kind: "IDLE" });
+    expect(store.claimNext).not.toHaveBeenCalled();
+    expect(store.write).not.toHaveBeenCalled();
+    expect(payables.listPayables).not.toHaveBeenCalled();
+  });
+});

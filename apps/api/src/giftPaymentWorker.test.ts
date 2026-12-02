@@ -79,15 +79,25 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
     closeMissingOrder: vi.fn(async () => {}),
   };
   const refreshReceiving = vi.fn(async () => {});
+  const scheduleAnticipationCheck = vi.fn(async () => {});
   const worker = createGiftPaymentWorker({
     inbox,
     checkouts,
     orders,
     posting,
     refreshReceiving,
+    scheduleAnticipationCheck,
     now: () => new Date("2026-11-18T12:04:00.000Z"),
   });
-  return { worker, inbox, orders, posting, checkouts, refreshReceiving };
+  return {
+    worker,
+    inbox,
+    orders,
+    posting,
+    checkouts,
+    refreshReceiving,
+    scheduleAnticipationCheck,
+  };
 }
 
 describe("gift payment worker", () => {
@@ -200,6 +210,42 @@ describe("gift payment worker", () => {
     });
     expect(values.refreshReceiving).toHaveBeenCalledWith("site-1");
     expect(values.orders.getOrder).not.toHaveBeenCalled();
+  });
+
+  it("schedules the account's anticipation check after handling recipient.updated", async () => {
+    const values = harness(
+      claim({
+        eventType: "RECIPIENT_UPDATED",
+        payload: { accountId: "rp_fixtureRecipient01" },
+      }),
+    );
+    await values.worker.processNextReceivedPayment();
+    expect(values.scheduleAnticipationCheck).toHaveBeenCalledExactlyOnceWith({
+      siteId: "site-1",
+      accountId: "account-1",
+      environment: "sandbox",
+    });
+    expect(values.refreshReceiving.mock.invocationCallOrder[0]).toBeLessThan(
+      values.scheduleAnticipationCheck.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("retries recipient.updated when scheduling the check fails", async () => {
+    const values = harness(
+      claim({
+        eventType: "RECIPIENT_UPDATED",
+        payload: { accountId: "rp_fixtureRecipient01" },
+      }),
+    );
+    values.scheduleAnticipationCheck.mockRejectedValueOnce(new Error("down"));
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "RETRY",
+    });
+    expect(values.inbox.complete).not.toHaveBeenCalled();
+    expect(values.inbox.defer).toHaveBeenCalledWith(
+      expect.anything(),
+      "ANTICIPATION_CHECK_UNAVAILABLE",
+    );
   });
 
   it("is idle without events", async () => {

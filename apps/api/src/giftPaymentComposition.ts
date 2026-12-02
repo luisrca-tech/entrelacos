@@ -8,6 +8,10 @@ import type { DatabaseConnection } from "@entrelacos/database";
 import { receivingAccount, site } from "@entrelacos/database/schema";
 import { and, eq } from "drizzle-orm";
 import type { ApiOptions } from "./app";
+import {
+  createCardSettlementProcessor,
+  createCardSettlementStore,
+} from "./cardSettlementRepository";
 import { createGiftCheckoutRepository } from "./giftCheckoutRepository";
 import { createGiftCheckoutService } from "./giftCheckouts";
 import { platformTariffPolicy, quoteGiftPurchaseAmounts } from "./giftMoney";
@@ -34,12 +38,18 @@ import {
 import { allowsLiveSite } from "./liveSitePolicy";
 import { logObservabilityEvent } from "./observability";
 import { createPagarmeOrderClient } from "./pagarmeOrderClient";
+import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
 import { createPagarmeWebhookReceiver } from "./pagarmeWebhook";
 import {
   loadReceivingContext,
   loadReceivingContextInTransaction,
   readReceivingReadiness,
 } from "./receivingRepository";
+import {
+  createRecipientAnticipationCheckProcessor,
+  createRecipientAnticipationCheckStore,
+  scheduleRecipientAnticipationCheckNow,
+} from "./recipientAnticipationCheck";
 
 type PaymentPorts = Pick<
   ApiOptions,
@@ -219,6 +229,30 @@ export function createGiftPaymentComposition(
       inbox.enqueueReconcile(tx, target, sequence),
     onEnqueued: wakeWorker,
   });
+  // Card release and recipient anticipation checks (no Pagar.me webhook
+  // exists for payables): two more queues of the same worker loop.
+  const recipients = createPagarmeRecipientClient({
+    secretKey: config.secretKey,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    timeoutMs: 15_000,
+  });
+  const alertsEnabled = config.cardSettlementAlertsEnabled === true;
+  const anticipationChecks = createRecipientAnticipationCheckProcessor({
+    store: createRecipientAnticipationCheckStore(db, {
+      environment,
+      instanceId,
+    }),
+    recipients,
+    alertsEnabled,
+    now,
+  });
+  const cardSettlements = createCardSettlementProcessor({
+    store: createCardSettlementStore(db, { environment, instanceId }),
+    payables: recipients,
+    alertsEnabled,
+    now,
+    onRecipientCheckScheduled: () => anticipationChecks.markDue(),
+  });
   const worker = createGiftPaymentWorker({
     inbox,
     checkouts: checkoutRepository,
@@ -227,6 +261,15 @@ export function createGiftPaymentComposition(
     ...(options.refreshReceiving
       ? { refreshReceiving: options.refreshReceiving }
       : {}),
+    async scheduleAnticipationCheck(account) {
+      if (account.environment !== environment) return;
+      await scheduleRecipientAnticipationCheckNow(db, {
+        ...account,
+        at: now(),
+      });
+      anticipationChecks.markDue();
+      wakeWorker();
+    },
     now,
   });
   const checkoutService = createGiftCheckoutService({
@@ -360,6 +403,8 @@ export function createGiftPaymentComposition(
           await Promise.allSettled([
             worker.processNextReceivedPayment(),
             reconciliation.processNextReceivedPayment(),
+            cardSettlements.processNext(),
+            anticipationChecks.processNext(),
           ]),
         );
       },
@@ -368,6 +413,8 @@ export function createGiftPaymentComposition(
       const deadlines = await Promise.all([
         inbox.nextDueAt(),
         reconciliation.nextDueAt(),
+        cardSettlements.nextDueAt(),
+        anticipationChecks.nextDueAt(),
       ]);
       const due = deadlines.filter((value): value is number => value !== null);
       return due.length ? Math.min(...due) : null;

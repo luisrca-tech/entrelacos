@@ -66,6 +66,15 @@ export interface GiftPaymentWorkerOptions {
   posting: GiftPaymentPostingRepository;
   /** Re-reads the recipient (GET /recipients/{id}) and stores its state. */
   refreshReceiving?(siteId: string): Promise<void>;
+  /**
+   * Makes the account's automatic anticipation check due now; called after
+   * a `recipient.updated` is handled.
+   */
+  scheduleAnticipationCheck?(account: {
+    siteId: string;
+    accountId: string;
+    environment: "sandbox" | "live";
+  }): Promise<void>;
   now(): Date;
 }
 
@@ -155,6 +164,17 @@ export function createGiftPaymentWorker(
           await options.refreshReceiving(claim.siteId);
         } catch {
           throw new Deferred("PROVIDER_READ_UNAVAILABLE");
+        }
+        if (options.scheduleAnticipationCheck) {
+          try {
+            await options.scheduleAnticipationCheck({
+              siteId: claim.siteId,
+              accountId: claim.accountId,
+              environment: claim.environment,
+            });
+          } catch {
+            throw new Deferred("ANTICIPATION_CHECK_UNAVAILABLE");
+          }
         }
         await options.inbox.complete(claim, null);
         return { kind: "OBSERVED" };

@@ -145,7 +145,7 @@ describe("Pagar.me gift payment configuration", () => {
     ).toEqual({ mode: "disabled" });
   });
 
-  it("reads only PAGARME_* settings", () => {
+  it("reads only PAGARME_* settings and the card settlement alert flag", () => {
     const read = new Set<string>();
     const env = new Proxy(
       { ...configured },
@@ -159,7 +159,13 @@ describe("Pagar.me gift payment configuration", () => {
     expect(readGiftPaymentConfig(env, "development")).toMatchObject({
       mode: "sandbox",
     });
-    expect([...read].every((key) => key.startsWith("PAGARME_"))).toBe(true);
+    expect(
+      [...read].every(
+        (key) =>
+          key.startsWith("PAGARME_") ||
+          key === "CARD_SETTLEMENT_ALERTS_ENABLED",
+      ),
+    ).toBe(true);
     expect(
       readGiftPaymentConfig(
         { LEGACY_PROVIDER_MODE: "sandbox", LEGACY_PROVIDER_API_KEY: "x" },
@@ -195,11 +201,30 @@ describe("Pagar.me gift payment configuration", () => {
     { PAGARME_WEBHOOK_BASIC_PASSWORD: "x".repeat(256) },
     { PAGARME_WEBHOOK_BASIC_PASSWORD: `${"x".repeat(32)} y` },
     { PAGARME_BACKGROUND_PROCESSING: "typo" },
+    { CARD_SETTLEMENT_ALERTS_ENABLED: "yes" },
     { PAGARME_LIVE_DEMO_SITE_ID: "demo-wedding" },
   ])("rejects invalid setting %j", (override) => {
     expect(() =>
       readGiftPaymentConfig({ ...configured, ...override }, "development"),
     ).toThrow("Gift payment configuration is invalid");
+  });
+
+  it("keeps card settlement alerts off unless explicitly enabled", () => {
+    expect(readGiftPaymentConfig(configured, "development")).not.toHaveProperty(
+      "cardSettlementAlertsEnabled",
+    );
+    expect(
+      readGiftPaymentConfig(
+        { ...configured, CARD_SETTLEMENT_ALERTS_ENABLED: "false" },
+        "development",
+      ),
+    ).not.toHaveProperty("cardSettlementAlertsEnabled");
+    expect(
+      readGiftPaymentConfig(
+        { ...configured, CARD_SETTLEMENT_ALERTS_ENABLED: "true" },
+        "development",
+      ),
+    ).toMatchObject({ cardSettlementAlertsEnabled: true });
   });
 
   it("accepts explicit background processing flags", () => {

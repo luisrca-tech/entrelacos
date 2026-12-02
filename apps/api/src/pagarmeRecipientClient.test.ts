@@ -139,6 +139,15 @@ describe("Pagar.me recipient client", () => {
         holderDocument: "12345678909",
         maskedAccount: "Conta **** 3456",
       },
+      // The create answer still shows Pagar.me's defaults: only the PATCH
+      // that follows sets the D+1 anticipation.
+      automaticAnticipation: {
+        enabled: false,
+        type: "full",
+        delay: 365,
+        volumePercentage: 0,
+      },
+      anticipationApplied: true,
     });
   });
 
@@ -282,6 +291,8 @@ describe("Pagar.me recipient client", () => {
         observe,
       }).createRecipient("receiving-account-1", input);
       expect(recipient.id).toBe("rp_fixtureRecipient01");
+      // The caller learns the PATCH failed, so a later check may resend it.
+      expect(recipient.anticipationApplied).toBe(false);
       expect(observe).toHaveBeenCalledExactlyOnceWith({
         level: "error",
         event: "pagarme_recipient_anticipation_not_applied",
@@ -655,6 +666,53 @@ describe("Pagar.me recipient client", () => {
     );
     expect(call(fetch).method).toBe("GET");
     expect(recipient.status).toBe("active");
+  });
+
+  it("reads the automatic anticipation settings of a recipient", async () => {
+    const raw = JSON.parse(fixture("recipient-active"));
+    const read = (settings: unknown) =>
+      createPagarmeRecipientClient({
+        secretKey,
+        fetch: respond([
+          200,
+          JSON.stringify({
+            ...raw,
+            automatic_anticipation_settings: settings,
+          }),
+        ]),
+      }).getRecipient("rp_fixtureRecipient01");
+    expect(
+      (
+        await read({
+          enabled: true,
+          type: "1025",
+          delay: 1,
+          volume_percentage: 100,
+        })
+      ).automaticAnticipation,
+    ).toEqual({
+      enabled: true,
+      type: "1025",
+      delay: 1,
+      volumePercentage: 100,
+    });
+    expect(
+      (await read({ enabled: false, type: "full", delay: "29" }))
+        .automaticAnticipation,
+    ).toEqual({
+      enabled: false,
+      type: "full",
+      delay: 29,
+      volumePercentage: null,
+    });
+    expect((await read(undefined)).automaticAnticipation).toBeNull();
+    // An unreadable block never fails the recipient read.
+    expect((await read("on")).automaticAnticipation).toEqual({
+      enabled: null,
+      type: null,
+      delay: null,
+      volumePercentage: null,
+    });
   });
 
   describe("identity check (kyc_details)", () => {
@@ -1055,7 +1113,7 @@ describe("Pagar.me recipient client", () => {
     ).rejects.toThrow(TypeError);
   });
 
-  it("lists payables of one recipient, optionally for one charge", async () => {
+  it("lists the payables of one charge in a single bounded page", async () => {
     const fetch = respond([200, fixture("payables-list")]);
     const payables = await createPagarmeRecipientClient({
       secretKey,
@@ -1063,12 +1121,20 @@ describe("Pagar.me recipient client", () => {
     }).listPayables("rp_fixtureRecipient01", {
       chargeId: "ch_fixtureCharge0001",
     });
-    expect(call(fetch).url).toBe(
-      `${PAGARME_API_BASE_URL}/payables?recipient_id=rp_fixtureRecipient01&charge_id=ch_fixtureCharge0001`,
+    const url = new URL(call(fetch).url);
+    expect(`${url.origin}${url.pathname}`).toBe(
+      `${PAGARME_API_BASE_URL}/payables`,
     );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      recipient_id: "rp_fixtureRecipient01",
+      charge_id: "ch_fixtureCharge0001",
+      size: "100",
+    });
     expect(payables).toEqual([
       {
         id: "1234567",
+        recipientId: "rp_fixtureRecipient01",
+        type: "credit",
         status: "waiting_funds",
         amountCents: 1747,
         feeCents: 0,
@@ -1079,6 +1145,8 @@ describe("Pagar.me recipient client", () => {
       },
       {
         id: "1234568",
+        recipientId: "rp_fixtureRecipient01",
+        type: "credit",
         status: "waiting_funds",
         amountCents: 1747,
         feeCents: 0,
@@ -1087,6 +1155,41 @@ describe("Pagar.me recipient client", () => {
         chargeId: "ch_fixtureCharge0001",
         paymentDate: "2027-01-20T03:00:00.000Z",
       },
+    ]);
+  });
+
+  it("treats a payables page with a forward cursor as invalid", async () => {
+    const page = JSON.parse(fixture("payables-list"));
+    page.paging = { forward_cursor: "cursor_next" };
+    await expect(
+      createPagarmeRecipientClient({
+        secretKey,
+        fetch: respond([200, JSON.stringify(page)]),
+      }).listPayables("rp_fixtureRecipient01", {
+        chargeId: "ch_fixtureCharge0001",
+      }),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it("keeps only the couple's credit payables of the charge", async () => {
+    const page = JSON.parse(fixture("payables-list"));
+    const [first, second] = page.data;
+    const { type: _type, ...untyped } = second;
+    page.data = [
+      first,
+      untyped,
+      { ...first, id: 1234569, recipient_id: "rp_platformRecipient1" },
+      { ...first, id: 1234570, type: "refund", amount: -1747 },
+    ];
+    const payables = await createPagarmeRecipientClient({
+      secretKey,
+      fetch: respond([200, JSON.stringify(page)]),
+    }).listPayables("rp_fixtureRecipient01", {
+      chargeId: "ch_fixtureCharge0001",
+    });
+    expect(payables.map((item) => [item.id, item.type])).toEqual([
+      ["1234567", "credit"],
+      ["1234568", null],
     ]);
   });
 

@@ -144,6 +144,15 @@ function fixture() {
     attachmentDenied: false,
   };
   const repository = {
+    scheduleAnticipationCheck: vi.fn(
+      async (_input: {
+        siteId: string;
+        accountId: string;
+        environment: "sandbox" | "live";
+        recipientReference: string;
+        reapplyAllowed: boolean;
+      }) => {},
+    ),
     claimOriginal: vi.fn(
       async (context: {
         nomination: typeof nomination;
@@ -523,6 +532,16 @@ describe("reconciling an armed dispatch without a stored result", () => {
       outcome: "rejected",
       status: 412,
     });
+    // The reconciliation's own PATCH failed: the check may re-send it.
+    expect(
+      values.repository.scheduleAnticipationCheck,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        accountId: "account-one",
+        recipientReference: "rp_fixtureRecipient01",
+        reapplyAllowed: true,
+      }),
+    );
     expect(values.repository.attachOriginal.mock.calls.at(-1)?.[1]).toEqual({
       accountReference: "rp_fixtureRecipient01",
       recipientReference: "rp_fixtureRecipient01",
@@ -1127,6 +1146,61 @@ describe("completion-owned original account provisioning", () => {
       accountReference: "rp_fixtureRecipient01",
       recipientReference: "rp_fixtureRecipient01",
     });
+  });
+  it("schedules the anticipation check 5 minutes after the create, without reapply when the PATCH applied", async () => {
+    const values = fixture();
+    const service = createReceivingAccountProvisioning(values.options);
+    const owner = service.begin(values.command);
+    expect((await owner.feedback).state).toBe("STORED");
+    await owner.completion;
+    await service.close();
+    expect(
+      values.repository.scheduleAnticipationCheck,
+    ).toHaveBeenCalledExactlyOnceWith({
+      siteId: values.nomination.siteId,
+      accountId: "account-one",
+      environment: values.nomination.environment,
+      recipientReference: "rp_fixtureRecipient01",
+      reapplyAllowed: false,
+    });
+  });
+  it("allows the check to re-send the PATCH only when the create's own PATCH failed", async () => {
+    const values = fixture();
+    values.fetchOriginal
+      .mockImplementationOnce(async () => created())
+      .mockImplementationOnce(async () =>
+        json(412, { code: "action_forbidden", message: "no" }),
+      );
+    const service = createReceivingAccountProvisioning({
+      ...values.options,
+      readProvider: async () => ({
+        ...values.provider,
+        recipients: createPagarmeRecipientClient({
+          secretKey: "sk_test_fixtureSecret0123456789",
+          fetch: values.fetchOriginal,
+          observe: () => {},
+        }),
+      }),
+    });
+    const owner = service.begin(values.command);
+    expect((await owner.feedback).state).toBe("STORED");
+    await owner.completion;
+    await service.close();
+    expect(values.repository.scheduleAnticipationCheck).toHaveBeenCalledWith(
+      expect.objectContaining({ reapplyAllowed: true }),
+    );
+  });
+  it("still stores the recipient when the check cannot be scheduled", async () => {
+    const values = fixture();
+    values.repository.scheduleAnticipationCheck.mockRejectedValueOnce(
+      new Error("database unavailable"),
+    );
+    const service = createReceivingAccountProvisioning(values.options);
+    const owner = service.begin(values.command);
+    expect((await owner.feedback).state).toBe("STORED");
+    await owner.completion;
+    await service.close();
+    expect(values.repository.attachOriginal).toHaveBeenCalledOnce();
   });
   it("refuses a recipient whose code is not the receiving account id", async () => {
     const values = fixture();

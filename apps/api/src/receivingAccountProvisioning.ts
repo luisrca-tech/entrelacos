@@ -121,6 +121,18 @@ export interface ReceivingAccountProvisioningRepository {
     claim: ReceivingProvisioningRecord,
     reason: ReceivingDispatchReleaseCode,
   ): Promise<void>;
+  /**
+   * Starts the recipient's automatic anticipation check 5 minutes later.
+   * `reapplyAllowed` is true only when our own PATCH failed, so the check may
+   * re-send it; any other divergence only alerts.
+   */
+  scheduleAnticipationCheck?(input: {
+    siteId: string;
+    accountId: string;
+    environment: "sandbox" | "live";
+    recipientReference: string;
+    reapplyAllowed: boolean;
+  }): Promise<void>;
 }
 export interface ReceivingProvisioningProvider {
   readonly approved: true;
@@ -548,6 +560,24 @@ export function createReceivingAccountProvisioning(options?: Options): {
   } catch {
     configured = false;
   }
+  /** Best effort: a failure never changes the provisioning outcome. */
+  async function scheduleAnticipationCheck(
+    nomination: ReceivingNominationSnapshot,
+    recipientReference: string,
+    anticipationApplied: boolean,
+  ) {
+    try {
+      await repository?.scheduleAnticipationCheck?.({
+        siteId: nomination.siteId,
+        accountId: nomination.accountId,
+        environment: nomination.environment,
+        recipientReference,
+        reapplyAllowed: !anticipationApplied,
+      });
+    } catch {
+      /* The check is also made due by recipient.updated. */
+    }
+  }
   let closing: Promise<void> | undefined;
   const owned = new Set<{
     abort: AbortController;
@@ -798,14 +828,21 @@ export function createReceivingAccountProvisioning(options?: Options): {
                 // The lost create may have answered before its anticipation
                 // PATCH: try it once more. It never changes the outcome; the
                 // client observes a failure.
+                let anticipationApplied = false;
                 try {
-                  await recipients.applyAutomaticAnticipation(
-                    found.id,
-                    nomination.accountId,
-                  );
+                  anticipationApplied =
+                    await recipients.applyAutomaticAnticipation(
+                      found.id,
+                      nomination.accountId,
+                    );
                 } catch {
                   /* Anticipation is best effort; the recipient is kept. */
                 }
+                await scheduleAnticipationCheck(
+                  nomination,
+                  found.id,
+                  anticipationApplied,
+                );
                 current();
                 prepared = readReceivingProvisioningResult({
                   accountReference: found.id,
@@ -914,6 +951,11 @@ export function createReceivingAccountProvisioning(options?: Options): {
               return;
             }
             if (recipient.code !== nomination.accountId) return unavailable();
+            await scheduleAnticipationCheck(
+              nomination,
+              recipient.id,
+              recipient.anticipationApplied !== false,
+            );
             prepared = readReceivingProvisioningResult({
               accountReference: recipient.id,
               recipientReference: recipient.id,
