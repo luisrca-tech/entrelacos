@@ -57,7 +57,7 @@ function ceilBasisPoints(amount: number, basisPoints: number) {
 describe("Pagar.me tariff table", () => {
   it("encodes the proposal numbers", () => {
     expect(GIFT_PLATFORM_TARIFFS).toMatchObject({
-      version: "pagarme-proposal-2026-11",
+      version: "pagarme-proposal-2026-12-settlement-days",
       commissionBasisPoints: 200,
       pix: { mdrBasisPoints: 109, fixedCents: 55 },
       card: {
