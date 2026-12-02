@@ -473,6 +473,114 @@ describe("withdrawal settlement read invalidation", () => {
     }
   });
 
+  it("counts the loaded gifts whose anticipation is pending on the balance card", async () => {
+    const f = await setup();
+    try {
+      const now = Date.parse("2026-12-02T15:00:00Z");
+      const actor: MeResponse = {
+        user: {
+          id: access.userId,
+          name: "Admin",
+          email: "admin@example.test",
+          role: "SITE_ADMIN",
+        },
+        session: { id: "session-a", expiresAt: "2026-12-09T16:00:00Z" },
+        siteId: access.siteId,
+        memberships: [access],
+      };
+      const owner = createPanelActorOwner({
+        request: async () => structuredClone(actor),
+        now: () => now,
+      });
+      await owner.load();
+      const card = (orderId: string, at: string, settlement: object) => ({
+        siteId: access.siteId,
+        mode: "sandbox" as const,
+        orderId,
+        quoteId: `quote-${orderId}`,
+        giftId: `gift-${orderId}`,
+        titleSnapshot: `Presente ${orderId}`,
+        method: "CREDIT_CARD" as const,
+        currency: "BRL" as const,
+        purchasedAtMicros: at,
+        destinationVersion: 1,
+        policyVersion: "policy-a",
+        binding: "AVAILABLE" as const,
+        quoted: {
+          nominalCents: 1180,
+          commissionCents: 24,
+          processingCents: 90,
+          totalCents: 1294,
+        },
+        settlement,
+      });
+      const page: GiftPurchaseHistoryPage = {
+        scope: {
+          siteId: access.siteId,
+          mode: "sandbox",
+          policy: "SITE_HISTORY",
+        },
+        consistency: "PER_READ",
+        readObservedAtMicros: "10000",
+        currentKnowledge: "UNKNOWN",
+        sourceOrdering: "UNAVAILABLE",
+        nextCursor: null,
+        items: [
+          card("a", "200", {
+            state: "DELAYED",
+            expectedBy: "2026-12-03",
+            installments: [
+              {
+                installment: 1,
+                recipientNetCents: 1180,
+                availableOn: "2027-01-04",
+              },
+            ],
+          }),
+          // The late-read phase is not flagged.
+          card("b", "100", {
+            state: "AWAITING_RELEASE",
+            expectedBy: "2026-12-03",
+          }),
+        ] as GiftPurchaseHistoryPage["items"],
+      };
+      f.overviewRead.mockResolvedValue({
+        ...overview,
+        availableCents: 0,
+        synchronizedAt: "2026-12-02T12:00:00.000Z",
+        availability: "CURRENT",
+      });
+      await f.render({
+        page: "overview",
+        sessionEpoch: owner.getSnapshot().sessionEpoch,
+        historyPorts: {
+          owner,
+          request: vi.fn(async () => ({ history: page })),
+          now: () => now,
+        },
+        links: (target, label) =>
+          createElement("a", { href: `/${target}` }, label),
+      });
+      await vi.waitFor(() =>
+        expect(f.node.textContent).toContain(
+          "1 presente com antecipação pendente",
+        ),
+      );
+      const balance = f.node.querySelector(
+        '[aria-labelledby="financial-balance-title"]',
+      );
+      expect(
+        [...(balance?.querySelectorAll("a") ?? [])].some(
+          (link) =>
+            link.textContent === "ver presentes" &&
+            link.getAttribute("href") === "/payments",
+        ),
+      ).toBe(true);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   it("reloads overview and withdrawal history without remounting the financial action controls", async () => {
     const f = await setup();
     try {

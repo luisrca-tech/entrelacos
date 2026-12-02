@@ -721,6 +721,7 @@ describe("couple-facing release status", () => {
   it.each([
     {
       name: "AWAITING_RELEASE 1x card",
+      alert: false,
       fixture: cardRelease({
         state: "AWAITING_RELEASE",
         expectedBy: "2026-12-03",
@@ -734,6 +735,7 @@ describe("couple-facing release status", () => {
     },
     {
       name: "RELEASED card",
+      alert: false,
       fixture: cardRelease({
         state: "RELEASED",
         expectedBy: "2026-12-03",
@@ -747,6 +749,7 @@ describe("couple-facing release status", () => {
     },
     {
       name: "DELAYED 6x card with one installment paid",
+      alert: true,
       fixture: cardRelease(
         {
           state: "DELAYED",
@@ -772,6 +775,7 @@ describe("couple-facing release status", () => {
     },
     {
       name: "unpaid installment with a past date",
+      alert: true,
       fixture: cardRelease(
         {
           state: "DELAYED",
@@ -792,6 +796,7 @@ describe("couple-facing release status", () => {
     },
     {
       name: "late read with installments stored as SCHEDULED",
+      alert: false,
       fixture: cardRelease({
         state: "AWAITING_RELEASE",
         expectedBy: "2026-10-15",
@@ -808,6 +813,7 @@ describe("couple-facing release status", () => {
     },
     {
       name: "DELAYED card with all money paid and a zero receivable",
+      alert: false,
       fixture: cardRelease({
         state: "DELAYED",
         expectedBy: "2026-09-03",
@@ -824,6 +830,7 @@ describe("couple-facing release status", () => {
     },
     {
       name: "Pix",
+      alert: false,
       fixture: cardRelease(undefined, { method: "PIX" }),
       pill: "Disponível para saque",
       steps: [],
@@ -833,9 +840,11 @@ describe("couple-facing release status", () => {
     },
   ])(
     "renders the $name status, steps and table badge",
-    async ({ fixture, pill, steps, absent, badge, available }) => {
+    async ({ fixture, pill, steps, absent, badge, available, alert }) => {
       const f = await mounted(false, fixture.list);
       const row = f.node.querySelector("tbody")?.textContent ?? "";
+      // Only a card Pagar.me did not anticipate (contract DELAYED) is flagged.
+      expect(row.includes("Antecipação pendente")).toBe(alert);
       // Each gift carries its own release date in the badge.
       if (badge) expect(row).toContain(badge);
       else expect(row).not.toContain("A liberar");
@@ -846,6 +855,7 @@ describe("couple-facing release status", () => {
       expect(dialog?.querySelector("[data-release-status]")?.textContent).toBe(
         pill,
       );
+      expect(!!dialog?.querySelector("[data-anticipation-alert]")).toBe(alert);
       const items = [...(dialog?.querySelectorAll("ol > li") ?? [])].map(
         (item) => item.textContent ?? "",
       );
@@ -871,6 +881,54 @@ describe("couple-facing release status", () => {
       expect(text).not.toMatch(/erro|falh|negad/i);
     },
   );
+
+  it("alerts above the release list and opens WhatsApp with the gift's context", async () => {
+    const fixture = cardRelease({
+      state: "DELAYED",
+      expectedBy: "2026-12-03",
+      installments: [
+        { installment: 1, recipientNetCents: 1180, availableOn: "2027-01-04" },
+      ],
+    });
+    const f = await mounted(false, fixture.list);
+    // The row pill opens the same gift modal as the row.
+    const pill = [...f.node.querySelectorAll("tbody span")].find(
+      (node) => node.textContent === "Antecipação pendente",
+    );
+    expect(pill?.closest("button")?.getAttribute("aria-label")).toBe(
+      "Ver detalhes de Lua de mel privada",
+    );
+    f.setReply({ history: fixture.history });
+    await click(f.node, "Ver detalhes de Lua de mel privada");
+    const dialog = document.querySelector('[role="dialog"]');
+    const alert = dialog?.querySelector("[data-anticipation-alert]");
+    expect(alert?.textContent).toContain(
+      "A antecipação deste presente não aconteceu no prazo",
+    );
+    expect(alert?.textContent).toContain(
+      "O valor continua registrado e, por enquanto, segue as datas de liberação abaixo. Fale com a gente para resolvermos.",
+    );
+    // Above the release steps and their dates.
+    const steps = dialog?.querySelector("ol");
+    expect(
+      alert && steps
+        ? alert.compareDocumentPosition(steps) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        : 0,
+    ).toBeTruthy();
+    const link = [...(alert?.querySelectorAll("a") ?? [])].find(
+      (node) => node.textContent === "Falar com o Entrelaços no WhatsApp",
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    const url = new URL(link?.getAttribute("href") ?? "");
+    expect(url.origin + url.pathname).toBe("https://wa.me/5562991339861");
+    // No site in context here: the message names no site. The amount is the
+    // "Para vocês" figure and the date the confirmed payment time.
+    expect(url.searchParams.get("text")).toBe(
+      'Olá! Sou responsável por um site no Entrelaços. O presente "Lua de mel privada", de R$ 11,80, pago em 01/12/2026, não foi antecipado no prazo e aparece com liberação em 1 parcela. Podem verificar? Referência: payment-',
+    );
+  });
 
   it("keeps the amounts of paid and unpaid installments in one column", async () => {
     const fixture = cardRelease(

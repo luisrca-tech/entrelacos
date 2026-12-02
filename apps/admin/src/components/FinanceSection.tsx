@@ -19,7 +19,7 @@ import {
   ToReleaseLine,
 } from "../features/finance/FinancialOverviewCard";
 import { AdminButton } from "./AdminButton";
-import { releaseCopy, saoPauloToday } from "./cardRelease";
+import { anticipationPending, releaseCopy, saoPauloToday } from "./cardRelease";
 import { formatCents } from "./financialFlow";
 import {
   canReadFinancialOverview,
@@ -90,6 +90,8 @@ export function FinanceSection({
     useState<SessionFinancialRead<WithdrawalPage> | null>(null);
   const [overviewRevision, setOverviewRevision] = useState(0);
   const [historyRevision, setHistoryRevision] = useState(0);
+  // Gifts Pagar.me did not anticipate, among those the overview already loads.
+  const [anticipationCount, setAnticipationCount] = useState(0);
   const [nextHistoryState, setNextHistoryState] = useState<
     "loading" | "error" | null
   >(null);
@@ -266,6 +268,10 @@ export function FinanceSection({
           }
           paymentsLink={links?.("payments", "Ver pagamentos")}
           datesLink={links?.("payments", releaseCopy.seeDates)}
+          anticipationPending={{
+            count: anticipationCount,
+            link: links?.("payments", releaseCopy.anticipation.seeGifts),
+          }}
           today={today}
         />
         {eligible && (
@@ -276,6 +282,7 @@ export function FinanceSection({
               sessionEpoch={sessionEpoch}
               ports={historyPorts}
               viewAll={links?.("payments", "Ver todos")}
+              onAnticipationPending={setAnticipationCount}
             />
             <RecentWithdrawals
               siteId={siteId}
@@ -430,12 +437,15 @@ function RecentGifts({
   sessionEpoch,
   ports,
   viewAll,
+  onAnticipationPending,
 }: {
   siteId: string;
   access: SiteAccess | null;
   sessionEpoch: number | null;
   ports?: HistoryPorts;
   viewAll: ReactNode;
+  /** How many loaded gifts Pagar.me did not anticipate (no extra read). */
+  onAnticipationPending?: (count: number) => void;
 }) {
   const history = useGiftPaymentHistory({
     siteId,
@@ -443,5 +453,11 @@ function RecentGifts({
     sessionEpoch,
     ports,
   });
+  const pending = history.allowed
+    ? history.state.purchases.filter(anticipationPending).length
+    : 0;
+  useEffect(() => {
+    onAnticipationPending?.(pending);
+  }, [pending, onAnticipationPending]);
   return <RecentGiftPurchases history={history} viewAll={viewAll} />;
 }

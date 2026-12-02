@@ -81,6 +81,26 @@ export function isReleased(settlement: GiftCardRelease): boolean {
 }
 
 /**
+ * Pagar.me did not anticipate this card in time: contract DELAYED is only
+ * ever a stored NOT_ANTICIPATED check (the late-read phase is stored as
+ * SCHEDULED and arrives as AWAITING_RELEASE). Nothing to resolve once every
+ * receivable with money is paid.
+ */
+export function anticipationPending(
+  purchase: GiftPurchaseHistoryPurchase,
+): boolean {
+  const settlement = purchase.settlement;
+  return settlement?.state === "DELAYED" && !isReleased(settlement);
+}
+
+/** Receivables with money of a card not anticipated; 1 when unknown (1x). */
+export function anticipationPendingInstallments(
+  settlement: GiftCardRelease,
+): number {
+  return Math.max(1, paidOut(settlement).length);
+}
+
+/**
  * The dates a pending card still waits for: each unpaid receivable when the
  * release check read them, otherwise the expected date. A date before today
  * is no forecast, so it is left out (the copy then says no date).

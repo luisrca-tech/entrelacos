@@ -165,6 +165,7 @@ export function FinancialOverviewCard({
   withdrawAction,
   paymentsLink,
   datesLink,
+  anticipationPending,
   today = saoPauloToday(new Date()),
 }: {
   siteId: string;
@@ -177,6 +178,8 @@ export function FinancialOverviewCard({
   paymentsLink?: ReactNode;
   /** Link to the gift list, shown when pending amounts have different dates. */
   datesLink?: ReactNode;
+  /** Loaded gifts Pagar.me did not anticipate in time, and where to see them. */
+  anticipationPending?: { count: number; link?: ReactNode };
   /** São Paulo civil date; injected so tests never read the real clock. */
   today?: string;
 }) {
@@ -241,6 +244,19 @@ export function FinancialOverviewCard({
             datesLink={datesLink}
             today={today}
           />
+          {(anticipationPending?.count ?? 0) > 0 && (
+            <p
+              data-anticipation-notice
+              className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-semibold text-admin-pending-text"
+            >
+              <span>
+                {releaseCopy.anticipation.notice(
+                  anticipationPending?.count ?? 0,
+                )}
+              </span>
+              {anticipationPending?.link}
+            </p>
+          )}
           {(current.platformAdjustmentOwedCents ?? 0) > 0 && (
             <p className="m-0 text-sm leading-[1.55] text-admin-text">
               Ajuste pendente de{" "}

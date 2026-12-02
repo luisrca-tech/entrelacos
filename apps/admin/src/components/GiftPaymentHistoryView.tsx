@@ -21,9 +21,12 @@ import {
   useState,
 } from "react";
 import { adminStyles } from "../lib/adminStyles";
+import { supportWhatsAppUrl } from "../lib/supportContact";
 import { AdminButton } from "./AdminButton";
 import { AdminDialogContent } from "./AdminDialog";
 import {
+  anticipationPending,
+  anticipationPendingInstallments,
   formatCivilDate,
   isReleased,
   purchaseReleaseState,
@@ -53,6 +56,7 @@ import {
   readyQuietButton,
   receivingField,
 } from "./receivingUi";
+import { useSupportSite } from "./SupportLink";
 
 const date = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -223,8 +227,13 @@ function releaseView(
       (sample) =>
         paidStates.has(sample.recordedState) && sample.observedAtMicros,
     )
-    .map((sample) => BigInt(sample.observedAtMicros as string))
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    .map((sample) => ({
+      at: BigInt(sample.observedAtMicros as string),
+      paymentId: sample.paymentId,
+    }))
+    .sort((left, right) =>
+      left.at < right.at ? -1 : left.at > right.at ? 1 : 0,
+    );
   const pill = releasePill(purchase, today);
   if (!state || !pill || paid.length === 0) return null;
   return {
@@ -232,7 +241,9 @@ function releaseView(
     done:
       state === "PIX" ||
       (purchase.settlement !== undefined && isReleased(purchase.settlement)),
-    paidAtMicros: paid[0].toString(),
+    // The confirmed payment time: the header and "Pago pelo convidado".
+    paidAtMicros: paid[0].at.toString(),
+    paymentId: paid[0].paymentId,
   };
 }
 
@@ -378,6 +389,59 @@ function ReleaseSteps({
         ))}
       </Step>
     </ol>
+  );
+}
+
+/**
+ * Pagar.me did not anticipate this card in time: say so above the release
+ * dates and open the Entrelaços WhatsApp with the gift's context.
+ */
+function AnticipationAlert({
+  purchase,
+  paidAtMicros,
+  paymentId,
+}: {
+  purchase: GiftPurchaseHistoryPurchase;
+  paidAtMicros: string;
+  paymentId: string;
+}) {
+  const site = useSupportSite();
+  if (!purchase.settlement) return null;
+  const href = supportWhatsAppUrl(site, {
+    topic: "anticipation_pending",
+    gift: {
+      name: purchase.titleSnapshot,
+      netCents: purchaseNetCents(purchase.quoted),
+      paidAt: new Date(Number(BigInt(paidAtMicros) / 1000n)),
+      installments: anticipationPendingInstallments(purchase.settlement),
+      // Support finds the payment by the start of its id.
+      reference: paymentId.slice(0, 8),
+    },
+  });
+  return (
+    <section
+      data-anticipation-alert
+      aria-labelledby="anticipation-alert-title"
+      className="grid gap-2 rounded-xl border border-admin-pending-text/30 bg-admin-pending-subtle px-4 py-3.5"
+    >
+      <h4
+        id="anticipation-alert-title"
+        className="m-0 text-sm font-bold text-admin-pending-text"
+      >
+        {releaseCopy.anticipation.title}
+      </h4>
+      <p className="m-0 text-sm leading-[1.5] text-admin-text">
+        {releaseCopy.anticipation.body}
+      </p>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1 inline-flex min-h-11 w-fit items-center justify-center rounded-[10px] bg-admin-accent px-5 text-sm font-bold text-admin-on-accent no-underline transition-colors hover:bg-admin-accent-hover motion-reduce:transition-none [@media(max-width:760px)]:w-full"
+      >
+        {releaseCopy.anticipation.action}
+      </a>
+    </section>
   );
 }
 
@@ -663,6 +727,12 @@ export function GiftPaymentHistoryView(
                                 purchase.installmentCount,
                               )}
                             </span>
+                            {/* Inside the row button: it opens this gift. */}
+                            {anticipationPending(purchase) && (
+                              <span className="rounded-full border border-admin-pending-text/40 px-2.5 py-[3px] font-bold whitespace-nowrap text-admin-pending-text">
+                                {releaseCopy.anticipation.pill}
+                              </span>
+                            )}
                             {/* Own line on small screens, whatever its length, so every row keeps one order. */}
                             {badge && (
                               <span className="flex basis-full sm:basis-auto">
@@ -819,6 +889,13 @@ export function GiftPaymentHistoryView(
                   </dd>
                 </div>
               </dl>
+              {release && anticipationPending(detail.purchase) && (
+                <AnticipationAlert
+                  purchase={detail.purchase}
+                  paidAtMicros={release.paidAtMicros}
+                  paymentId={release.paymentId}
+                />
+              )}
               <div className="grid gap-3">
                 <h4 className="m-0 text-sm font-bold text-admin-text">
                   Histórico

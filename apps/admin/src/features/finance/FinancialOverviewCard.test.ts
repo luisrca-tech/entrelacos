@@ -273,6 +273,21 @@ describe("financial overview card", () => {
     expect(text).not.toContain("previsto até");
   });
 
+  it("points to the gifts whose anticipation is pending, only when there are any", () => {
+    const link = createElement("a", { href: "/payments" }, "ver presentes");
+    const text = (count: number) =>
+      render({ anticipationPending: { count, link } }).replace(/<[^>]+>/g, "");
+    expect(text(1)).toContain("1 presente com antecipação pendente");
+    expect(text(2)).toContain("2 presentes com antecipação pendente");
+    expect(render({ anticipationPending: { count: 1, link } })).toContain(
+      '<a href="/payments">ver presentes</a>',
+    );
+    expect(text(0)).not.toContain("antecipação pendente");
+    expect(render().replace(/<[^>]+>/g, "")).not.toContain(
+      "antecipação pendente",
+    );
+  });
+
   it("never states a generic release delay", () => {
     expect(render().replace(/<[^>]+>/g, "")).not.toMatch(
       /cerca de|é antecipado|dias úteis|em até \d+ dias/,

@@ -4,6 +4,8 @@ import type {
 } from "@entrelacos/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  anticipationPending,
+  anticipationPendingInstallments,
   formatCivilDate,
   releaseBadge,
   releasePill,
@@ -395,5 +397,77 @@ describe("to-release line", () => {
       ),
     ).toEqual({ text: "A liberar R$\u00a011,80", showDates: false });
     expect(toReleaseLine(overview, today)).toBeNull();
+  });
+});
+
+describe("anticipation pending", () => {
+  // Contract DELAYED is only ever a stored NOT_ANTICIPATED check.
+  it("is shown for a card Pagar.me did not anticipate, 1x or in installments", () => {
+    const oneX = {
+      ...purchase,
+      settlement: {
+        state: "DELAYED" as const,
+        expectedBy: "2026-12-03",
+        installments: [
+          {
+            installment: 1,
+            recipientNetCents: 1180,
+            availableOn: "2027-01-04",
+          },
+        ],
+      },
+    };
+    const sixX = {
+      ...purchase,
+      installmentCount: 6,
+      settlement: {
+        state: "DELAYED" as const,
+        expectedBy: "2026-11-03",
+        installments: sixInstallments(2),
+      },
+    };
+    expect(anticipationPending(oneX)).toBe(true);
+    expect(anticipationPending(sixX)).toBe(true);
+    expect(anticipationPendingInstallments(oneX.settlement)).toBe(1);
+    expect(anticipationPendingInstallments(sixX.settlement)).toBe(6);
+    // Unknown receivables: one release.
+    expect(
+      anticipationPendingInstallments({
+        state: "DELAYED",
+        expectedBy: "2026-12-03",
+      }),
+    ).toBe(1);
+  });
+
+  it("is not shown while awaiting (scheduled, anticipated or late read), released or Pix", () => {
+    for (const settlement of [
+      { state: "AWAITING_RELEASE" as const, expectedBy: "2026-12-03" },
+      // A late read is stored as SCHEDULED and reaches here as awaiting.
+      {
+        state: "AWAITING_RELEASE" as const,
+        expectedBy: "2026-11-03",
+        installments: sixInstallments(0),
+      },
+      {
+        state: "RELEASED" as const,
+        expectedBy: "2026-12-03",
+        releasedOn: "2026-12-03",
+      },
+    ])
+      expect(anticipationPending({ ...purchase, settlement })).toBe(false);
+    expect(anticipationPending({ ...purchase, method: "PIX" })).toBe(false);
+  });
+
+  it("is not shown once every receivable with money is paid", () => {
+    expect(
+      anticipationPending({
+        ...purchase,
+        settlement: {
+          state: "DELAYED",
+          expectedBy: "2026-11-03",
+          installments: sixInstallments(6),
+        },
+      }),
+    ).toBe(false);
   });
 });
