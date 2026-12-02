@@ -10,6 +10,48 @@ export type SupportSite = {
 /** What the couple needs help with; receiving is the money-related path. */
 export type SupportTopic = "receiving" | "general";
 
+/** A card gift Pagar.me did not anticipate in time, as shown to the couple. */
+export type AnticipationPendingGift = {
+  name: string;
+  /** The couple's amount ("Para vocês"). */
+  netCents: number;
+  /** The confirmed payment time. */
+  paidAt: Date;
+  /** Receivables with money; 1 for a 1x card. */
+  installments: number;
+  /** Short code support looks up (start of the payment id). */
+  reference: string;
+};
+
+/** A topic that carries the context support needs to act on one gift. */
+export type SupportRequest =
+  | SupportTopic
+  | { topic: "anticipation_pending"; gift: AnticipationPendingGift };
+
+const amount = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+const paidDate = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+// Plain spaces: the message is typed text, not a layout.
+function anticipationPendingMessage(
+  site: string | null,
+  gift: AnticipationPendingGift,
+): string {
+  const who = site
+    ? `Sou responsável pelo site ${site} no Entrelaços.`
+    : "Sou responsável por um site no Entrelaços.";
+  const installments =
+    gift.installments === 1 ? "1 parcela" : `${gift.installments} parcelas`;
+  return `Olá! ${who} O presente "${gift.name}", de ${amount.format(gift.netCents / 100).replace(/\s/g, " ")}, pago em ${paidDate.format(gift.paidAt)}, não foi antecipado no prazo e aparece com liberação em ${installments}. Podem verificar? Referência: ${gift.reference}`;
+}
+
 const topicMessages: Record<
   SupportTopic,
   { withSite: (label: string) => string; withoutSite: string }
@@ -40,19 +82,26 @@ function liveSiteHost(site: SupportSite): string | null {
 /** Ready-made message so support knows which site the couple is talking about. */
 export function supportMessage(
   site: SupportSite | null,
-  topic: SupportTopic = "receiving",
+  request: SupportRequest = "receiving",
 ): string {
-  const messages = topicMessages[topic];
   const name = site?.displayName?.trim();
-  if (!site || !name) return messages.withoutSite;
-  const host = liveSiteHost(site);
-  return messages.withSite(host ? `${name} (${host})` : name);
+  const host = site && name ? liveSiteHost(site) : null;
+  const label = name ? (host ? `${name} (${host})` : name) : null;
+  if (typeof request !== "string")
+    return anticipationPendingMessage(label, request.gift);
+  const messages = topicMessages[request];
+  return label ? messages.withSite(label) : messages.withoutSite;
 }
 
-// encodeURIComponent keeps spaces as %20, which WhatsApp renders reliably.
+// encodeURIComponent keeps spaces as %20, which WhatsApp renders reliably;
+// ! ' ( ) * are encoded too, so a gift name never breaks the link.
 export function supportWhatsAppUrl(
   site: SupportSite | null,
-  topic: SupportTopic = "receiving",
+  request: SupportRequest = "receiving",
 ): string {
-  return `https://wa.me/${supportWhatsAppNumber}?text=${encodeURIComponent(supportMessage(site, topic))}`;
+  const text = encodeURIComponent(supportMessage(site, request)).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `https://wa.me/${supportWhatsAppNumber}?text=${text}`;
 }
