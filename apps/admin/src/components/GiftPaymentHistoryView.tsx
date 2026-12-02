@@ -10,7 +10,7 @@ import {
   showSandboxNotice,
   toast,
 } from "@entrelacos/ui";
-import { Gift, Search } from "lucide-react";
+import { Eye, Gift, Search } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -35,8 +35,6 @@ import {
   releaseCopy,
   releasePill,
   saoPauloToday,
-  toReleaseCents,
-  toReleaseHint,
 } from "./cardRelease";
 import { financialFlow, formatCents, purchaseNetCents } from "./financialFlow";
 import {
@@ -458,19 +456,16 @@ function Totals({
   count,
   more,
   totals,
-  today,
 }: {
   count: number;
   more: boolean;
   totals?: PaymentTotals;
-  today: string;
 }) {
   const overview = totals?.overview ?? null;
   const flow = overview ? financialFlow(overview) : null;
   const pending = totals?.loading ? "Consultando…" : "Indisponível";
   const available =
     overview?.availability === "CURRENT" ? overview.availableCents : null;
-  const toRelease = overview ? toReleaseCents(overview) : null;
   return (
     <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
       {[
@@ -495,21 +490,7 @@ function Totals({
               ? "text-xl text-admin-text-secondary"
               : "text-admin-success-text",
         },
-        // Nothing pending: no "A liberar R$ 0,00".
-        ...(toRelease === 0
-          ? []
-          : [
-              {
-                label: releaseCopy.toRelease,
-                value: toRelease === null ? pending : formatCents(toRelease),
-                // The list below shows each gift's own date.
-                hint: overview ? toReleaseHint(overview, today) : null,
-                tone:
-                  toRelease === null
-                    ? "text-xl text-admin-text-secondary"
-                    : "text-admin-text",
-              },
-            ]),
+        // No "A liberar" total: each gift in the list carries its own date.
       ].map((item) => (
         <div
           key={item.label}
@@ -595,7 +576,6 @@ export function GiftPaymentHistoryView(
         count={state.purchases.length}
         more={!!state.nextIndexCursor}
         totals={props.totals}
-        today={today}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <label
@@ -693,9 +673,12 @@ export function GiftPaymentHistoryView(
                   </th>
                   <th
                     scope="col"
-                    className="w-[104px] py-3.5 pr-5 pl-2 text-right font-semibold whitespace-nowrap sm:px-5"
+                    className="w-[104px] py-3.5 px-2 text-right font-semibold whitespace-nowrap sm:px-5"
                   >
                     Para vocês
+                  </th>
+                  <th scope="col" className="w-10 py-3.5 pr-4 pl-0 sm:pr-5">
+                    <span className="sr-only">Detalhes</span>
                   </th>
                 </tr>
               </thead>
@@ -708,7 +691,7 @@ export function GiftPaymentHistoryView(
                     <tr
                       key={purchase.orderId}
                       data-selected={selected}
-                      className={`relative border-t border-admin-subtle ${selected ? "bg-admin-accent-subtle" : "hover:bg-admin-canvas"}`}
+                      className={`group relative border-t border-admin-subtle ${selected ? "bg-admin-accent-subtle" : "hover:bg-admin-canvas"}`}
                     >
                       <td className="py-3.5 pr-2 pl-5 align-middle sm:px-5">
                         <button
@@ -761,8 +744,16 @@ export function GiftPaymentHistoryView(
                       <td className="hidden px-2 py-3.5 text-right whitespace-nowrap text-admin-text sm:table-cell">
                         {formatCents(purchase.quoted.totalCents)}
                       </td>
-                      <td className="py-3.5 pr-5 pl-2 text-right font-bold whitespace-nowrap text-admin-text sm:px-5">
+                      <td className="py-3.5 px-2 text-right font-bold whitespace-nowrap text-admin-text sm:px-5">
                         {formatCents(purchaseNetCents(purchase.quoted))}
+                      </td>
+                      {/* Decorative: the row button above is the one target. */}
+                      <td className="py-3.5 pr-4 pl-0 align-middle sm:pr-5">
+                        <Eye
+                          size={16}
+                          aria-hidden
+                          className="text-admin-text-secondary group-focus-within:text-admin-accent-hover group-hover:text-admin-accent-hover"
+                        />
                       </td>
                     </tr>
                   );

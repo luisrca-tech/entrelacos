@@ -8,6 +8,7 @@ import {
   anticipationPendingInstallments,
   formatCivilDate,
   releaseBadge,
+  releaseCopy,
   releasePill,
   saoPauloToday,
   toReleaseCents,
@@ -177,7 +178,7 @@ describe("release pill", () => {
         })),
       ),
     ).toBe("Liberação em parcelas");
-    // A late read stored as SCHEDULED is never "até <first date>".
+    // Anticipated receivables on different dates are never "até <first date>".
     expect(delayed(sixInstallments(2), "AWAITING_RELEASE")).toBe(
       "Liberação em parcelas · próxima em\u00a004/01/2027",
     );
@@ -280,6 +281,55 @@ describe("per-gift release badge", () => {
       ),
     ).toBeNull();
     expect(releaseBadge({ ...purchase, method: "PIX" }, today)).toBeNull();
+  });
+});
+
+describe("card not yet confirmed by the release check", () => {
+  // A 1x card captured 01/12: the API sends only the D+2 business days date
+  // while the check is SCHEDULED, never the original 04/01/2027 receivable.
+  const scheduled = {
+    ...purchase,
+    settlement: {
+      state: "AWAITING_RELEASE" as const,
+      expectedBy: "2026-12-03",
+    },
+  };
+
+  it("is dated by the expected release before the deadline", () => {
+    expect(releaseBadge(scheduled, "2026-12-02")).toBe(
+      "A liberar · até\u00a003/12",
+    );
+    expect(releasePill(scheduled, "2026-12-02")).toBe(
+      "A liberar · até\u00a003/12",
+    );
+    expect(anticipationPending(scheduled)).toBe(false);
+  });
+
+  it("has no date once the deadline passed while still unconfirmed", () => {
+    expect(releaseBadge(scheduled, "2026-12-05")).toBe("A liberar");
+    expect(releasePill(scheduled, "2026-12-05")).toBe("A liberar");
+  });
+
+  it("shows the long receivable date only once Pagar.me did not anticipate", () => {
+    const notAnticipated = {
+      ...purchase,
+      settlement: {
+        state: "DELAYED" as const,
+        expectedBy: "2026-12-03",
+        installments: [
+          {
+            installment: 1,
+            recipientNetCents: 1000,
+            availableOn: "2027-01-04",
+          },
+        ],
+      },
+    };
+    expect(releaseBadge(notAnticipated, "2026-12-05")).toBe(
+      "A liberar · até\u00a004/01/2027",
+    );
+    expect(anticipationPending(notAnticipated)).toBe(true);
+    expect(releaseCopy.anticipation.pill).toBe("Antecipação pendente");
   });
 });
 
@@ -439,10 +489,10 @@ describe("anticipation pending", () => {
     ).toBe(1);
   });
 
-  it("is not shown while awaiting (scheduled, anticipated or late read), released or Pix", () => {
+  it("is not shown while awaiting (scheduled or anticipated), released or Pix", () => {
     for (const settlement of [
       { state: "AWAITING_RELEASE" as const, expectedBy: "2026-12-03" },
-      // A late read is stored as SCHEDULED and reaches here as awaiting.
+      // Anticipated receivables on different dates reach here as awaiting.
       {
         state: "AWAITING_RELEASE" as const,
         expectedBy: "2026-11-03",

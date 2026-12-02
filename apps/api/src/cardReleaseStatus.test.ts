@@ -141,6 +141,76 @@ describe("couple-facing card release status", () => {
   });
 });
 
+describe("card release check stored as SCHEDULED", () => {
+  const receivable = (
+    n: number,
+    paymentOn: string,
+    status = "waiting_funds",
+  ) => ({
+    installment: n,
+    amountCents: 1_027,
+    anticipationFeeCents: 0,
+    paymentOn,
+    status,
+  });
+
+  it("ignores the receivables it read and keeps only the expected date", () => {
+    // F7: a read before the anticipation stored the original 04/01/2027
+    // receivable; until the check confirms, only D+2 business days holds.
+    expect(
+      cardReleaseStatus(
+        stored({ installments: [receivable(1, "2027-01-04")] }),
+        capturedAt,
+        1_000,
+      ),
+    ).toEqual({ state: "AWAITING_RELEASE", expectedBy: "2026-12-03" });
+  });
+
+  it("ignores receivables on different dates or partly paid", () => {
+    expect(
+      cardReleaseStatus(
+        stored({
+          installments: [
+            receivable(1, "2027-01-04", "paid"),
+            receivable(2, "2027-02-01"),
+          ],
+        }),
+        capturedAt,
+        1_000,
+      ),
+    ).toEqual({ state: "AWAITING_RELEASE", expectedBy: "2026-12-03" });
+  });
+
+  it("keeps the receivables of ANTICIPATED and NOT_ANTICIPATED checks", () => {
+    const installments = [
+      receivable(1, "2026-12-03"),
+      receivable(2, "2027-01-04"),
+    ];
+    for (const [state, couple] of [
+      ["ANTICIPATED", "AWAITING_RELEASE"],
+      ["NOT_ANTICIPATED", "DELAYED"],
+    ] as const)
+      expect(
+        cardReleaseStatus(stored({ state, installments }), capturedAt, 2_054),
+      ).toEqual({
+        state: couple,
+        expectedBy: "2026-12-03",
+        installments: [
+          {
+            installment: 1,
+            recipientNetCents: 1_027,
+            availableOn: "2026-12-03",
+          },
+          {
+            installment: 2,
+            recipientNetCents: 1_027,
+            availableOn: "2027-01-04",
+          },
+        ],
+      });
+  });
+});
+
 describe("anticipated card read with its receivables", () => {
   const anticipated = (overrides: Record<string, unknown> = {}) =>
     stored({
@@ -168,13 +238,12 @@ describe("anticipated card read with its receivables", () => {
 
   it("keeps a single other date with the credited net", () => {
     const late = anticipated({
-      state: "SCHEDULED",
       installments: [
         {
           installment: 1,
           amountCents: 1_207,
           anticipationFeeCents: 0,
-          paymentOn: "2027-01-04",
+          paymentOn: "2026-12-04",
           status: "waiting_funds",
         },
       ],
@@ -183,7 +252,7 @@ describe("anticipated card read with its receivables", () => {
       state: "AWAITING_RELEASE",
       expectedBy: "2026-12-03",
       installments: [
-        { installment: 1, recipientNetCents: 1_180, availableOn: "2027-01-04" },
+        { installment: 1, recipientNetCents: 1_180, availableOn: "2026-12-04" },
       ],
     });
   });
@@ -288,21 +357,29 @@ describe("pending release amounts per payment", () => {
     ]);
   });
 
-  it("dates a late read stored as SCHEDULED by its receivable", () => {
-    // A 1x card Pagar.me did not anticipate: R$ 11,80 due 04/01/2027.
-    const late = stored({
-      installments: [{ ...installment(1, "2027-01-04"), amountCents: 1_180 }],
+  it("dates a check stored as SCHEDULED only by its expected date", () => {
+    // Read before the anticipation: the original 04/01/2027 receivable is no
+    // forecast until the check confirms the card was not anticipated.
+    const scheduled = stored({
+      installments: [{ ...installment(1, "2027-01-04"), amountCents: 1_027 }],
     });
-    expect(pendingCardReleases(late, capturedAt, 1_180, today)).toEqual([
-      { date: "2027-01-04", cents: 1_180 },
+    expect(pendingCardReleases(scheduled, capturedAt, 1_000, today)).toEqual([
+      { date: "2026-12-03", cents: 1_000 },
     ]);
-    expect(cardReleaseStatus(late, capturedAt, 1_180)).toEqual({
-      state: "AWAITING_RELEASE",
-      expectedBy: "2026-12-03",
+    // Six receivables a month apart: still one amount on the expected date.
+    const sixX = stored({
       installments: [
-        { installment: 1, recipientNetCents: 1_180, availableOn: "2027-01-04" },
+        installment(1, "2027-01-04"),
+        installment(2, "2027-02-01"),
+        installment(3, "2027-03-01"),
+        installment(4, "2027-04-01"),
+        installment(5, "2027-05-03"),
+        installment(6, "2027-06-01"),
       ],
     });
+    expect(pendingCardReleases(sixX, capturedAt, 1_180, today)).toEqual([
+      { date: "2026-12-03", cents: 1_180 },
+    ]);
   });
 
   it("never counts more than the credited net", () => {
