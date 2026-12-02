@@ -1198,6 +1198,32 @@ describe("card release and anticipation checks on PostgreSQL", () => {
     expect(await settlementOf(fixture.siteId)).toHaveLength(1);
   });
 
+  it("keeps the inbox and reconciliation schedule when the new queues fail", async () => {
+    await parkCheckQueues();
+    const fixture = await receivingFixture();
+    const app = compose();
+    // A pending Pix checkout: the reconciliation sweep is due in 10 minutes.
+    await checkout(app, fixture.siteId, fixture.giftId);
+    await drain(app.worker);
+    const expected = await app.nextDueAt();
+    expect(expected).not.toBeNull();
+    await database().execute(
+      sql`ALTER TABLE gift_card_settlement RENAME TO gift_card_settlement_hidden`,
+    );
+    try {
+      // Neither the failed claim nor the failed MIN pushes the loop into backoff.
+      expect(await app.worker.processNextReceivedPayment()).not.toEqual({
+        kind: "CLAIM_FAILED",
+      });
+      expect(await app.nextDueAt()).toBeLessThanOrEqual(expected as number);
+    } finally {
+      await database().execute(
+        sql`ALTER TABLE gift_card_settlement_hidden RENAME TO gift_card_settlement`,
+      );
+    }
+    await app.close();
+  });
+
   it("reaches RELEASED through ANTICIPATED with two Pagar.me reads", async () => {
     await parkCheckQueues();
     const card = await creditedCard();

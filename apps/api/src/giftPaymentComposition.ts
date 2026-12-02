@@ -26,8 +26,10 @@ import { createGiftPaymentPostingRepository } from "./giftPaymentPostingReposito
 import { createGiftPaymentReconciliation } from "./giftPaymentReconciliation";
 import { createGiftPaymentWorker } from "./giftPaymentWorker";
 import {
+  combineGiftPaymentDeadlines,
   combineGiftPaymentWorkerResults,
   createGiftPaymentWorkerLoop,
+  isolateAuxiliaryQueue,
 } from "./giftPaymentWorkerLoop";
 import { previewGiftPricing } from "./giftPricingPreview";
 import { findPublishedGiftForQuote } from "./giftQuoteLookup";
@@ -263,6 +265,18 @@ export function createGiftPaymentComposition(
     retryAfterMs: 10 * 60_000,
     onInserted: () => cardSettlements.markDue(),
   });
+  // The check queues are auxiliary: their failures never delay or back off
+  // the inbox and reconciliation queues.
+  const auxiliaryQueues = [
+    isolateAuxiliaryQueue({
+      processNext: async () => {
+        await cardSettlementCatchUp.maybeRun();
+        return cardSettlements.processNext();
+      },
+      nextDueAt: () => cardSettlements.nextDueAt(),
+    }),
+    isolateAuxiliaryQueue(anticipationChecks),
+  ];
   const worker = createGiftPaymentWorker({
     inbox,
     checkouts: checkoutRepository,
@@ -409,27 +423,36 @@ export function createGiftPaymentComposition(
   const loop = (options.createWorkerLoop ?? createGiftPaymentWorkerLoop)({
     worker: {
       async processNextReceivedPayment() {
-        return combineGiftPaymentWorkerResults(
-          await Promise.allSettled([
-            worker.processNextReceivedPayment(),
-            reconciliation.processNextReceivedPayment(),
-            cardSettlementCatchUp
-              .maybeRun()
-              .then(() => cardSettlements.processNext()),
-            anticipationChecks.processNext(),
-          ]),
+        const primary = Promise.allSettled([
+          worker.processNextReceivedPayment(),
+          reconciliation.processNextReceivedPayment(),
+        ]);
+        const auxiliary = Promise.allSettled(
+          auxiliaryQueues.map((queue) => queue.processNext()),
         );
+        return combineGiftPaymentWorkerResults(await primary, await auxiliary);
       },
     },
     async nextDueAt() {
-      const deadlines = await Promise.all([
+      const primary = Promise.allSettled([
         inbox.nextDueAt(),
         reconciliation.nextDueAt(),
-        cardSettlements.nextDueAt(),
-        anticipationChecks.nextDueAt(),
       ]);
-      const due = deadlines.filter((value): value is number => value !== null);
-      return due.length ? Math.min(...due) : null;
+      const auxiliary = Promise.allSettled(
+        auxiliaryQueues.map((queue) => queue.nextDueAt()),
+      );
+      return combineGiftPaymentDeadlines(await primary, await auxiliary, () => {
+        try {
+          logObservabilityEvent({
+            level: "warn",
+            event: "settlement_check_schedule_unavailable",
+            operation: "nextDueAt",
+            errorCode: "CHECK_QUEUE_UNAVAILABLE",
+          });
+        } catch {
+          /* Logging never changes the schedule. */
+        }
+      });
     },
     idleDelayMs: 30 * 60_000,
     retryDelayMs: 5_000,
