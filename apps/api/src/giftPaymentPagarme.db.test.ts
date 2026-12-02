@@ -1341,21 +1341,25 @@ describe("card release and anticipation checks on PostgreSQL", () => {
   it("lets only one of two concurrent workers claim a due check", async () => {
     await parkCheckQueues();
     const card = await creditedCard();
-    const store = createCardSettlementStore(database(), {
-      environment: "sandbox",
-      instanceId: "worker",
-    });
+    // Two API instances racing for the same row.
+    const [store, other] = ["instance-a", "instance-b"].map((instanceId) =>
+      createCardSettlementStore(database(), {
+        environment: "sandbox",
+        instanceId,
+      }),
+    );
     const at = firstCardSettlementCheckAt(card.expectedReleaseOn);
     const claims = await Promise.all([
       store.claimNext(at),
+      other.claimNext(at),
       store.claimNext(at),
-      store.claimNext(at),
+      other.claimNext(at),
     ]);
     const claimed = claims.filter((claim) => claim !== null);
     expect(claimed).toHaveLength(1);
     expect(claimed[0]?.siteId).toBe(card.fixture.siteId);
     // While the 2-minute lease holds, nobody else takes the row.
-    expect(await store.claimNext(new Date(at.getTime() + 60_000))).toBeNull();
+    expect(await other.claimNext(new Date(at.getTime() + 60_000))).toBeNull();
     expect((await store.claimNext(new Date(at.getTime() + 121_000)))?.id).toBe(
       claimed[0]?.id,
     );

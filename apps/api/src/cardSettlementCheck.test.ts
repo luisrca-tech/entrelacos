@@ -179,6 +179,19 @@ describe("card settlement classification", () => {
     ).toMatchObject({ kind: "NOT_ANTICIPATED", latestPaymentOn: "2026-12-07" });
   });
 
+  // Known gap, out of scope for this change: a payment_date sent as UTC
+  // midnight ("…T00:00:00Z") or date-only ("YYYY-MM-DD") is read one day
+  // early (2026-12-02, 21:00 in São Paulo), which could count a late payable
+  // as anticipated. The documented fixture sends São Paulo midnight
+  // ("…T03:00:00Z"); confirm the real format with the calibration fixture
+  // (spec §1.4) before treating payment_date as a civil date.
+  it.skip("reads a payment_date at UTC midnight as that São Paulo date", () => {
+    for (const paymentDate of ["2026-12-03T00:00:00Z", "2026-12-03"])
+      expect(
+        classifyCardSettlement(snapshot, [payable({ paymentDate })], now),
+      ).toMatchObject({ latestPaymentOn: "2026-12-03" });
+  });
+
   it("never schedules a check in the past", () => {
     // Paid date already behind us but Pagar.me has not marked it paid yet.
     const later = new Date("2026-12-05T12:00:00.000Z");
