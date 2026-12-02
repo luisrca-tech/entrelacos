@@ -110,13 +110,10 @@ describe("release pill", () => {
         { ...purchase, settlement: { state: "AWAITING_RELEASE", expectedBy } },
         today,
       );
-    expect(awaiting("2026-12-03")).toBe(
-      "Aguardando liberação · prevista até 03/12",
-    );
-    expect(awaiting("2026-12-02")).toBe(
-      "Aguardando liberação · prevista até 02/12",
-    );
-    expect(awaiting("2026-11-30")).toBe("Aguardando liberação");
+    // The same term and words as the table badge.
+    expect(awaiting("2026-12-03")).toBe("A liberar · até\u00a003/12");
+    expect(awaiting("2026-12-02")).toBe("A liberar · até\u00a002/12");
+    expect(awaiting("2026-11-30")).toBe("A liberar");
   });
 
   it("dates a 1x card Pagar.me did not anticipate by its receivable", () => {
@@ -138,24 +135,72 @@ describe("release pill", () => {
         },
         today,
       ),
-    ).toBe("Aguardando liberação · prevista até 04/01/2027");
+    ).toBe("A liberar · até\u00a004/01/2027");
   });
 
-  it("says installments only when there is more than one", () => {
-    expect(
+  it("says installments only when there is more than one, with the next upcoming date", () => {
+    const delayed = (
+      installments: ReturnType<typeof sixInstallments>,
+      state: "DELAYED" | "AWAITING_RELEASE" = "DELAYED",
+    ) =>
       releasePill(
         {
           ...purchase,
           installmentCount: 6,
-          settlement: {
-            state: "DELAYED",
-            expectedBy: "2026-11-03",
-            installments: sixInstallments(2),
-          },
+          settlement: { state, expectedBy: "2026-11-03", installments },
         },
         today,
+      );
+    expect(delayed(sixInstallments(2))).toBe(
+      "Liberação em parcelas · próxima em\u00a004/01/2027",
+    );
+    // Unpaid 04/11 and 01/12 are past: no forecast, the next future one is.
+    expect(delayed(sixInstallments(0))).toBe(
+      "Liberação em parcelas · próxima em\u00a004/01/2027",
+    );
+    // This year's date has no year.
+    expect(
+      delayed(
+        sixInstallments(0).map((item, index) =>
+          index === 2 ? { ...item, availableOn: "2026-12-30" } : item,
+        ),
+      ),
+    ).toBe("Liberação em parcelas · próxima em\u00a030/12");
+    // Nothing upcoming: no date at all.
+    expect(
+      delayed(
+        sixInstallments(0).map((item) => ({
+          ...item,
+          availableOn: "2026-11-30",
+        })),
       ),
     ).toBe("Liberação em parcelas");
+    // A late read stored as SCHEDULED is never "até <first date>".
+    expect(delayed(sixInstallments(2), "AWAITING_RELEASE")).toBe(
+      "Liberação em parcelas · próxima em\u00a004/01/2027",
+    );
+  });
+
+  it("is available once every receivable with money is paid", () => {
+    const paid = {
+      ...purchase,
+      settlement: {
+        state: "DELAYED" as const,
+        expectedBy: "2026-11-03",
+        installments: [
+          {
+            installment: 1,
+            recipientNetCents: 1180,
+            availableOn: "2026-11-04",
+            released: true as const,
+          },
+          // A zero-amount payable never holds anything.
+          { installment: 2, recipientNetCents: 0, availableOn: "2026-12-30" },
+        ],
+      },
+    };
+    expect(releasePill(paid, today)).toBe("Disponível para saque");
+    expect(releaseBadge(paid, today)).toBeNull();
   });
 
   it("does not repeat the release date once released", () => {
@@ -185,7 +230,7 @@ describe("per-gift release badge", () => {
         },
         today,
       ),
-    ).toBe("A liberar · até 03/12");
+    ).toBe("A liberar · até\u00a003/12");
   });
 
   it("moves to the next unpaid installment once earlier ones are paid", () => {
@@ -202,8 +247,8 @@ describe("per-gift release badge", () => {
         },
         today,
       );
-    expect(delayed(2)).toBe("A liberar · próxima em 04/01/2027");
-    expect(delayed(3)).toBe("A liberar · próxima em 01/02/2027");
+    expect(delayed(2)).toBe("A liberar · próxima em\u00a004/01/2027");
+    expect(delayed(3)).toBe("A liberar · próxima em\u00a001/02/2027");
   });
 
   it("drops a past date instead of forecasting it", () => {
@@ -251,13 +296,14 @@ describe("to-release line", () => {
   });
 
   it("is one computation shared by the flow bar, the balance line and the totals", () => {
-    // Pagar.me already released R$ 7,00 of a card our check still holds.
+    // Pagar.me already released R$ 7,00 of a card our check still holds:
+    // the API discounted it (the held figure it sends is 31,80 − 7,00).
     const value: FinancialOverview = {
       ...overview,
       nominalReceivedCents: 3180,
       netReceivedCents: 3180,
       awaitingReleaseCents: 300,
-      cardAwaitingReleaseCents: 3180,
+      cardAwaitingReleaseCents: 2480,
       availableCents: 700,
       nextRelease: { date: "2026-12-03", amountCents: 1180 },
       allPendingSameDate: false,
@@ -267,7 +313,37 @@ describe("to-release line", () => {
     expect(toReleaseCents(value)).toBe(2780);
     expect(flow.toReleaseCents).toBe(2780);
     expect(awaiting?.cents).toBe(2780);
-    expect(toReleaseLine(value, today)?.text).toContain("A liberar R$ 27,80");
+    expect(toReleaseLine(value, today)?.text).toContain(
+      "A liberar R$\u00a027,80",
+    );
+  });
+
+  it("keeps held card money while a requested withdrawal is not yet debited", () => {
+    // R$ 100 available, R$ 50 card held, R$ 100 withdrawal REQUESTED.
+    const value: FinancialOverview = {
+      ...overview,
+      nominalReceivedCents: 15000,
+      netReceivedCents: 15000,
+      pendingCommitmentsCents: 10000,
+      cardAwaitingReleaseCents: 5000,
+      availableCents: 10000,
+      nextRelease: { date: "2026-12-20", amountCents: 5000 },
+      allPendingSameDate: true,
+    };
+    expect(toReleaseCents(value)).toBe(5000);
+    expect(toReleaseLine(value, today)).toEqual({
+      text: "A liberar R$\u00a050,00 · previsto até\u00a020/12",
+      showDates: false,
+    });
+    expect(
+      financialFlow(value).segments.map(({ id, cents }) => [id, cents]),
+    ).toEqual([
+      ["awaiting", 5000],
+      ["fees", 0],
+      ["withdrawn", 0],
+      ["pending", 10000],
+      ["available", 0],
+    ]);
   });
 
   it("states one date when every pending amount shares it", () => {
@@ -282,7 +358,7 @@ describe("to-release line", () => {
         today,
       ),
     ).toEqual({
-      text: "A liberar R$ 11,80 · previsto até 03/12",
+      text: "A liberar R$\u00a011,80 · previsto até\u00a003/12",
       showDates: false,
     });
   });
@@ -301,7 +377,7 @@ describe("to-release line", () => {
         today,
       ),
     ).toEqual({
-      text: "A liberar R$ 31,80 · próxima liberação R$ 11,80 em 04/01/2027",
+      text: "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80\u00a0em\u00a004/01/2027",
       showDates: true,
     });
   });
@@ -317,7 +393,7 @@ describe("to-release line", () => {
         },
         today,
       ),
-    ).toEqual({ text: "A liberar R$ 11,80", showDates: false });
+    ).toEqual({ text: "A liberar R$\u00a011,80", showDates: false });
     expect(toReleaseLine(overview, today)).toBeNull();
   });
 });

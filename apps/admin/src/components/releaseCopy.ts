@@ -9,20 +9,21 @@ const nbsp = " ";
 export const releaseCopy = {
   toRelease: "A liberar",
   availableToWithdraw: "Disponível para saque",
-  awaitingRelease: "Aguardando liberação",
-  awaitingBy: (date: string) =>
-    `Aguardando liberação · prevista até${nbsp}${date}`,
   inInstallments: "Liberação em parcelas",
+  inInstallmentsNext: (date: string) =>
+    `Liberação em parcelas · próxima em${nbsp}${date}`,
   paidByGuest: "Pago pelo convidado",
   providerRelease: "Liberação pela Pagar.me",
-  expectedBy: (date: string) => `prevista até${nbsp}${date}`,
   releasedOn: (date: string) => `liberado em${nbsp}${date}`,
   installment: (amount: string, date: string) => `${amount} em${nbsp}${date}`,
   installmentReleased: (amount: string, date: string) =>
-    `✓ ${amount} liberado em${nbsp}${date}`,
+    `${amount} liberado em${nbsp}${date}`,
+  // Marks a paid installment, in its own fixed-width slot.
+  paidMark: "✓",
   badgeBy: (date: string) => `A liberar · até${nbsp}${date}`,
   badgeNext: (date: string) => `A liberar · próxima em${nbsp}${date}`,
-  pendingStep: "aguardando a liberação",
+  pendingStep: "depois da liberação",
+  releasedSoFar: (amount: string) => `${amount} já liberado`,
   toReleaseAmount: (amount: string) => `A liberar ${amount}`,
   sameDate: (date: string) => `previsto até${nbsp}${date}`,
   nextRelease: (amount: string, date: string) =>

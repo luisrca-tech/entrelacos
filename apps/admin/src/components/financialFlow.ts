@@ -34,11 +34,12 @@ export type FinancialFlowSegment = {
 // which the balance card shows.
 // Credited card payables Pagar.me still holds (`cardAwaitingReleaseCents`)
 // are part of the recorded remainder; they move from it into the to-release
-// segment, so the bar total is unchanged and nothing is counted twice. With a
-// current balance, only the part of the remainder Pagar.me does not already
-// report as available can still be held (the release check may lag). This is
-// the one "A liberar" computation: the bar, the balance line and the payment
-// totals all read `toReleaseCents`.
+// segment, so the bar total is unchanged and nothing is counted twice. The
+// API already took off what Pagar.me reports as released (with a current
+// balance, and keeping a withdrawal it has not received yet inside that
+// balance), so the figure is used as sent, only capped at the remainder.
+// This is the one "A liberar" computation: the bar, the balance line and the
+// payment totals all read `toReleaseCents`.
 export function financialFlow(overview: FinancialOverview) {
   const availableCents =
     overview.availability === "CURRENT" ? overview.availableCents : null;
@@ -51,9 +52,7 @@ export function financialFlow(overview: FinancialOverview) {
   );
   const cardHeldCents = Math.min(
     overview.cardAwaitingReleaseCents ?? 0,
-    availableCents === null
-      ? recordedCents
-      : Math.max(0, recordedCents - availableCents),
+    recordedCents,
   );
   const remainderCents = recordedCents - cardHeldCents;
   const toReleaseCents = overview.awaitingReleaseCents + cardHeldCents;

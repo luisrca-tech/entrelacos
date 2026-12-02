@@ -60,9 +60,24 @@ function paidOut(settlement: GiftCardRelease) {
   );
 }
 
-/** A card Pagar.me did not anticipate, released over several months. */
+/**
+ * Released over several receivables (a card Pagar.me did not anticipate, or a
+ * late read): never stated as one date for the whole gift.
+ */
 function inInstallments(settlement: GiftCardRelease): boolean {
-  return settlement.state === "DELAYED" && paidOut(settlement).length > 1;
+  return paidOut(settlement).length > 1;
+}
+
+/**
+ * Nothing left to release: released, or every receivable with money paid (a
+ * zero-amount payable never holds anything).
+ */
+export function isReleased(settlement: GiftCardRelease): boolean {
+  const read = paidOut(settlement);
+  return (
+    settlement.state === "RELEASED" ||
+    (read.length > 0 && read.every((item) => item.released))
+  );
 }
 
 /**
@@ -70,7 +85,10 @@ function inInstallments(settlement: GiftCardRelease): boolean {
  * release check read them, otherwise the expected date. A date before today
  * is no forecast, so it is left out (the copy then says no date).
  */
-function upcomingDates(settlement: GiftCardRelease, today: string): string[] {
+export function upcomingDates(
+  settlement: GiftCardRelease,
+  today: string,
+): string[] {
   const read = paidOut(settlement);
   const dates = read.length
     ? read.filter((item) => !item.released).map((item) => item.availableOn)
@@ -78,7 +96,10 @@ function upcomingDates(settlement: GiftCardRelease, today: string): string[] {
   return dates.filter((date) => date >= today).sort();
 }
 
-/** The status pill under the gift title. */
+/**
+ * The status pill under the gift title, in the table badge's words: the date
+ * is said there once, not again in the steps.
+ */
 export function releasePill(
   purchase: GiftPurchaseHistoryPurchase,
   today: string,
@@ -86,13 +107,14 @@ export function releasePill(
   const settlement = purchase.settlement;
   if (!settlement)
     return purchase.method === "PIX" ? releaseCopy.availableToWithdraw : null;
-  // The release date is said once, in the steps below the pill.
-  if (settlement.state === "RELEASED") return releaseCopy.availableToWithdraw;
-  if (inInstallments(settlement)) return releaseCopy.inInstallments;
+  if (isReleased(settlement)) return releaseCopy.availableToWithdraw;
   const [next] = upcomingDates(settlement, today);
-  return next
-    ? releaseCopy.awaitingBy(formatCivilDate(next, today))
-    : releaseCopy.awaitingRelease;
+  const date = next ? formatCivilDate(next, today) : null;
+  if (inInstallments(settlement))
+    return date
+      ? releaseCopy.inInstallmentsNext(date)
+      : releaseCopy.inInstallments;
+  return date ? releaseCopy.badgeBy(date) : releaseCopy.toRelease;
 }
 
 /** The table badge with the gift's own next release date; null if none. */
@@ -101,7 +123,7 @@ export function releaseBadge(
   today: string,
 ): string | null {
   const settlement = purchase.settlement;
-  if (!settlement || settlement.state === "RELEASED") return null;
+  if (!settlement || isReleased(settlement)) return null;
   const [next] = upcomingDates(settlement, today);
   if (!next) return releaseCopy.toRelease;
   const date = formatCivilDate(next, today);

@@ -701,67 +701,139 @@ const removedCopy =
   /Crédito registrado para vocês|Taxas registradas|Os valores acima vêm da cotação|Pagamentos consultados|Pagamento recebido/;
 
 describe("couple-facing release status", () => {
+  // "Today" for these mounts is 13/10/2026 (the injected clock).
+  const twoInstallments = (
+    first: { availableOn: string; released?: true; cents?: number },
+    second: { availableOn: string; cents?: number },
+  ) => [
+    {
+      installment: 1,
+      recipientNetCents: first.cents ?? 197,
+      availableOn: first.availableOn,
+      ...(first.released ? { released: true as const } : {}),
+    },
+    {
+      installment: 2,
+      recipientNetCents: second.cents ?? 197,
+      availableOn: second.availableOn,
+    },
+  ];
   it.each([
-    [
-      "AWAITING_RELEASE 1x card",
-      cardRelease({ state: "AWAITING_RELEASE", expectedBy: "2026-12-03" }),
-      "Aguardando liberação · prevista até\u00a003/12",
-      ["Liberação pela Pagar.me", "prevista até\u00a003/12"],
-      "A liberar · até\u00a003/12",
-    ],
-    [
-      "RELEASED card",
-      cardRelease({
+    {
+      name: "AWAITING_RELEASE 1x card",
+      fixture: cardRelease({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-12-03",
+      }),
+      // One term, the badge's words: the date is said once, in the pill.
+      pill: "A liberar · até\u00a003/12",
+      steps: ["Liberação pela Pagar.me"],
+      absent: ["03/12", "Aguardando"],
+      badge: "A liberar · até\u00a003/12",
+      available: "depois da liberação",
+    },
+    {
+      name: "RELEASED card",
+      fixture: cardRelease({
         state: "RELEASED",
         expectedBy: "2026-12-03",
         releasedOn: "2026-12-03",
       }),
-      // The release date is said once, in the steps.
-      "Disponível para saque",
-      ["Liberação pela Pagar.me", "liberado em\u00a003/12"],
-      null,
-    ],
-    [
-      "DELAYED 6x card",
-      cardRelease(
+      pill: "Disponível para saque",
+      steps: ["Liberação pela Pagar.me", "liberado em\u00a003/12"],
+      absent: [],
+      badge: null,
+      available: null,
+    },
+    {
+      name: "DELAYED 6x card with one installment paid",
+      fixture: cardRelease(
         {
           state: "DELAYED",
           expectedBy: "2026-12-03",
-          installments: [
-            {
-              installment: 1,
-              recipientNetCents: 197,
-              availableOn: "2027-01-04",
-              released: true,
-            },
-            {
-              installment: 2,
-              recipientNetCents: 197,
-              availableOn: "2027-02-01",
-            },
-          ],
+          installments: twoInstallments(
+            { availableOn: "2027-01-04", released: true },
+            { availableOn: "2027-02-01" },
+          ),
         },
         { installmentCount: 6 },
       ),
-      "Liberação em parcelas",
-      [
+      pill: "Liberação em parcelas · próxima em\u00a001/02/2027",
+      steps: [
         "Liberação pela Pagar.me",
         // Paid installments are marked; other years show the year.
-        "✓ R$\u00a01,97 liberado em\u00a004/01/2027",
+        "✓R$\u00a01,97 liberado em\u00a004/01/2027",
         "R$\u00a01,97 em\u00a001/02/2027",
       ],
-      "A liberar · próxima em\u00a001/02/2027",
-    ],
-    [
-      "Pix",
-      cardRelease(undefined, { method: "PIX" }),
-      "Disponível para saque",
-      [],
-      null,
-    ],
-  ] as const)(
-    "renders the %s status, steps and table badge",
-    async (_name, fixture, pill, steps, badge) => {
+      absent: [],
+      badge: "A liberar · próxima em\u00a001/02/2027",
+      // What Pagar.me already released is already withdrawable.
+      available: "R$\u00a01,97 já liberado",
+    },
+    {
+      name: "unpaid installment with a past date",
+      fixture: cardRelease(
+        {
+          state: "DELAYED",
+          expectedBy: "2026-09-03",
+          installments: twoInstallments(
+            { availableOn: "2026-10-01" },
+            { availableOn: "2026-11-02" },
+          ),
+        },
+        { installmentCount: 2 },
+      ),
+      pill: "Liberação em parcelas · próxima em\u00a002/11",
+      // The past date is no forecast: amount only.
+      steps: ["Liberação pela Pagar.me", "R$\u00a01,97 em\u00a002/11"],
+      absent: ["01/10"],
+      badge: "A liberar · próxima em\u00a002/11",
+      available: "depois da liberação",
+    },
+    {
+      name: "late read with installments stored as SCHEDULED",
+      fixture: cardRelease({
+        state: "AWAITING_RELEASE",
+        expectedBy: "2026-10-15",
+        installments: twoInstallments(
+          { availableOn: "2026-11-02" },
+          { availableOn: "2026-12-01" },
+        ),
+      }),
+      pill: "Liberação em parcelas · próxima em\u00a002/11",
+      steps: ["R$\u00a01,97 em\u00a002/11", "R$\u00a01,97 em\u00a001/12"],
+      absent: ["até"],
+      badge: "A liberar · próxima em\u00a002/11",
+      available: "depois da liberação",
+    },
+    {
+      name: "DELAYED card with all money paid and a zero receivable",
+      fixture: cardRelease({
+        state: "DELAYED",
+        expectedBy: "2026-09-03",
+        installments: twoInstallments(
+          { availableOn: "2026-10-01", released: true, cents: 1180 },
+          { availableOn: "2026-11-02", cents: 0 },
+        ),
+      }),
+      pill: "Disponível para saque",
+      steps: ["Liberação pela Pagar.me"],
+      absent: ["A liberar", "02/11"],
+      badge: null,
+      available: null,
+    },
+    {
+      name: "Pix",
+      fixture: cardRelease(undefined, { method: "PIX" }),
+      pill: "Disponível para saque",
+      steps: [],
+      absent: [],
+      badge: null,
+      available: null,
+    },
+  ])(
+    "renders the $name status, steps and table badge",
+    async ({ fixture, pill, steps, absent, badge, available }) => {
       const f = await mounted(false, fixture.list);
       const row = f.node.querySelector("tbody")?.textContent ?? "";
       // Each gift carries its own release date in the badge.
@@ -779,23 +851,55 @@ describe("couple-facing release status", () => {
       );
       expect(items[0]).toContain("Pago pelo convidado");
       expect(items[0]).toContain("01/12/2026, 22:19");
-      // The header states the same paid time as the first step.
+      // The header states the same confirmed payment time as the first step.
       expect(
         dialog?.querySelector("[data-paid-at]")?.textContent ?? "",
       ).toContain("01/12/2026, 22:19");
       if (steps.length) {
         expect(items).toHaveLength(3);
         for (const step of steps) expect(items[1]).toContain(step);
+        for (const value of absent) expect(items[1]).not.toContain(value);
       } else {
         expect(items).toHaveLength(2);
         expect(text).not.toContain("Liberação pela Pagar.me");
       }
       expect(items.at(-1)).toContain("Disponível para saque");
-      expect(items.at(-1)?.includes("aguardando")).toBe(badge !== null);
+      if (available) expect(items.at(-1)).toContain(available);
+      else expect(items.at(-1)).toBe("Disponível para saque");
+      expect(text).not.toContain("Aguardando liberação");
       expect(text).not.toMatch(removedCopy);
       expect(text).not.toMatch(/erro|falh|negad/i);
     },
   );
+
+  it("keeps the amounts of paid and unpaid installments in one column", async () => {
+    const fixture = cardRelease(
+      {
+        state: "DELAYED",
+        expectedBy: "2026-12-03",
+        installments: twoInstallments(
+          { availableOn: "2027-01-04", released: true },
+          { availableOn: "2027-02-01" },
+        ),
+      },
+      { installmentCount: 2 },
+    );
+    const f = await mounted(false, fixture.list);
+    f.setReply({ history: fixture.history });
+    await click(f.node, "Ver detalhes de Lua de mel privada");
+    const rows = [
+      ...(document.querySelectorAll('[role="dialog"] [data-receivable]') ?? []),
+    ];
+    expect(rows).toHaveLength(2);
+    // Every row reserves the same mark slot, filled only when paid.
+    const marks = rows.map((row) => row.querySelector("[data-mark]"));
+    expect(marks.every(Boolean)).toBe(true);
+    expect(marks.map((mark) => mark?.className)).toEqual([
+      marks[0]?.className,
+      marks[0]?.className,
+    ]);
+    expect(marks.map((mark) => mark?.textContent)).toEqual(["✓", ""]);
+  });
 });
 
 describe("history sample status (split V2)", () => {
@@ -806,9 +910,9 @@ describe("history sample status (split V2)", () => {
     splitDivergenceBlocked: false,
   } as unknown as Parameters<typeof historySampleStatus>[0];
   it("waits for release while the split has not been settled", () => {
-    expect(historySampleStatus(base)).toBe("Aguardando liberação");
+    expect(historySampleStatus(base)).toBe("A liberar");
     expect(historySampleStatus({ ...base, recordedState: "RECEIVED" })).toBe(
-      "Aguardando liberação",
+      "A liberar",
     );
   });
   it("shows a payment under review when restricted or blocked by a divergence", () => {
@@ -821,12 +925,12 @@ describe("history sample status (split V2)", () => {
   });
   it("keeps the regular label once the split is recorded or for older payments", () => {
     const released = historySampleStatus({ ...base, recipientNetCents: 10000 });
-    expect(released).not.toBe("Aguardando liberação");
+    expect(released).not.toBe("A liberar");
     const legacy = {
       recordedState: "CONFIRMED",
       recipientNetCents: null,
     } as unknown as Parameters<typeof historySampleStatus>[0];
-    expect(historySampleStatus(legacy)).not.toBe("Aguardando liberação");
+    expect(historySampleStatus(legacy)).not.toBe("A liberar");
     expect(historySampleStatus(legacy)).not.toBe("Em análise");
   });
 });

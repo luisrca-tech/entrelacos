@@ -25,6 +25,7 @@ import { AdminButton } from "./AdminButton";
 import { AdminDialogContent } from "./AdminDialog";
 import {
   formatCivilDate,
+  isReleased,
   purchaseReleaseState,
   releaseBadge,
   releaseCopy,
@@ -94,7 +95,7 @@ export function historySampleStatus(
       sample.recordedState === "RECEIVED") &&
     sample.recipientNetCents === null
   )
-    return "Aguardando liberação";
+    return releaseCopy.toRelease;
   return sampleLabels[sample.recordedState];
 }
 const sampleDots: Record<GiftPurchaseHistoryPayment["recordedState"], string> =
@@ -228,7 +229,9 @@ function releaseView(
   if (!state || !pill || paid.length === 0) return null;
   return {
     pill,
-    done: state === "RELEASED" || state === "PIX",
+    done:
+      state === "PIX" ||
+      (purchase.settlement !== undefined && isReleased(purchase.settlement)),
     paidAtMicros: paid[0].toString(),
   };
 }
@@ -294,24 +297,24 @@ function ReleaseSteps({
   today: string;
 }) {
   const settlement = purchase.settlement;
-  const released = !settlement || settlement.state === "RELEASED";
+  const released = !settlement || isReleased(settlement);
   const detail = "text-[13px] text-admin-text-secondary";
-  // Receivables that carry money; a single one is shown as its date only.
+  // Receivables that carry money (zero-amount payables are noise).
   const receivables = (settlement?.installments ?? []).filter(
     (item) => item.recipientNetCents > 0,
   );
-  // A past date is no forecast: the step then names no date.
-  const upcoming = (
-    receivables.length
-      ? receivables
-          .filter((item) => !item.released)
-          .map((item) => item.availableOn)
-      : settlement
-        ? [settlement.expectedBy]
-        : []
-  )
-    .filter((date) => date >= today)
-    .sort()[0];
+  // What Pagar.me already released of a gift still partly to be released.
+  const releasedSoFar = receivables
+    .filter((item) => item.released)
+    .reduce((sum, item) => sum + item.recipientNetCents, 0);
+  const releasedOn =
+    settlement?.state === "RELEASED"
+      ? (settlement.releasedOn ?? settlement.expectedBy)
+      : released
+        ? receivables.map((item) => item.availableOn).sort()[
+            receivables.length - 1
+          ]
+        : undefined;
   return (
     <ol className="m-0 grid list-none gap-3 p-0">
       <Step done title={releaseCopy.paidByGuest}>
@@ -319,37 +322,57 @@ function ReleaseSteps({
       </Step>
       {settlement && (
         <Step done={released} title={releaseCopy.providerRelease}>
-          {settlement.state === "RELEASED" ? (
+          {releasedOn ? (
             <span className={detail}>
-              {releaseCopy.releasedOn(
-                formatCivilDate(
-                  settlement.releasedOn ?? settlement.expectedBy,
-                  today,
-                ),
-              )}
+              {releaseCopy.releasedOn(formatCivilDate(releasedOn, today))}
             </span>
-          ) : receivables.length > 1 ? (
-            receivables.map((item) => (
-              <span key={item.installment} className={detail}>
-                {(item.released
-                  ? releaseCopy.installmentReleased
-                  : releaseCopy.installment)(
-                  formatCents(item.recipientNetCents),
-                  formatCivilDate(item.availableOn, today),
-                )}
-              </span>
-            ))
           ) : (
-            upcoming && (
-              <span className={detail}>
-                {releaseCopy.expectedBy(formatCivilDate(upcoming, today))}
-              </span>
-            )
+            // One receivable: its date is in the pill, not repeated here.
+            receivables.length > 1 &&
+            receivables.map((item) => {
+              const amount = formatCents(item.recipientNetCents);
+              return (
+                <span
+                  key={item.installment}
+                  data-receivable
+                  className={`${detail} flex gap-1`}
+                >
+                  {/* Same slot on every row, so the amounts line up. */}
+                  <span
+                    data-mark
+                    aria-hidden="true"
+                    className="w-3 shrink-0 text-center"
+                  >
+                    {item.released ? releaseCopy.paidMark : ""}
+                  </span>
+                  <span>
+                    {item.released
+                      ? releaseCopy.installmentReleased(
+                          amount,
+                          formatCivilDate(item.availableOn, today),
+                        )
+                      : // A past date is no forecast: the amount alone.
+                        item.availableOn >= today
+                        ? releaseCopy.installment(
+                            amount,
+                            formatCivilDate(item.availableOn, today),
+                          )
+                        : amount}
+                  </span>
+                </span>
+              );
+            })
           )}
         </Step>
       )}
       <Step done={released} title={releaseCopy.availableToWithdraw}>
-        {!released && <span className={detail}>{releaseCopy.pendingStep}</span>}
+        {!released && (
+          <span className={detail}>
+            {releasedSoFar > 0
+              ? releaseCopy.releasedSoFar(formatCents(releasedSoFar))
+              : releaseCopy.pendingStep}
+          </span>
+        )}
         {samples.map((sample) => (
           <AdjustmentLines key={sample.paymentId} sample={sample} />
         ))}
