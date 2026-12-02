@@ -238,10 +238,11 @@ describe("gift history finance integration", () => {
       };
       reply = { history: detail };
       await click("Ver detalhes de Presente preservado");
+      await click("Fechar");
       request.mockRejectedValueOnce(new Error("unavailable"));
-      await click("Consultar histórico novamente");
+      await click("Ver detalhes de Presente preservado");
       await click("Tentar consulta novamente");
-      await click("Fechar detalhe");
+      await click("Fechar");
       reply = { history: page };
       await click("Atualizar lista");
       expect(node.querySelector("[data-withdrawal-epoch]")).toBeNull();

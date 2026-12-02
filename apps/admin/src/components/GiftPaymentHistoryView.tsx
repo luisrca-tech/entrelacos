@@ -724,41 +724,21 @@ export function GiftPaymentHistoryView(
                   </AdminButton>
                 </div>
               )}
-              <div className="flex flex-wrap gap-x-4">
-                {state.nextDetailCursor && (
-                  <button
-                    type="button"
-                    className={readyLinkButton}
-                    disabled={disabled}
-                    onClick={() => {
-                      void active?.loadMoreDetail(
-                        detail.purchase.orderId,
-                        state.nextDetailCursor as string,
-                      );
-                    }}
-                  >
-                    Carregar mais fatos desta compra
-                  </button>
-                )}
+              {state.nextDetailCursor && (
                 <button
                   type="button"
-                  className={readyLinkButton}
+                  className={`${readyLinkButton} justify-self-start`}
                   disabled={disabled}
                   onClick={() => {
-                    void active?.restartDetail(detail.purchase.orderId);
+                    void active?.loadMoreDetail(
+                      detail.purchase.orderId,
+                      state.nextDetailCursor as string,
+                    );
                   }}
                 >
-                  Consultar histórico novamente
+                  Carregar mais fatos desta compra
                 </button>
-                <button
-                  type="button"
-                  className={readyLinkButton}
-                  disabled={state.busy}
-                  onClick={() => active?.closeDetail()}
-                >
-                  Fechar detalhe
-                </button>
-              </div>
+              )}
             </AdminDialogContent>
           </Dialog>
         )}
