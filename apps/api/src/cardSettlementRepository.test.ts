@@ -138,6 +138,21 @@ describe("card settlement processor", () => {
     expect(payables.listPayables).toHaveBeenCalledTimes(2);
   });
 
+  it("stores the late-read phase as SCHEDULED, never as NOT_ANTICIPATED", async () => {
+    // Before the denial the couple must not see the anticipation alert: a
+    // SCHEDULED row reaches the admin as AWAITING_RELEASE.
+    const late = [payable({ paymentDate: "2027-01-04T03:00:00.000Z" })];
+    for (const attempts of [0, 1]) {
+      const { processor, writes } = harness({ attempts }, [late]);
+      await processor.processNext();
+      expect(writes[0]).toMatchObject({
+        state: "SCHEDULED",
+        alert: null,
+        scheduleRecipientCheck: false,
+      });
+    }
+  });
+
   it("denies after two late reads, alerts once and asks for a recipient check", async () => {
     const late = [payable({ paymentDate: "2027-01-04T03:00:00.000Z" })];
     const { processor, writes, onRecipientCheckScheduled } = harness(

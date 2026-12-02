@@ -98,6 +98,42 @@ describe("couple-facing card release status", () => {
     ).toEqual({ state: "DELAYED", expectedBy: "2026-12-03" });
   });
 
+  it("reaches the couple as DELAYED only from a stored NOT_ANTICIPATED check", () => {
+    // The classifier's late-read phase is persisted as SCHEDULED (see
+    // cardSettlementRepository outcome), so it stays AWAITING_RELEASE even
+    // with the receivables it read.
+    const late = stored({
+      state: "SCHEDULED",
+      installments: [
+        {
+          installment: 1,
+          amountCents: 1_180,
+          anticipationFeeCents: 0,
+          paymentOn: "2027-01-04",
+          status: "waiting_funds",
+        },
+      ],
+    });
+    expect(cardReleaseStatus(late, capturedAt, 1_180).state).toBe(
+      "AWAITING_RELEASE",
+    );
+    expect(
+      ["SCHEDULED", "ANTICIPATED", "RELEASED", "NOT_ANTICIPATED"]
+        .map((state) =>
+          cardReleaseStatus(
+            stored({ state, releasedOn: "2026-12-03" }),
+            capturedAt,
+            1_180,
+          ),
+        )
+        .filter((release) => release.state === "DELAYED").length,
+    ).toBe(1);
+    expect(
+      cardReleaseStatus(stored({ state: "NOT_ANTICIPATED" }), capturedAt, 1_180)
+        .state,
+    ).toBe("DELAYED");
+  });
+
   it("rejects an unknown stored state", () => {
     expect(() =>
       cardReleaseStatus(stored({ state: "PAID" }), capturedAt, 1_180),
