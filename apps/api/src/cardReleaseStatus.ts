@@ -58,7 +58,7 @@ function installments(value: unknown): GiftCardRelease["installments"] {
 type Receivables = NonNullable<GiftCardRelease["installments"]>;
 
 /**
- * An anticipated card (or a late read stored as SCHEDULED) released at once:
+ * An anticipated card released at once:
  * when every receivable with money shares one date and none is paid yet, the
  * couple is shown the credited net on that date, not the per-installment
  * payables (2x R$ 6,05 is not what lands for a R$ 11,80 gift). On the
@@ -114,8 +114,11 @@ export function cardReleaseStatus(
       expectedBy,
       releasedOn: civilDate(stored.releasedOn),
     });
-  // The receivables read by the check: a late read is stored as SCHEDULED
-  // and dated by its payables, exactly like a non-anticipated charge.
+  // Until the check confirms the anticipation, only the expected date holds:
+  // receivables read before Pagar.me anticipated (or during the late-read
+  // phase, also stored as SCHEDULED) still carry the original 30-day dates.
+  if (stored.state === "SCHEDULED")
+    return giftCardReleaseSchema.parse({ state, expectedBy });
   const parts = giftCardReleaseSchema.shape.installments.safeParse(
     installments(stored.installments),
   );
@@ -140,10 +143,11 @@ export interface PendingRelease {
 
 /**
  * What one credited V2 card charge still has to release, per date: each
- * unpaid receivable on its own date when the check read them, otherwise the
- * whole net on the expected date. A date before `today` (São Paulo civil
- * date) is no forecast, so it is dropped (null). Never more than the
- * credited net in total; nothing once released or fully paid.
+ * unpaid receivable on its own date when a confirmed check (anticipated or
+ * not) read them, otherwise the whole net on the expected date. A date
+ * before `today` (São Paulo civil date) is no forecast, so it is dropped
+ * (null). Never more than the credited net in total; nothing once
+ * released or fully paid.
  */
 export function pendingCardReleases(
   stored: StoredCardRelease | null,
