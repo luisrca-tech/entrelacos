@@ -112,14 +112,19 @@ export async function sweepMissingCardSettlements(
 }
 
 /**
- * Runs the catch-up sweep on the first worker cycle and, after a failure
- * (e.g. the table is not migrated yet), again on a later cycle at most every
- * `retryAfterMs`. It never throws into the loop.
+ * Runs the catch-up sweep on the first worker cycle, then again on a later
+ * cycle: not before `rescanAfterMs` after a success (a credit the release
+ * check missed later, e.g. an older API posting during a deploy overlap or a
+ * one-off savepoint failure) and not before `retryAfterMs` after a failure
+ * (e.g. the table is not migrated yet). The actual cadence is bounded by the
+ * worker loop wake-up, which is up to its idle delay when nothing is due.
+ * It never throws into the loop.
  */
 export function createCardSettlementCatchUp(options: {
   run(): Promise<number>;
   now(): Date;
   retryAfterMs: number;
+  rescanAfterMs: number;
   observe?(event: {
     level: "info" | "warn";
     event: "card_settlement_sweep";
@@ -130,8 +135,7 @@ export function createCardSettlementCatchUp(options: {
   }): void;
   onInserted?(): void;
 }) {
-  let done = false;
-  let retryAt = Number.NEGATIVE_INFINITY;
+  let nextAt = Number.NEGATIVE_INFINITY;
   let running: Promise<void> | undefined;
   const observe = options.observe ?? logObservabilityEvent;
   function log(event: Parameters<NonNullable<typeof options.observe>>[0]) {
@@ -143,11 +147,11 @@ export function createCardSettlementCatchUp(options: {
   }
   return {
     async maybeRun(): Promise<void> {
-      if (done || options.now().getTime() < retryAt) return;
+      if (options.now().getTime() < nextAt) return;
       running ??= (async () => {
         try {
           const count = await options.run();
-          done = true;
+          nextAt = options.now().getTime() + options.rescanAfterMs;
           if (count > 0) {
             log({
               level: "info",
@@ -159,7 +163,7 @@ export function createCardSettlementCatchUp(options: {
             options.onInserted?.();
           }
         } catch {
-          retryAt = options.now().getTime() + options.retryAfterMs;
+          nextAt = options.now().getTime() + options.retryAfterMs;
           log({
             level: "warn",
             event: "card_settlement_sweep",

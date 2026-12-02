@@ -257,6 +257,39 @@ describe("card settlement processor", () => {
 });
 
 describe("card settlement catch-up sweep", () => {
+  it("sweeps again rescanAfterMs after a success, and still retries a failure", async () => {
+    const t0 = new Date("2026-12-03T13:00:00.000Z").getTime();
+    let now = t0;
+    const run = vi
+      .fn<() => Promise<number>>()
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error("connection reset"))
+      .mockResolvedValue(1);
+    const catchUp = createCardSettlementCatchUp({
+      run,
+      now: () => new Date(now),
+      retryAfterMs: 600_000,
+      rescanAfterMs: 6 * 3_600_000,
+      observe: () => {},
+    });
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(1);
+    now = t0 + 5 * 3_600_000 + 59 * 60_000;
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(1);
+    // A card posted by the old API during a deploy overlap is caught here.
+    now = t0 + 6 * 3_600_000;
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(2);
+    // That sweep failed: retried after retryAfterMs, not after 6 h.
+    now += 599_999;
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(2);
+    now += 1;
+    await catchUp.maybeRun();
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   it("runs once, retries a failure only after the interval and never throws", async () => {
     let now = new Date("2026-12-03T13:00:00.000Z");
     const run = vi
@@ -271,6 +304,7 @@ describe("card settlement catch-up sweep", () => {
       run,
       now: () => now,
       retryAfterMs: 600_000,
+      rescanAfterMs: 6 * 3_600_000,
       observe,
       onInserted,
     });

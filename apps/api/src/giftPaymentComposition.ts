@@ -258,11 +258,14 @@ export function createGiftPaymentComposition(
     onRecipientCheckScheduled: () => anticipationChecks.markDue(),
   });
   // Adds release checks missing because a credit was posted before 0034
-  // existed (or by an older API): first cycle, then retried while it fails.
+  // existed, by an older API or after a failed savepoint: first cycle, then
+  // not before 6 h after a success or 10 min after a failure (the loop wakes
+  // at least every idleDelayMs, so the real cadence can be later).
   const cardSettlementCatchUp = createCardSettlementCatchUp({
     run: () => sweepMissingCardSettlements(db, { environment, now: now() }),
     now,
     retryAfterMs: 10 * 60_000,
+    rescanAfterMs: 6 * 3_600_000,
     onInserted: () => cardSettlements.markDue(),
   });
   // The check queues are auxiliary: their failures never delay or back off
