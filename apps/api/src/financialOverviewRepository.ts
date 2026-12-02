@@ -10,6 +10,7 @@ import {
   financialLedgerEntry,
   financialOperation,
   financialOperatorAlert,
+  giftCardSettlement,
   giftCheckoutAttempt,
   giftOrder,
   giftPaymentRecord,
@@ -19,6 +20,7 @@ import {
   withdrawalIntent,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
+import { cardReleaseStatus, latestPendingReleaseOn } from "./cardReleaseStatus";
 import {
   compareDatabaseTimestamps,
   readDatabaseTimestamp,
@@ -276,12 +278,14 @@ async function loadFacts(
         p.platform_adjustment_cents AS "platformAdjustmentCents", p.platform_adjustment_transfer_reference AS "platformAdjustmentTransferReference",
         p.platform_adjustment_dispatch_at AS "platformAdjustmentDispatchAt", p.platform_adjustment_funded_at AS "platformAdjustmentFundedAt",
       o.id AS "storedOrderId", o.quote_id AS "orderQuoteId", o.created_at AS "orderCreatedAt", q.id AS "quoteId", q.currency AS "quoteCurrency", q.nominal_cents AS "quoteNominalCents", q.commission_basis_points AS "quoteCommissionBasisPoints", q.commission_cents AS "quoteCommissionCents", q.processing_cents AS "quoteProcessingCents", q.total_cents AS "quoteTotalCents", q.snapshot AS "quoteSnapshot", q.snapshot->'receiving'->>'accountReference' AS "quoteAccountReference", q.snapshot->'receiving'->>'siteId' AS "quoteSiteId", q.snapshot->'receiving'->>'environment' AS "quoteEnvironment", q.snapshot->'receiving'->>'provider' AS "quoteProvider",
-      a.id AS "storedAttemptId", a.order_id AS "attemptOrderId", a.operation_id AS "attemptOperationId", a.provider_reference AS "providerCheckoutReference", op.id AS "operationId", op.kind AS "operationKind", op.state AS "operationState", op.provider_operation_reference AS "providerOperationReference"
+      a.id AS "storedAttemptId", a.order_id AS "attemptOrderId", a.operation_id AS "attemptOperationId", a.provider_reference AS "providerCheckoutReference", op.id AS "operationId", op.kind AS "operationKind", op.state AS "operationState", op.provider_operation_reference AS "providerOperationReference",
+      q.method AS "quoteMethod", s.id AS "releaseId", s.state AS "releaseState", s.expected_release_on::text AS "releaseExpectedOn", s.released_on::text AS "releaseReleasedOn", s.installments AS "releaseInstallments"
       FROM ${giftPaymentRecord} p
       LEFT JOIN ${giftOrder} o ON o.id = p.order_id AND o.site_id = p.site_id AND o.account_id = p.account_id AND o.environment = p.environment
       LEFT JOIN ${giftQuoteRecord} q ON q.id = o.quote_id AND q.site_id = o.site_id AND q.account_id = o.account_id AND q.environment = o.environment
       LEFT JOIN ${giftCheckoutAttempt} a ON a.id = p.attempt_id AND a.order_id = p.order_id AND a.site_id = p.site_id AND a.account_id = p.account_id AND a.environment = p.environment
       LEFT JOIN ${financialOperation} op ON op.id = a.operation_id AND op.order_id = a.order_id AND op.kind = a.operation_kind AND op.site_id = a.site_id AND op.account_id = a.account_id AND op.environment = a.environment
+      LEFT JOIN ${giftCardSettlement} s ON s.payment_id = p.id AND s.site_id = p.site_id AND s.account_id = p.account_id AND s.environment = p.environment
       WHERE p.site_id = ${b.siteId} AND p.account_id = ${b.accountBindingId} AND p.environment = ${b.environment}`,
       ),
       rows(
@@ -832,6 +836,31 @@ function unresolved(data: ReturnType<typeof indexed>): number {
   if (!Number.isSafeInteger(count)) return unavailable();
   return count;
 }
+/**
+ * Release status of a V2 card charge (null for Pix and older settlements),
+ * from the stored release check read with the payment: no provider call.
+ */
+function cardRelease(
+  p: Row,
+  splitV2: boolean,
+  observedAt: Date,
+): ReturnType<typeof cardReleaseStatus> | null {
+  if (!splitV2 || p.quoteMethod !== "CREDIT_CARD") return null;
+  return cardReleaseStatus(
+    p.releaseId == null
+      ? null
+      : {
+          state: p.releaseState,
+          expectedReleaseOn: p.releaseExpectedOn,
+          releasedOn: p.releaseReleasedOn,
+          installments: p.releaseInstallments,
+        },
+    storedTime(p.observedAt, observedAt),
+  );
+}
+function laterDate(left: string | null, right: string | null) {
+  return left === null || (right !== null && right > left) ? right : left;
+}
 function aggregate(
   data: ReturnType<typeof indexed>,
   observedAt: Date,
@@ -844,6 +873,8 @@ function aggregate(
   const compensated = compensatedPayments(data, true);
   let platformAdjustmentOwed = 0n;
   let platformAdjustmentFunded = 0n;
+  let cardAwaitingRelease = 0n;
+  let releaseExpectedBy: string | null = null;
   const completedWithdrawals = new Set<string>();
   for (const op of data.operations.values())
     if (op.kind === "REFUND") return unavailable();
@@ -991,12 +1022,35 @@ function aggregate(
     }
     sums.processingCents += BigInt(cents(p.processingCents));
     sums.commissionCents += BigInt(cents(p.commissionCents));
+    // Credited, but Pagar.me may still hold the card payable: it is part of
+    // the received net and also of what is still to be released.
+    const release =
+      p.providerStatus === "RECEIVED" || p.providerStatus === "CONFIRMED"
+        ? cardRelease(p, allocation.splitV2, observedAt)
+        : null;
+    if (release && release.state !== "RELEASED") {
+      cardAwaitingRelease += BigInt(recipientNet);
+      releaseExpectedBy = laterDate(
+        releaseExpectedBy,
+        latestPendingReleaseOn(release),
+      );
+    }
   }
   for (const p of data.payments.values()) {
     if (credited.has(String(p.id))) continue;
-    if (p.providerStatus === "CONFIRMED")
+    if (p.providerStatus === "CONFIRMED") {
       sums.awaitingReleaseCents += BigInt(cents(p.recipientNetCents));
-    else if (
+      const release = cardRelease(
+        p,
+        data.paymentAllocations.get(String(p.id))?.splitV2 === true,
+        observedAt,
+      );
+      if (release)
+        releaseExpectedBy = laterDate(
+          releaseExpectedBy,
+          latestPendingReleaseOn(release),
+        );
+    } else if (
       p.providerStatus === "RECEIVED" ||
       restrictiveStatus.test(String(p.providerStatus))
     )
@@ -1055,7 +1109,8 @@ function aggregate(
   }
   if (
     platformAdjustmentOwed > 2147483647n ||
-    platformAdjustmentFunded > 2147483647n
+    platformAdjustmentFunded > 2147483647n ||
+    cardAwaitingRelease > 2147483647n
   )
     return unavailable();
   return {
@@ -1070,6 +1125,12 @@ function aggregate(
       : {}),
     ...(platformAdjustmentFunded
       ? { platformAdjustmentFundedCents: Number(platformAdjustmentFunded) }
+      : {}),
+    ...(cardAwaitingRelease
+      ? { cardAwaitingReleaseCents: Number(cardAwaitingRelease) }
+      : {}),
+    ...(releaseExpectedBy
+      ? { awaitingReleaseExpectedBy: releaseExpectedBy }
       : {}),
   } as StoredFinancialTotals;
 }

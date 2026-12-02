@@ -1503,6 +1503,101 @@ describe("card release and anticipation checks on PostgreSQL", () => {
   });
 });
 
+async function overviewTotals(fixture: {
+  siteId: string;
+  accountId: string;
+  recipientId: string;
+}) {
+  const snapshot = await createFinancialOverviewRepository(database(), {
+    environment: "sandbox",
+    applicationEnvironment: "test",
+    now: () => new Date(),
+  }).loadStoredTotals({
+    provider: "PAGARME",
+    siteId: fixture.siteId,
+    accountBindingId: fixture.accountId,
+    accountReference: fixture.recipientId,
+    environment: "sandbox",
+  });
+  if (!snapshot) throw new Error("Overview unavailable");
+  return snapshot.totals;
+}
+
+describe("couple to-release total on PostgreSQL", () => {
+  it("counts a credited card whose payable is still pending, with its expected date", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const totals = await overviewTotals(card.fixture);
+    // Credited (in the received net), but Pagar.me still holds the payable.
+    expect(totals.netReceivedCents).toBe(card.payment.recipientNetCents);
+    expect(totals.awaitingReleaseCents).toBe(0);
+    expect(totals.cardAwaitingReleaseCents).toBe(
+      card.payment.recipientNetCents,
+    );
+    expect(totals.awaitingReleaseExpectedBy).toBe(card.expectedReleaseOn);
+    await card.app.close();
+  });
+
+  it("still counts a credited V2 card that has no release check row yet", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    await database()
+      .delete(giftCardSettlement)
+      .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
+    const totals = await overviewTotals(card.fixture);
+    expect(totals.cardAwaitingReleaseCents).toBe(
+      card.payment.recipientNetCents,
+    );
+    expect(totals.awaitingReleaseExpectedBy).toBe(card.expectedReleaseOn);
+    await card.app.close();
+  });
+
+  it("drops a RELEASED card from the to-release total", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    await database()
+      .update(giftCardSettlement)
+      .set({
+        state: "RELEASED",
+        releasedOn: card.expectedReleaseOn,
+        nextCheckAt: null,
+      })
+      .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
+    const totals = await overviewTotals(card.fixture);
+    expect(totals.cardAwaitingReleaseCents ?? 0).toBe(0);
+    expect(totals.awaitingReleaseExpectedBy ?? null).toBeNull();
+    expect(totals.netReceivedCents).toBe(card.payment.recipientNetCents);
+    await card.app.close();
+  });
+
+  it("keeps a NOT_ANTICIPATED card pending until its last installment date", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const last = civilDaysAfter(card.expectedReleaseOn, 60);
+    await database()
+      .update(giftCardSettlement)
+      .set({
+        state: "NOT_ANTICIPATED",
+        installments: [
+          {
+            installment: 1,
+            amountCents: card.payment.recipientNetCents ?? 0,
+            anticipationFeeCents: 0,
+            paymentOn: last,
+            status: "waiting_funds",
+          },
+        ],
+      })
+      .where(eq(giftCardSettlement.siteId, card.fixture.siteId));
+    const totals = await overviewTotals(card.fixture);
+    expect(totals.cardAwaitingReleaseCents).toBe(
+      card.payment.recipientNetCents,
+    );
+    expect(totals.awaitingReleaseExpectedBy).toBe(last);
+    await card.app.close();
+  });
+});
+
 // Keep the shared database tidy enough for repeated local runs.
 afterAll(async () => {
   await connection?.db.execute(sql`SELECT 1`);

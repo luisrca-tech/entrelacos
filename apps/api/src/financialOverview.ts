@@ -25,6 +25,8 @@ export type StoredFinancialTotals = Pick<
   | "processingCents"
   | "commissionCents"
   | "awaitingReleaseCents"
+  | "cardAwaitingReleaseCents"
+  | "awaitingReleaseExpectedBy"
   | "pendingCommitmentsCents"
   | "withdrawnCents"
   | "refundedCents"
@@ -181,6 +183,8 @@ function readTotals(value: unknown): StoredFinancialTotals {
   const optionalKeys = [
     "platformAdjustmentOwedCents",
     "platformAdjustmentFundedCents",
+    "cardAwaitingReleaseCents",
+    "awaitingReleaseExpectedBy",
   ] as const;
   const keys = [
     ...totalsKeys,
@@ -188,7 +192,11 @@ function readTotals(value: unknown): StoredFinancialTotals {
   ];
   const raw = exactRecord(value, keys);
   const entries = keys.map((key) => {
-    const parsed = giftCentsSchema.safeParse(raw[key]);
+    const parsed = (
+      key === "awaitingReleaseExpectedBy"
+        ? financialOverviewSchema.shape.awaitingReleaseExpectedBy
+        : giftCentsSchema
+    ).safeParse(raw[key]);
     if (!parsed.success) return unavailable();
     return [key, parsed.data] as const;
   });

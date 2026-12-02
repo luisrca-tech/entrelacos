@@ -157,7 +157,11 @@ function fixture(live = false) {
                   op.kind === a.operation_kind,
               ) ?? null)
             : null;
-          sources.push({ p, o, q, a, op });
+          const s =
+            (data.settlements ?? []).find(
+              (s) => sameScope(s, p) && s.payment_id === p.id,
+            ) ?? null;
+          sources.push({ p, o, q, a, op, s });
         }
       } else {
         const matched = sql.match(
@@ -192,7 +196,9 @@ function fixture(live = false) {
         rows: sources.map((source) => ({
           ...Object.fromEntries(
             projection.map((part) => {
-              const field = part.match(/^([a-z]+)\.([a-z_]+) AS "([^"]+)"$/);
+              const field = part.match(
+                /^([a-z]+)\.([a-z_]+)(?:::text)? AS "([^"]+)"$/,
+              );
               if (field)
                 return [field[3], source[field[1]]?.[field[2]] ?? null];
               const json = part.match(
