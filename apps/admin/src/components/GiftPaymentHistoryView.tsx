@@ -437,7 +437,7 @@ function AnticipationAlert({
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="mt-1 inline-flex min-h-11 w-fit items-center justify-center rounded-[10px] bg-admin-accent px-5 text-sm font-bold text-admin-on-accent no-underline transition-colors hover:bg-admin-accent-hover motion-reduce:transition-none [@media(max-width:760px)]:w-full"
+        className="mt-1 inline-flex min-h-11 w-fit items-center justify-center rounded-[10px] bg-admin-accent px-5 py-2.5 text-center text-sm leading-snug font-bold text-admin-on-accent no-underline transition-colors hover:bg-admin-accent-hover motion-reduce:transition-none [@media(max-width:760px)]:w-full"
       >
         {releaseCopy.anticipation.action}
       </a>
