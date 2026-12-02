@@ -431,7 +431,8 @@ function WithdrawalBalance({
   );
 }
 
-function RecentGifts({
+// Exported for tests.
+export function RecentGifts({
   siteId,
   access,
   sessionEpoch,
@@ -458,6 +459,8 @@ function RecentGifts({
     : 0;
   useEffect(() => {
     onAnticipationPending?.(pending);
+    // Gone with this list: the balance card must not keep an old count.
+    return () => onAnticipationPending?.(0);
   }, [pending, onAnticipationPending]);
   return <RecentGiftPurchases history={history} viewAll={viewAll} />;
 }

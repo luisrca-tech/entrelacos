@@ -11,7 +11,7 @@ import { act, createElement, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { FinanceSection } from "./FinanceSection";
+import { FinanceSection, RecentGifts } from "./FinanceSection";
 import * as financialOverview from "./financialOverview";
 import type { HistoryPorts } from "./giftPaymentHistory";
 import { createPanelActorOwner } from "./panelActor";
@@ -576,6 +576,31 @@ describe("withdrawal settlement read invalidation", () => {
             link.getAttribute("href") === "/payments",
         ),
       ).toBe(true);
+      // Once the recent gifts are gone, their count is gone too.
+      const reported = vi.fn();
+      const node = document.createElement("div");
+      document.body.append(node);
+      const root = createRoot(node);
+      await act(async () =>
+        root.render(
+          createElement(RecentGifts, {
+            siteId: access.siteId,
+            access,
+            sessionEpoch: owner.getSnapshot().sessionEpoch,
+            ports: {
+              owner,
+              request: vi.fn(async () => ({ history: page })),
+              now: () => now,
+            },
+            viewAll: null,
+            onAnticipationPending: reported,
+          }),
+        ),
+      );
+      await vi.waitFor(() => expect(reported).toHaveBeenLastCalledWith(1));
+      await act(async () => root.unmount());
+      node.remove();
+      expect(reported).toHaveBeenLastCalledWith(0);
     } finally {
       await f.cleanup();
     }
