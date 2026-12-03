@@ -33,8 +33,17 @@ const neverDebited = new Set<WithdrawalFailureReason>([
 // released, so the amount is always back in the available balance.
 const balanceBack = "O valor voltou para o saldo disponível.";
 const nothingDebited = "Nada foi debitado do seu saldo.";
+// Neutral on purpose: the result may still be any outcome, and older rows
+// came from a previous provider.
 const checking =
-  "Estamos confirmando com a Pagar.me. O valor fica reservado até lá, e o problema não está nos seus dados.";
+  "Estamos confirmando o resultado da transferência. O valor fica reservado até lá.";
+/** What the couple can do next, when there is something to do. */
+const nextSteps: Partial<Record<WithdrawalFailureReason, string>> = {
+  DESTINATION_ACCOUNT_INVALID: "Depois de corrigir, solicite de novo.",
+  DESTINATION_ACCOUNT_CLOSED: "Depois de corrigir, solicite de novo.",
+  DESTINATION_HOLDER_MISMATCH: "Depois de corrigir, solicite de novo.",
+  PROVIDER_BALANCE_UNAVAILABLE: "Tente de novo mais tarde.",
+};
 
 export interface WithdrawalResultCopy {
   /** What happened; null when the state label already says it. */
@@ -62,10 +71,12 @@ export function withdrawalResultCopy(
       ? "Precisa de ajuste nos seus dados bancários."
       : outcome.retryable
         ? "Não houve problema nos seus dados; você pode solicitar de novo."
-        : "Problema do nosso lado ou do provedor — já fomos avisados.";
+        : "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar.";
+  const balance = neverDebited.has(reason) ? nothingDebited : balanceBack;
+  const next = nextSteps[reason];
   return {
     summary: summaries[reason],
-    detail: `${side} ${neverDebited.has(reason) ? nothingDebited : balanceBack}`,
+    detail: next ? `${side} ${balance} ${next}` : `${side} ${balance}`,
     editBankAccount: outcome.action === "EDIT_BANK_ACCOUNT",
   };
 }

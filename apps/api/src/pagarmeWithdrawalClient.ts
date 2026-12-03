@@ -18,7 +18,7 @@ import {
   type PagarmeWithdrawal,
   pagarmeWithdrawalStatuses,
   pagarmeWithdrawalTransferCents,
-  readPagarmeBankResponse,
+  readPagarmeProviderText,
 } from "./pagarmeRecipientClient";
 import {
   alertsOperator,
@@ -96,8 +96,6 @@ export function readPagarmeBalanceObservation(
  * released with a failure proof bound to this command instead of waiting for
  * a lookup that can never match.
  */
-/** Longest operator-only provider message kept with a local refusal. */
-const PROVIDER_MESSAGE_MAX_LENGTH = 240;
 /** 4xx that answer the command itself; auth, conflict and throttling do not. */
 const definitiveRejections = new Set([400, 404, 412, 422]);
 /**
@@ -136,6 +134,11 @@ export interface PagarmeWithdrawalObservation {
   withdrawal: PagarmeWithdrawal;
   /** Only on a local `rejected_` withdrawal: why it was refused. */
   rejection?: PagarmeLocalRejection;
+  /**
+   * Set on a provider transfer read after `bank_response` started being kept,
+   * so a failure without one can be told from an older observation.
+   */
+  bankResponseRead?: true;
 }
 
 /** A failed or canceled withdrawal an operator is told about. */
@@ -161,11 +164,7 @@ function captureRejection(value: unknown): PagarmeLocalRejection | undefined {
       (key) => !["cause", "httpStatus", "message"].includes(key),
     ) ||
     (r.message !== undefined &&
-      (typeof r.message !== "string" ||
-        !r.message ||
-        r.message.length > PROVIDER_MESSAGE_MAX_LENGTH ||
-        r.message !== r.message.trim() ||
-        /\p{Cc}/u.test(r.message)))
+      readPagarmeProviderText(r.message) !== r.message)
   )
     unavailable();
   return {
@@ -245,8 +244,13 @@ export function capturePagarmeWithdrawal(
     !(pagarmeWithdrawalStatuses as readonly string[]).includes(w.status) ||
     typeof w.updatedAt !== "string" ||
     (w.bankResponse !== undefined &&
-      readPagarmeBankResponse(w.bankResponse) !== w.bankResponse) ||
-    (input.rejection !== undefined && !rejectedWithdrawalReference.test(w.id))
+      (w.status !== "failed" ||
+        readPagarmeProviderText(w.bankResponse) !== w.bankResponse)) ||
+    (input.rejection !== undefined &&
+      !rejectedWithdrawalReference.test(w.id)) ||
+    (input.bankResponseRead !== undefined &&
+      (input.bankResponseRead !== true ||
+        rejectedWithdrawalReference.test(w.id)))
   )
     unavailable();
   const rejection = captureRejection(input.rejection);
@@ -273,6 +277,7 @@ export function capturePagarmeWithdrawal(
       ...(w.bankResponse === undefined ? {} : { bankResponse: w.bankResponse }),
     },
     ...(rejection === undefined ? {} : { rejection }),
+    ...(input.bankResponseRead ? { bankResponseRead: true as const } : {}),
   };
 }
 
@@ -344,9 +349,10 @@ export function createPagarmeWithdrawalAdapter(
         !isDefinitiveRejection(error)
       )
         throw error;
-      const message = redactProviderText(
-        error.providerMessage,
-        PROVIDER_MESSAGE_MAX_LENGTH,
+      // Redacted, then reduced like bank_response: the cut never ends in a
+      // space or a lone surrogate the capture or jsonb would refuse.
+      const message = readPagarmeProviderText(
+        redactProviderText(error.providerMessage, 1_000),
       );
       refused({
         cause: "REFUSED",
@@ -374,6 +380,7 @@ export function createPagarmeWithdrawalAdapter(
     const reason = pagarmeWithdrawalFailureReason(
       observation.withdrawal,
       observation.rejection,
+      observation.bankResponseRead,
     );
     if (reason === null || !alertsOperator(reason) || !options.onFailure)
       return;
@@ -410,6 +417,13 @@ export function createPagarmeWithdrawalAdapter(
   ): Promise<WithdrawalDispatchObservation> {
     const notSent = rejection?.cause === "NOT_SENT";
     const c = original.correlation;
+    const local = rejectedWithdrawalReference.test(withdrawal.id);
+    // The bank's text is kept only where it explains a failure.
+    const { bankResponse, ...kept } = withdrawal;
+    const observed =
+      withdrawal.status === "failed" && bankResponse !== undefined
+        ? withdrawal
+        : kept;
     const observation = capturePagarmeWithdrawal(
       original,
       {
@@ -420,8 +434,9 @@ export function createPagarmeWithdrawalAdapter(
         accountReference: c.accountReference,
         environment: c.environment,
         observedAt: now().toISOString(),
-        withdrawal,
+        withdrawal: observed,
         ...(rejection === undefined ? {} : { rejection }),
+        ...(local ? {} : { bankResponseRead: true as const }),
       },
       now(),
     );
@@ -869,6 +884,7 @@ export function createPagarmeWithdrawalCustody(
           ? pagarmeWithdrawalFailureReason(
               stored.observation.withdrawal,
               stored.observation.rejection,
+              stored.observation.bankResponseRead,
             )
           : null;
       } catch {

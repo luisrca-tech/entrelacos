@@ -19,6 +19,10 @@ describe("Pagar.me bank_response classification", () => {
     "Conta não encontrada no banco de destino",
     "Tipo de conta inválido",
     "Dígito verificador da conta inválido",
+    "Agência ou conta do favorecido inválida",
+    "Dados bancários incorretos",
+    "Conta salário não aceita TED",
+    "Invalid account",
   ])("reads %j as an invalid destination account", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
       "DESTINATION_ACCOUNT_INVALID",
@@ -31,6 +35,10 @@ describe("Pagar.me bank_response classification", () => {
     "Conta bloqueada",
     "Conta inativa",
     "Conta de destino cancelada",
+    "Agência encerrada",
+    "Contas encerradas",
+    "CONTA İNATIVA",
+    "Account closed",
   ])("reads %j as a closed or blocked destination account", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
       "DESTINATION_ACCOUNT_CLOSED",
@@ -43,6 +51,8 @@ describe("Pagar.me bank_response classification", () => {
     "Documento do titular inválido",
     "Titularidade divergente",
     "A conta não pertence ao CPF informado",
+    "CPF do favorecido diverge do titular da conta",
+    "A conta corrente não está inativa, mas o CPF não confere",
   ])("reads %j as a holder or document mismatch", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
       "DESTINATION_HOLDER_MISMATCH",
@@ -54,6 +64,10 @@ describe("Pagar.me bank_response classification", () => {
     "Erro no processamento da TED",
     "Horário não permitido",
     "Limite excedido",
+    "Transferência cancelada pelo banco. Conta corrente de origem sem saldo",
+    "Conta de origem com saldo bloqueado",
+    "Valor bloqueado na conta por segurança",
+    "Favorecido com pendência",
   ])("falls back to a generic bank refusal for %j", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe("BANK_REJECTED");
   });
@@ -83,10 +97,20 @@ describe("Pagar.me withdrawal failure reason", () => {
     ).toBe("DESTINATION_ACCOUNT_INVALID");
   });
 
-  it("blames the provider for a failed transfer without bank response", () => {
+  it("blames the provider for a failed transfer read without bank response", () => {
+    expect(
+      pagarmeWithdrawalFailureReason(
+        { ...transfer, status: "failed" },
+        undefined,
+        true,
+      ),
+    ).toBe("PROVIDER_FAILED");
+  });
+
+  it("gives no reason to a failed transfer recorded before bank responses were kept", () => {
     expect(
       pagarmeWithdrawalFailureReason({ ...transfer, status: "failed" }),
-    ).toBe("PROVIDER_FAILED");
+    ).toBeNull();
   });
 
   it("reads a canceled transfer as a provider cancellation", () => {

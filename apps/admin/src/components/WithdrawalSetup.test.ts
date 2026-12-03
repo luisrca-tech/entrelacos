@@ -4141,16 +4141,17 @@ describe("actual React withdrawal DOM", () => {
         requestId: "request-a",
       });
       const { node } = await mount(f);
-      expect(
-        [...node.querySelectorAll('[role="status"]')].map(
-          (status) => status.textContent,
-        ),
-      ).toContain(
+      const status = [...node.querySelectorAll('[role="status"]')].find(
+        (region) => region.textContent?.includes("O banco recusou"),
+      );
+      // What happened, whose side and the fix are announced together.
+      expect(status?.textContent).toContain(
         "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
       );
-      expect(node.textContent).toContain(
-        "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível.",
+      expect(status?.textContent).toContain(
+        "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível. Depois de corrigir, solicite de novo.",
       );
+      expect(status?.textContent).toContain("Corrigir conta bancária");
       const link = [...node.querySelectorAll("a")].find(
         (anchor) => anchor.textContent === "Corrigir conta bancária",
       );

@@ -2036,26 +2036,31 @@ function WithdrawalSetupView({
           )}
         />
       )}
-      {withdrawal && (
-        <p role="status" className={body}>
-          {result?.summary ??
-            (withdrawal.state === "UNKNOWN"
-              ? "Resultado em verificação."
-              : withdrawal.state === "COMPLETED"
-                ? "Concluído pelo provedor."
-                : withdrawal.state === "FAILED"
+      {withdrawal && result ? (
+        // One live region: what happened, whose side and the fix together.
+        <div role="status" className="grid min-w-0 gap-2">
+          {(result.summary || withdrawal.state !== "UNKNOWN") && (
+            <p className={`${body} font-semibold`}>
+              {result.summary ??
+                (withdrawal.state === "FAILED"
                   ? "Saque não concluído."
-                  : withdrawal.state === "CANCELLED"
-                    ? "Saque cancelado."
-                    : "Solicitação original registrada. Transferência em acompanhamento.")}
-        </p>
-      )}
-      {result && (
-        <WithdrawalResultDetail
-          copy={result}
-          siteId={scope.siteId}
-          className={body}
-        />
+                  : "Saque cancelado.")}
+            </p>
+          )}
+          <WithdrawalResultDetail
+            copy={result}
+            siteId={scope.siteId}
+            className={body}
+          />
+        </div>
+      ) : (
+        withdrawal && (
+          <p role="status" className={body}>
+            {withdrawal.state === "COMPLETED"
+              ? "Concluído pelo provedor."
+              : "Solicitação original registrada. Transferência em acompanhamento."}
+          </p>
+        )
       )}
       {state.request?.state === "EXISTING" &&
         state.request.preview === null && (

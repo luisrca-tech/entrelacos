@@ -961,6 +961,37 @@ describe("Pagar.me withdrawal failure reasons", () => {
     ]);
   });
 
+  it("still releases a refusal whose redacted message is cut at a space", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(
+        422,
+        "validation_error",
+        `${"a".repeat(239)} ${"b".repeat(40)} \ud800`,
+      ),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    expect(observation).toMatchObject({ outcome: "REJECTED" });
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    const message = (
+      storedObservation(s, reference).rejection as { message: string }
+    ).message;
+    expect(message).toBe("a".repeat(239));
+  });
+
+  it("keeps a bank response only on a failed transfer", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(rejection), status: "canceled" },
+    });
+    const reference = await lookedUp(s, "PAGARME_WITHDRAWAL_CANCELLED");
+    expect(storedObservation(s, reference).withdrawal).not.toHaveProperty(
+      "bankResponse",
+    );
+  });
+
   it("records a withdrawal the guard never sent without alerting", async () => {
     const s = setup();
     const adapter = createPagarmeWithdrawalAdapter({

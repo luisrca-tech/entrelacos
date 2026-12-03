@@ -149,11 +149,13 @@ describe("withdrawal history view", () => {
       "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
     );
     expect(html).toContain(
-      "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível.",
+      "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível. Depois de corrigir, solicite de novo.",
     );
     expect(html).toContain(bankAccountLink);
     expect(html).toContain("Corrigir conta bancária</a>");
-    expect(html).not.toContain("já fomos avisados");
+    // The summary replaces the generic status row.
+    expect(html).not.toContain("Falha informada");
+    expect(html).not.toContain("vamos verificar");
   });
 
   it.each([
@@ -217,7 +219,7 @@ describe("withdrawal history view", () => {
 
       expect(html).toContain(summary);
       expect(html).toContain(
-        `Problema do nosso lado ou do provedor — já fomos avisados. ${balance}`,
+        `Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. ${balance}`,
       );
       expect(html).not.toContain("Corrigir conta bancária");
     },
@@ -235,7 +237,7 @@ describe("withdrawal history view", () => {
     expect(html).toContain(
       "Não houve problema nos seus dados; você pode solicitar de novo. Nada foi debitado do seu saldo.",
     );
-    expect(html).not.toContain("já fomos avisados");
+    expect(html).not.toContain("vamos verificar");
     expect(html).not.toContain("Corrigir conta bancária");
   });
 
@@ -248,7 +250,7 @@ describe("withdrawal history view", () => {
     expect(html).toContain("Falha informada");
     expect(html).toContain("O valor voltou para o saldo disponível.");
     expect(html).not.toContain("recusou");
-    expect(html).not.toContain("já fomos avisados");
+    expect(html).not.toContain("vamos verificar");
   });
 
   it("tells the couple an unconfirmed result is being checked on our side", () => {
@@ -258,7 +260,7 @@ describe("withdrawal history view", () => {
     });
 
     expect(html).toContain(
-      "Estamos confirmando com a Pagar.me. O valor fica reservado até lá, e o problema não está nos seus dados.",
+      "Estamos confirmando o resultado da transferência. O valor fica reservado até lá.",
     );
   });
 

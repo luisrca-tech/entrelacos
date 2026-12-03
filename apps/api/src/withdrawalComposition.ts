@@ -700,45 +700,61 @@ export function createWithdrawalComposition(
     dispatch: adapter,
     lookup: adapter,
   });
-  async function loadProof(
+  /** Reads a stored observation and hands it to one custody loader. */
+  async function loadStored<T>(
+    tx: ReceivingTransaction,
+    withdrawalId: string,
+    reference: string,
+    load: (
+      tx: ReceivingTransaction,
+      original: OriginalWithdrawal,
+      fence: DispatchFence,
+      reference: string,
+    ) => Promise<T | null>,
+  ): Promise<T | null> {
+    const selected = await tx.execute(
+      sql`SELECT payload FROM withdrawal_provider_observation WHERE id=${reference} AND environment=${mode} AND payload->'original'->'correlation'->>'withdrawalId'=${withdrawalId} LIMIT 2`,
+    );
+    if (selected.rows.length !== 1) return null;
+    const body = one<{
+      payload: { original: OriginalWithdrawal; fence: DispatchFence };
+    }>(selected).payload;
+    if (!body?.original || !body?.fence) return null;
+    return load(tx, body.original, body.fence, reference);
+  }
+  function loadProof(
     tx: ReceivingTransaction,
     withdrawalId: string,
     reference: string,
     failure = false,
   ) {
-    const selected = await tx.execute(
-      sql`SELECT payload FROM withdrawal_provider_observation WHERE id=${reference} AND environment=${mode} AND payload->'original'->'correlation'->>'withdrawalId'=${withdrawalId} LIMIT 2`,
-    );
-    if (selected.rows.length !== 1) return null;
-    const body = one<{
-      payload: { original: OriginalWithdrawal; fence: DispatchFence };
-    }>(selected).payload;
-    if (!body?.original || !body?.fence) return null;
-    return (
+    return loadStored<
+      WithdrawalCompletionProof | WithdrawalTerminalFailureProof
+    >(
+      tx,
+      withdrawalId,
+      reference,
       failure
         ? custody.loadTerminalFailureInTransaction
-        : custody.loadCompletionProofInTransaction
-    )(tx, body.original, body.fence, reference);
+        : custody.loadCompletionProofInTransaction,
+    );
   }
+  /** The reason is presentation only: any read problem just omits it. */
   async function loadFailureReason(
     tx: ReceivingTransaction,
     withdrawalId: string,
     reference: string,
   ) {
-    const selected = await tx.execute(
-      sql`SELECT payload FROM withdrawal_provider_observation WHERE id=${reference} AND environment=${mode} AND payload->'original'->'correlation'->>'withdrawalId'=${withdrawalId} LIMIT 2`,
-    );
-    if (selected.rows.length !== 1) return null;
-    const body = one<{
-      payload: { original: OriginalWithdrawal; fence: DispatchFence };
-    }>(selected).payload;
-    if (!body?.original || !body?.fence) return null;
-    return custody.loadFailureReasonInTransaction(
-      tx,
-      body.original,
-      body.fence,
-      reference,
-    );
+    try {
+      return await loadStored(
+        tx,
+        withdrawalId,
+        reference,
+        custody.loadFailureReasonInTransaction,
+      );
+    } catch {
+      return null;
+    }
   }
   async function decorateIntent(
     intent: WithdrawalIntent,

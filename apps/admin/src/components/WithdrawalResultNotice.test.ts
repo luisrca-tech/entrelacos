@@ -10,7 +10,7 @@ describe("withdrawal result copy", () => {
     expect(withdrawalResultCopy({ state: "UNKNOWN" })).toEqual({
       summary: null,
       detail:
-        "Estamos confirmando com a Pagar.me. O valor fica reservado até lá, e o problema não está nos seus dados.",
+        "Estamos confirmando o resultado da transferência. O valor fica reservado até lá.",
       editBankAccount: false,
     });
   });
@@ -42,7 +42,7 @@ describe("withdrawal result copy", () => {
       });
       expect(copy?.summary).toMatch(/\.$/);
       expect(copy?.detail).toMatch(
-        /^(Precisa de ajuste|Problema do nosso lado|Não houve problema).*(saldo disponível|seu saldo)\.$/,
+        /^(Precisa de ajuste|Problema do nosso lado|Não houve problema).*(saldo disponível|seu saldo)\.( .+\.)?$/,
       );
       expect(copy?.editBankAccount).toBe(
         failureReason.startsWith("DESTINATION_"),

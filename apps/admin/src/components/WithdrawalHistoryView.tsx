@@ -103,7 +103,10 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
                 label,
                 currency.format(cents / 100),
               ]),
-              ["Status", stateLabels[withdrawal.state]],
+              // The summary below already says what happened.
+              ...(result?.summary
+                ? []
+                : [["Status", stateLabels[withdrawal.state]]]),
             ].map(([label, value]) => (
               <div key={label} className="flex justify-between gap-3">
                 <dt className="text-admin-text">{label}</dt>

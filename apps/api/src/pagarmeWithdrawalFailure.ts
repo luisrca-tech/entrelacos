@@ -21,23 +21,32 @@ export type PagarmeLocalRejection =
 /*
  * Pagar.me documents `bank_response` only as "the reason when the transfer
  * fails" and publishes no list of bank messages, so the text is read by
- * keywords, accents and case ignored. The first matching rule wins; any
- * other non-blank text is a generic bank refusal.
+ * keywords, accents and case ignored. A text about the source account is
+ * never the couple's; the first matching rule wins and any other non-blank
+ * text is a generic bank refusal.
  */
-const closedAccount = {
-  subject: /\bconta\b/,
-  problem: /\b(?:encerrad|bloquead|inativ|cancelad|baixad)/,
-};
-const holderMismatch = {
-  subject: /\b(?:cpf|cnpj|documento|titular|titularidade|favorecido)\b/,
-  problem:
-    /\b(?:divergen|diferente|nao confere|nao corresponde|nao pertence|incorret|invalid)/,
-};
-const invalidAccount = {
-  subject: /\b(?:agencia|conta)\b/,
-  problem:
-    /\b(?:incorret|invalid|inexistent|nao encontrad|nao localizad|errad|divergen)/,
-};
+const sourceAccount = /\borigem\b/;
+/** `problem` within three words after `subject`, so loose mentions do not count. */
+function near(subject: string, problem: string): RegExp {
+  return new RegExp(`\\b(?:${subject})\\b(?:\\W+\\w+){0,3}?\\W+(?:${problem})`);
+}
+const account = "contas?|agencias?|account";
+const closedAccount = near(
+  account,
+  "encerrad|inativ|bloquead|cancelad|closed|blocked|inactive",
+);
+const notClosed = /\bnao (?:esta|e|foi) (?:encerrad|inativ|bloquead|cancelad)/;
+const divergence =
+  /\b(?:diverg|diferente|nao confere|nao corresponde|nao pertence)/;
+const holder = /\b(?:cpf|cnpj|documento|titular|titularidade)\b/;
+const invalidHolder = near(
+  "cpf|cnpj|documento|titular|titularidade",
+  "incorret|invalid",
+);
+const payee = /\bfavorecido\b/;
+const destination = /\b(?:contas?|agencias?|dados bancarios|account)\b/;
+const invalidDestination =
+  /\b(?:incorret|invalid|inexistent|nao encontrad|nao localizad|errad|diverg|nao aceita|nao permite|not found)/;
 
 /**
  * Classifies Pagar.me's free-text `bank_response`. The text is provider
@@ -47,25 +56,34 @@ export function classifyPagarmeBankResponse(
   bankResponse: string | undefined,
 ): WithdrawalFailureReason | null {
   if (typeof bankResponse !== "string" || !bankResponse.trim()) return null;
+  // Lowercase first: a dotted capital I lowercases to "i" plus a mark.
   const text = bankResponse
+    .toLowerCase()
     .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase();
-  const matches = (rule: { subject: RegExp; problem: RegExp }) =>
-    rule.subject.test(text) && rule.problem.test(text);
-  if (matches(closedAccount)) return "DESTINATION_ACCOUNT_CLOSED";
-  if (matches(holderMismatch)) return "DESTINATION_HOLDER_MISMATCH";
-  if (matches(invalidAccount)) return "DESTINATION_ACCOUNT_INVALID";
+    .replace(/\p{M}/gu, "");
+  if (sourceAccount.test(text)) return "BANK_REJECTED";
+  if (closedAccount.test(text) && !notClosed.test(text))
+    return "DESTINATION_ACCOUNT_CLOSED";
+  if (
+    ((holder.test(text) || payee.test(text)) && divergence.test(text)) ||
+    invalidHolder.test(text)
+  )
+    return "DESTINATION_HOLDER_MISMATCH";
+  if (destination.test(text) && invalidDestination.test(text))
+    return "DESTINATION_ACCOUNT_INVALID";
   return "BANK_REJECTED";
 }
 
 /**
  * Why an observed withdrawal ended, or null while it is not over. A local
- * rejection recorded before its cause was kept has no reason.
+ * rejection recorded before its cause was kept, or a failed transfer read
+ * before bank responses were kept, has no reason.
  */
 export function pagarmeWithdrawalFailureReason(
   withdrawal: Pick<PagarmeWithdrawal, "id" | "status" | "bankResponse">,
   rejection?: PagarmeLocalRejection,
+  /** The observation was read after `bank_response` started being kept. */
+  bankResponseRead = false,
 ): WithdrawalFailureReason | null {
   if (withdrawal.status === "canceled") return "PROVIDER_CANCELLED";
   if (withdrawal.status !== "failed") return null;
@@ -77,8 +95,10 @@ export function pagarmeWithdrawalFailureReason(
       ? "PROVIDER_BALANCE_UNAVAILABLE"
       : "PROVIDER_REJECTED";
   }
+  // Without the marker, a missing bank response may just predate this code.
   return (
-    classifyPagarmeBankResponse(withdrawal.bankResponse) ?? "PROVIDER_FAILED"
+    classifyPagarmeBankResponse(withdrawal.bankResponse) ??
+    (bankResponseRead ? "PROVIDER_FAILED" : null)
   );
 }
 

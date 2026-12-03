@@ -148,16 +148,20 @@ export interface PagarmeWithdrawal {
 export const PAGARME_BANK_RESPONSE_MAX_LENGTH = 240;
 
 /**
- * Pagar.me's free-text `bank_response`, reduced to one line of plain text:
- * control characters become spaces, whitespace collapses and the text is cut
- * at the limit. Anything but a non-blank string is dropped, so an unexpected
- * shape never refuses the transfer itself.
+ * Pagar.me free text (`bank_response`, a refusal message), reduced to one
+ * line of plain text that jsonb accepts: lone surrogates and invisible format
+ * characters are dropped, control and line separators become spaces,
+ * whitespace collapses and the text is cut at the limit by code point.
+ * Anything but a non-blank string is dropped, so an unexpected shape never
+ * refuses the transfer itself.
  */
-export function readPagarmeBankResponse(value: unknown): string | undefined {
+export function readPagarmeProviderText(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const plain = value
+    .replace(/\p{Cs}/gu, "")
     .normalize("NFC")
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!plain) return undefined;
@@ -509,7 +513,7 @@ function readTransfer(value: unknown): ReadTransfer {
   const sources = [raw.source_id, raw.recipient_id]
     .filter((id) => id !== undefined)
     .map(readPagarmeRecipientId);
-  const bank = readPagarmeBankResponse(raw.bank_response);
+  const bank = readPagarmeProviderText(raw.bank_response);
   return {
     withdrawal: Object.freeze({
       id: withdrawalId(raw.id),

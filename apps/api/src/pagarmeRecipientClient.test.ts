@@ -1055,6 +1055,18 @@ describe("Pagar.me recipient client", () => {
       }
     });
 
+    it("drops lone surrogates and joins words split by invisible characters", async () => {
+      const fetch = respond([
+        200,
+        failed("Conta enc\u00aderrada\u200b \ud800"),
+      ]);
+      const withdrawal = await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+      }).getWithdrawal("rp_fixtureRecipient01", "65485");
+      expect(withdrawal.bankResponse).toBe("Conta encerrada");
+    });
+
     it("stores bank_response as bounded plain text", async () => {
       const fetch = respond([
         200,
