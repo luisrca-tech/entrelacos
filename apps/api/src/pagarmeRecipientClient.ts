@@ -1053,7 +1053,8 @@ function optionalText(value: unknown, pattern: RegExp): string | null {
     ? value.trim()
     : null;
 }
-const PROFILE_TEXT = /^[^\u0000-\u001f\u007f]{1,128}$/;
+// Up to 128 characters, none of them a control character.
+const PROFILE_TEXT = /^\P{Cc}{1,128}$/u;
 function readProfile(raw: unknown, id: string): PagarmeRecipientProfile {
   const value = record(raw);
   const recipient = readRecipient(value);

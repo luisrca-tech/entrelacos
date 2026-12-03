@@ -1051,7 +1051,7 @@ describe("completion-owned original account provisioning", () => {
           "1234",
           "6",
           "12345",
-          "6",
+          "1",
           "MARIA DA SILVA",
           "checking",
         ]),
@@ -1138,7 +1138,7 @@ describe("completion-owned original account provisioning", () => {
         branch_number: "1234",
         branch_check_digit: "6",
         account_number: "12345",
-        account_check_digit: "6",
+        account_check_digit: "1",
         type: "checking",
       },
     });

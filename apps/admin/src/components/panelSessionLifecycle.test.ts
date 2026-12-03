@@ -298,7 +298,8 @@ describe("panel session resume with a mounted receiving form", () => {
       referencePoint: "Near the park",
       bank: "341",
       branch: "1234",
-      account: "12345-6",
+      accountNumber: "12345",
+      accountCheckDigit: "1",
       holderName: "FICTIONAL PERSON",
     };
     for (const [key, value] of Object.entries(values)) {
@@ -397,7 +398,8 @@ describe("panel session resume with a mounted receiving form", () => {
         referencePoint: "Near the park",
         bank: "341",
         branch: "1234",
-        account: "12345-6",
+        accountNumber: "12345",
+        accountCheckDigit: "1",
         holderName: "FICTIONAL PERSON",
       };
       for (const [key, value] of Object.entries(values))

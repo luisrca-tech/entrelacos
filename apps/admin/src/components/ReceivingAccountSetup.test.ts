@@ -942,12 +942,12 @@ describe("receiving account setup", () => {
         },
         {
           field: "default_bank_account.account_number",
-          label: "Conta com dígito",
-          formField: "account",
+          label: "Conta",
+          formField: "accountNumber",
           messages: [],
         },
       ],
-      formFields: ["birthDate", "account"],
+      formFields: ["birthDate", "accountNumber"],
     });
     expect(values.owner.reportFailure).not.toHaveBeenCalled();
     const html = renderToStaticMarkup(
@@ -1051,6 +1051,50 @@ describe("receiving account setup", () => {
     );
     values.controller.dispose();
   });
+  it("carries the holder's check of a Nubank digit the bank pattern cannot confirm", async () => {
+    const values = fixture();
+    const account = {
+      name: "Fictional Person",
+      email: "person@example.test",
+      cpf: "12345678909",
+      mobilePhone: "11999999999",
+      birthDate: "1990-01-01",
+      monthlyIncomeCents: 100000,
+      professionalOccupation: "Engineer",
+      address: {
+        street: "Fictional Road",
+        streetNumber: "1",
+        neighborhood: "District",
+        city: "Fictional City",
+        state: "SP",
+        zipCode: "12345678",
+      },
+      bankAccount: {
+        bank: "260",
+        branchNumber: "0001",
+        accountNumber: "5216125",
+        accountCheckDigit: "1",
+        holderName: "FICTIONAL PERSON",
+        type: "checking",
+      },
+    };
+    const original = values.request.getMockImplementation();
+    values.request.mockImplementation(async (path, options) =>
+      options?.method === "POST"
+        ? { state: "STORED" }
+        : original?.(path, options),
+    );
+    await values.controller.refresh();
+    await values.controller.submit(account, true, true);
+    expect(values.request).toHaveBeenCalledWith(
+      "/v1/sites/site-one/receiving/setup",
+      {
+        method: "POST",
+        body: expect.objectContaining({ account, confirmBankCheckDigit: true }),
+      },
+    );
+    values.controller.dispose();
+  });
   it("can load owner setup without a site membership but cannot register as recipient", async () => {
     const captured = {
       status: "verified",
@@ -1136,20 +1180,20 @@ describe("receiving account setup", () => {
       "referencePoint",
       "bank",
       "branch",
-      "account",
+      "accountNumber",
+      "accountCheckDigit",
       "accountType",
     ])
       expect(html).toContain(`name="${field}"`);
-    expect(html).not.toMatch(
-      /name="(branchNumber|branchCheckDigit|accountNumber|accountCheckDigit)"/,
-    );
+    expect(html).not.toMatch(/name="(branchNumber|branchCheckDigit|account)"/);
     expect(html).toMatch(/<select[^>]*name="accountType"/);
     expect(html).toMatch(/<select[^>]*name="bank"/);
     expect(html).toContain('<option value="260">Nubank (260)</option>');
     expect(html).toContain('<option value="other">Outro banco</option>');
     // The free-text code only appears after choosing "Outro banco".
     expect(html).not.toContain('name="bankCode"');
-    expect(html).toContain("Conta com dígito");
+    expect(html).not.toContain("Conta com dígito");
+    expect(html).toMatch(/<label[^>]*>Dígito<\/label>/);
     expect(html).toMatch(/aria-live="polite"/);
     expect(html).toMatch(/name="complement"(?![^>]*required)[^>]*>/);
     expect(html).toMatch(/name="referencePoint"(?![^>]*required)[^>]*>/);

@@ -2,28 +2,32 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/apiClient";
 import {
   bankAccountChangeProblem,
-  describeBankAccountChange,
+  bankAccountChangeSentence,
+  changedTo,
+  describeCurrentAccount,
   readBankAccountChange,
 } from "./receivingBankAccountForm";
 
 describe("bank account change form", () => {
-  it("reads the masks people type into the change contract, without holder fields", () => {
+  it("reads the account and its digit from separate inputs, without holder fields", () => {
     expect(
       readBankAccountChange({
-        bank: "260",
+        bank: "336",
         accountType: "savings",
         branch: "0001",
-        account: "1234567890-1",
+        accountNumber: "1234567890",
+        accountCheckDigit: "1",
         holderName: "ignored",
       }),
     ).toEqual({
       account: {
-        bank: "260",
+        bank: "336",
         branchNumber: "0001",
         accountNumber: "1234567890",
         accountCheckDigit: "1",
         type: "savings",
       },
+      confirmBankCheckDigit: false,
     });
     expect(
       readBankAccountChange({
@@ -31,75 +35,160 @@ describe("bank account change form", () => {
         bankCode: "0336",
         accountType: "checking",
         branch: "1234-5",
-        account: "12.345x",
+        accountNumber: "12.345",
+        accountCheckDigit: "x",
       }),
-    ).toEqual({
+    ).toMatchObject({
       account: {
         bank: "336",
         branchNumber: "1234",
         branchCheckDigit: "5",
         accountNumber: "12345",
         accountCheckDigit: "X",
-        type: "checking",
       },
     });
   });
 
-  it("points each invalid input at the registration's pt-BR hint", () => {
-    const result = readBankAccountChange({
-      bank: "",
-      accountType: "",
-      branch: "12345",
-      account: "1".repeat(15),
-    });
-    expect(result).toEqual({
+  it("points each invalid input at its pt-BR hint", () => {
+    expect(
+      readBankAccountChange({
+        bank: "",
+        accountType: "",
+        branch: "12345",
+        accountNumber: "1".repeat(15),
+        accountCheckDigit: "",
+      }),
+    ).toEqual({
       errors: {
         bank: "Banco: escolha o banco ou informe o código de 3 números.",
         accountType: "Tipo de conta: escolha o tipo de conta.",
         branch:
           "Agência: use até 4 números; o dígito, se houver, vai depois do hífen.",
-        account:
-          "Conta com dígito: informe a conta, com até 13 números, e o dígito.",
+        accountNumber:
+          "Conta: informe a conta, com até 13 números, sem o dígito.",
+        accountCheckDigit: "Dígito: informe o dígito da conta: 1 número ou X.",
       },
     });
   });
 
-  it("summarizes the change with the registration's account confirmation", () => {
+  it("refuses a Banco do Brasil digit that does not match the account", () => {
     expect(
-      describeBankAccountChange({
+      readBankAccountChange({
+        bank: "001",
+        accountType: "checking",
+        branch: "1584-9",
+        accountNumber: "00210169",
+        accountCheckDigit: "7",
+      }),
+    ).toEqual({
+      errors: {
+        accountCheckDigit:
+          "Dígito: não confere com o número da conta. Confira no app do banco.",
+      },
+    });
+  });
+
+  it("sends a Nubank digit off the bank pattern only after the holder's check", () => {
+    const typed = {
+      bank: "260",
+      accountType: "checking",
+      branch: "0001",
+      accountNumber: "5216125",
+      accountCheckDigit: "1",
+    };
+    expect(readBankAccountChange(typed)).toEqual({
+      errors: {
+        accountCheckDigit:
+          "Marque “Conferi no app do banco” depois de conferir o dígito.",
+      },
+    });
+    expect(
+      readBankAccountChange({ ...typed, confirmBankCheckDigit: "on" }),
+    ).toMatchObject({ confirmBankCheckDigit: true });
+  });
+
+  it("states the new account as the holder should find it in the bank app", () => {
+    expect(
+      bankAccountChangeSentence({
         bank: "260",
         branchNumber: "0001",
-        accountNumber: "1234567890",
+        accountNumber: "5216125",
+        accountCheckDigit: "0",
+        type: "checking",
+      }),
+    ).toBe(
+      "Banco Nubank (260), agência 0001, conta 5216125, dígito 0. Confira no app do seu banco.",
+    );
+    expect(
+      bankAccountChangeSentence({
+        bank: "001",
+        branchNumber: "1584",
+        branchCheckDigit: "9",
+        accountNumber: "00210169",
+        accountCheckDigit: "6",
+        type: "checking",
+      }),
+    ).toBe(
+      "Banco do Brasil (001), agência 1584-9, conta 00210169, dígito 6. Confira no app do seu banco.",
+    );
+    expect(
+      bankAccountChangeSentence({
+        bank: "999",
+        branchNumber: "1234",
+        accountNumber: "12345",
         accountCheckDigit: "1",
         type: "savings",
       }),
-    ).toEqual({
-      bank: "Nubank (260)",
-      branch: "0001",
-      account: "Conta 1234567890, dígito 1",
-      type: "Conta poupança",
-    });
+    ).toBe(
+      "Banco 999, agência 1234, conta 12345, dígito 1. Confira no app do seu banco.",
+    );
+  });
+
+  it("describes the account in use from the masked view", () => {
     expect(
-      describeBankAccountChange({
-        bank: "999",
-        branchNumber: "1234",
-        branchCheckDigit: "5",
-        accountNumber: "12345",
-        accountCheckDigit: "X",
-        type: "checking",
+      describeCurrentAccount({
+        bankCode: "341",
+        branch: "1234",
+        maskedNumber: "•••• 45-1",
+        type: "savings",
+        holderName: "FIXTURE HOLDER",
       }),
-    ).toMatchObject({
-      bank: "Banco 999",
-      branch: "1234, dígito 5",
-      type: "Conta corrente",
+    ).toEqual({
+      bank: "Itaú (341)",
+      branch: "1234",
+      number: "•••• 45-1",
+      type: "Conta poupança",
+      holderName: "FIXTURE HOLDER",
     });
+  });
+
+  it("recognizes the new account in a later read", () => {
+    const sent = {
+      bank: "341",
+      branchNumber: "1234",
+      accountNumber: "12345",
+      accountCheckDigit: "1",
+      type: "checking" as const,
+    };
+    const account = {
+      bankCode: "341",
+      branch: "1234",
+      maskedNumber: "•••• 45-1",
+      type: "checking" as const,
+      holderName: null,
+    };
+    expect(changedTo(account, sent)).toBe(true);
+    expect(changedTo({ ...account, maskedNumber: "•••• 44-1" }, sent)).toBe(
+      false,
+    );
+    expect(changedTo(null, sent)).toBe(false);
   });
 
   it.each([
     [
       new ApiError(409, "BANK_ACCOUNT_CHANGE_BLOCKED"),
       "blocked",
-      "Há um saque em andamento",
+      "Há um saque em andamento. Você poderá trocar a conta quando ele for concluído.",
     ],
     [
       new ApiError(502, "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR"),
@@ -119,6 +208,18 @@ describe("bank account change form", () => {
     expect(problem.text).toContain(text);
   });
 
+  it("does not claim nothing changed when the answer never arrived", () => {
+    for (const cause of [
+      new TypeError("Failed to fetch"),
+      new ApiError(500, "INTERNAL_ERROR"),
+    ]) {
+      const problem = bankAccountChangeProblem(cause);
+      expect(problem.kind).toBe("unknown");
+      expect(problem.text).not.toContain("Nada foi alterado");
+      expect(problem.text).toContain("verificando");
+    }
+  });
+
   it("maps a Pagar.me refusal onto the inputs it names", () => {
     const problem = bankAccountChangeProblem(
       new ApiError(422, "BANK_ACCOUNT_CHANGE_REJECTED", {
@@ -127,7 +228,7 @@ describe("bank account change form", () => {
           message: "The request is invalid.",
           fields: [
             {
-              field: "bank_account.account_number",
+              field: "bank_account.account_check_digit",
               messages: ["Invalid account."],
             },
           ],
@@ -137,9 +238,44 @@ describe("bank account change form", () => {
     expect(problem).toMatchObject({
       kind: "rejected",
       text: "A Pagar.me recusou a nova conta. Nada foi alterado: corrija os dados indicados e revise de novo.",
+      fieldErrors: { accountCheckDigit: expect.stringMatching(/^Dígito: /) },
+    });
+  });
+
+  it("says the account must be under the holder's CPF when Pagar.me refuses the document", () => {
+    const problem = bankAccountChangeProblem(
+      new ApiError(422, "BANK_ACCOUNT_CHANGE_REJECTED", {
+        code: "BANK_ACCOUNT_CHANGE_REJECTED",
+        provider: {
+          message: "Bank account holder document must match recipient",
+          fields: [],
+        },
+      }),
+    );
+    expect(problem.kind).toBe("document");
+    expect(problem.text).toBe(
+      "A Pagar.me recusou a conta porque ela não está no seu CPF. Nada foi alterado: use uma conta em seu nome.",
+    );
+  });
+
+  it("names the inputs a bank rule refused on the server", () => {
+    const problem = bankAccountChangeProblem(
+      new ApiError(400, "VALIDATION_ERROR", {
+        code: "VALIDATION_ERROR",
+        fields: [
+          {
+            field: "bankAccount.accountCheckDigit",
+            code: "ACCOUNT_CHECK_DIGIT",
+          },
+        ],
+      }),
+      "001",
+    );
+    expect(problem).toMatchObject({
+      kind: "rejected",
       fieldErrors: {
-        account:
-          "Conta com dígito: confira o número da conta e o dígito, como aparecem no app do banco.",
+        accountCheckDigit:
+          "Dígito: não confere com o número da conta. Confira no app do banco.",
       },
     });
   });

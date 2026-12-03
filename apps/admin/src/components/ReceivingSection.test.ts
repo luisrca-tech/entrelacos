@@ -350,12 +350,14 @@ describe("receiving session boundary", () => {
       'data-finance-access="true"',
     );
   });
-  it("groups recipient data, fees and holder under the settings tab", () => {
+  it("groups the bank account, fees and holder under the settings tab", () => {
     const html = render(9, access, "settings", ready);
     expect(html).toContain('aria-label="Páginas de recebimentos"');
-    for (const page of ["details", "fees", "holder"])
+    expect(html).toContain('id="bank-account"');
+    for (const page of ["fees", "holder"])
       expect(html).toContain(`href="/sites/wedding-1/receiving/${page}"`);
-    expect(html).toContain("Dados do recebedor");
+    // The registration data is read-only next to the bank account now.
+    expect(html).not.toContain('href="/sites/wedding-1/receiving/details"');
     expect(html).toContain("Taxas");
     expect(html).toContain("Titular");
     expect(html).not.toContain("data-finance-access");

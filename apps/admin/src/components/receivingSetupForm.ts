@@ -1,5 +1,10 @@
-import { RECEIVING_HOLDER_NAME_MAX_LENGTH } from "@entrelacos/contracts";
-import type { z } from "zod";
+import {
+  type BankAccountRuleCode,
+  type BankAccountRuleInput,
+  checkBankAccount,
+  RECEIVING_HOLDER_NAME_MAX_LENGTH,
+} from "@entrelacos/contracts";
+import { bankRuleMessage } from "./bankAccountHints";
 import { normalizeBankCode, otherBankValue } from "./brazilianBanks";
 
 /** The registration form inputs, by `name`. */
@@ -22,7 +27,8 @@ export const receivingFormLabels = {
   bank: "Banco",
   accountType: "Tipo de conta",
   branch: "Agência",
-  account: "Conta com dígito",
+  accountNumber: "Conta",
+  accountCheckDigit: "Dígito",
   holderName: "Nome do titular da conta",
 } as const;
 export type ReceivingFormField = keyof typeof receivingFormLabels;
@@ -48,7 +54,8 @@ const fieldHints: Record<ReceivingFormField, string> = {
   bank: "escolha o banco ou informe o código de 3 números.",
   accountType: "escolha o tipo de conta.",
   branch: "use até 4 números; o dígito, se houver, vai depois do hífen.",
-  account: "informe a conta, com até 13 números, e o dígito.",
+  accountNumber: "informe a conta, com até 13 números, sem o dígito.",
+  accountCheckDigit: "informe o dígito da conta: 1 número ou X.",
   holderName: `use de 2 a ${RECEIVING_HOLDER_NAME_MAX_LENGTH} caracteres, só letras, espaços, apóstrofo ou hífen, como aparece no banco.`,
 };
 
@@ -66,26 +73,68 @@ const contractFields: Record<string, ReceivingFormField> = {
   "bankAccount.bank": "bank",
   "bankAccount.branchNumber": "branch",
   "bankAccount.branchCheckDigit": "branch",
-  "bankAccount.accountNumber": "account",
-  "bankAccount.accountCheckDigit": "account",
+  "bankAccount.accountNumber": "accountNumber",
+  "bankAccount.accountCheckDigit": "accountCheckDigit",
   "bankAccount.type": "accountType",
   "bankAccount.holderName": "holderName",
 };
 
-/** One pt-BR error per input, from the contract's validation issues. */
+const bankRuleCodes = new Set<string>([
+  "BRANCH_FORMAT",
+  "BRANCH_CHECK_DIGIT_REQUIRED",
+  "BRANCH_CHECK_DIGIT",
+  "ACCOUNT_FORMAT",
+  "ACCOUNT_CHECK_DIGIT",
+  "ACCOUNT_CHECK_DIGIT_UNCONFIRMED",
+  "ACCOUNT_CHECK_DIGIT_UNVERIFIED",
+]);
+
+/**
+ * One pt-BR error per input, from the contract's validation issues. A bank
+ * rule's issue (its code as `message`) is explained for `bank`.
+ */
 export function accountFieldErrors(
-  issues: readonly z.core.$ZodIssue[],
+  issues: readonly { path: PropertyKey[]; message: string }[],
+  bank = "",
 ): Partial<Record<ReceivingFormField, string>> {
   const errors: Partial<Record<ReceivingFormField, string>> = {};
-  for (const issue of issues) {
-    const path = issue.path.join(".");
+  // Bank rules first: they say more than the generic hint of the input.
+  const ordered = [...issues].sort(
+    (left, right) =>
+      Number(bankRuleCodes.has(right.message)) -
+      Number(bankRuleCodes.has(left.message)),
+  );
+  for (const issue of ordered) {
+    const path = issue.path.map(String).join(".");
     const field =
       contractFields[path] ??
+      contractFields[path.replace(/^account\./, "")] ??
       (path in receivingFormLabels ? (path as ReceivingFormField) : null);
-    if (field && !errors[field])
-      errors[field] = `${receivingFormLabels[field]}: ${fieldHints[field]}`;
+    if (!field || errors[field]) continue;
+    errors[field] = bankRuleCodes.has(issue.message)
+      ? bankRuleMessage(issue.message as BankAccountRuleCode, bank)
+      : `${receivingFormLabels[field]}: ${fieldHints[field]}`;
   }
   return errors;
+}
+
+/**
+ * A digit the bank's pattern cannot confirm (Nubank) is sent only after the
+ * holder checks "Conferi no app do banco"; the API refuses it otherwise.
+ */
+export function unconfirmedBankCheckDigit(
+  bankAccount: BankAccountRuleInput,
+  confirmed: boolean,
+): Partial<Record<ReceivingFormField, string>> {
+  if (
+    confirmed ||
+    !checkBankAccount(bankAccount).some((issue) => issue.level === "confirm")
+  )
+    return {};
+  return {
+    accountCheckDigit:
+      "Marque “Conferi no app do banco” depois de conferir o dígito.",
+  };
 }
 
 // Parses a Brazilian money value such as "R$ 3.500,50"; returns NaN when unsure.
@@ -116,24 +165,6 @@ export function parseBranch(value: string) {
     : { branchNumber };
 }
 
-/** The last character (digit or X) is the check digit, hyphen optional. */
-export function parseAccount(value: string) {
-  const match = /^(\d+)-?([0-9X])$/i.exec(value.replace(/[\s.]/g, ""));
-  if (!match) return null;
-  return {
-    accountNumber: match[1],
-    accountCheckDigit: match[2].toUpperCase(),
-  };
-}
-
-/** "Conta 12345, dígito 6": how the split account is confirmed to the holder. */
-export function accountConfirmation(account: {
-  accountNumber: string;
-  accountCheckDigit: string;
-}): string {
-  return `Conta ${account.accountNumber}, dígito ${account.accountCheckDigit}`;
-}
-
 type SetupFormValues = Partial<Record<string, unknown>>;
 
 // Accepts the masks people type; the contract schema still validates the result.
@@ -150,9 +181,11 @@ export function normalizeSetupAccount(values: SetupFormValues) {
   const branch = parseBranch(text("branch")) ?? {
     branchNumber: text("branch"),
   };
-  const account = parseAccount(text("account")) ?? {
-    accountNumber: text("account"),
-    accountCheckDigit: "",
+  // Account and digit come from separate inputs: the digit is never guessed
+  // from the last character typed.
+  const account = {
+    accountNumber: text("accountNumber").replace(/[\s.-]/g, ""),
+    accountCheckDigit: text("accountCheckDigit").toUpperCase(),
   };
   return {
     name: text("name"),

@@ -53,7 +53,8 @@ const fieldPaths: [RegExp, ReceivingFormField][] = [
   [/^register_information\.address\.reference_point$/, "referencePoint"],
   [/^(?:default_)?bank_account\.bank$/, "bank"],
   [/^(?:default_)?bank_account\.branch_(?:number|check_digit)$/, "branch"],
-  [/^(?:default_)?bank_account\.account_(?:number|check_digit)$/, "account"],
+  [/^(?:default_)?bank_account\.account_number$/, "accountNumber"],
+  [/^(?:default_)?bank_account\.account_check_digit$/, "accountCheckDigit"],
   [/^(?:default_)?bank_account\.type$/, "accountType"],
   [/^(?:default_)?bank_account\.holder_name$/, "holderName"],
   [/^(?:default_)?bank_account\.holder_(?:document|type)$/, "cpf"],
@@ -93,7 +94,7 @@ const knownMessages: [RegExp, ReceivingFormField | null, string][] = [
   [/e-?mail/i, "email", "confira o endereço de e-mail."],
   [
     /\baccount\b/i,
-    "account",
+    "accountNumber",
     "confira o número da conta e o dígito, como aparecem no app do banco.",
   ],
   [

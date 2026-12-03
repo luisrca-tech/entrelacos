@@ -1,6 +1,6 @@
 import type { ReceivingReadiness, SiteAccess } from "@entrelacos/contracts";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Landmark, Percent, UserRound } from "lucide-react";
+import { ChevronRight, Percent, UserRound } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { ReceivingStatusCard } from "../features/receiving/ReceivingStatusCard";
 import { AdminButton } from "./AdminButton";
@@ -408,17 +408,12 @@ function ReceivingSettings({
   sessionEpoch: number | null;
 }) {
   const items: {
-    page: "details" | "fees" | "holder";
+    page: "fees" | "holder";
     title: string;
     text: string;
     icon: ReactNode;
   }[] = [
-    {
-      page: "details",
-      title: "Dados do recebedor",
-      text: "CPF e endereço cadastrados na Pagar.me.",
-      icon: <Landmark className="size-[18px]" />,
-    },
+    // "Dados do recebedor" is shown read-only next to the bank account.
     {
       page: "fees",
       title: "Taxas",
