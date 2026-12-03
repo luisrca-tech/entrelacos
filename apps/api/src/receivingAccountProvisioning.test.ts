@@ -107,7 +107,7 @@ function fixture() {
       branchNumber: "1234",
       branchCheckDigit: "6",
       accountNumber: "12345",
-      accountCheckDigit: "6",
+      accountCheckDigit: "1",
       holderName: "MARIA DA SILVA",
       type: "checking" as const,
     },

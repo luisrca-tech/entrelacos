@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkBankAccount } from "./bankAccountRules";
 import { financialReauthenticationResponseSchema } from "./internalGifts";
 import { receivingHolderNameSchema } from "./receivingHolderName";
 
@@ -71,6 +72,44 @@ function ageInYears(birthDate: string, today: Date): number {
 /** Pagar.me only registers adult individual recipients. */
 const minimumRecipientAge = 18;
 /**
+ * The payout account fields, before the per-bank rules (bankAccountRules):
+ * shared by the registration and the bank account change.
+ */
+export const receivingBankAccountShape = {
+  bank: digits(/^\d{3}$/),
+  branchNumber: digits(/^\d{1,4}$/),
+  branchCheckDigit: digits(/^\d$/).optional(),
+  accountNumber: digits(/^\d{1,13}$/),
+  accountCheckDigit: digits(/^[0-9Xx]{1,2}$/),
+  type: z.enum(["checking", "savings"]),
+};
+/**
+ * Adds the blocking per-bank issues (`message` is the rule code). A digit
+ * that only needs the holder's confirmation is checked by the request schema,
+ * which carries `confirmBankCheckDigit`.
+ */
+export function refineBankAccountRules(
+  value: Parameters<typeof checkBankAccount>[0],
+  context: z.RefinementCtx,
+): void {
+  for (const issue of checkBankAccount(value))
+    if (issue.level === "error")
+      context.addIssue({
+        code: "custom",
+        path: [issue.field],
+        message: issue.code,
+      });
+}
+/** Whether the account digit still needs the holder's confirmation. */
+export function bankCheckDigitNeedsConfirmation(
+  value: Parameters<typeof checkBankAccount>[0],
+): boolean {
+  return checkBankAccount(value).some((issue) => issue.level === "confirm");
+}
+/** Request flag: the holder checked a digit Nubank's rule could not confirm. */
+export const confirmBankCheckDigitSchema = z.literal(true).optional();
+
+/**
  * Pagar.me v5 POST /recipients limits for an individual recipient
  * (https://docs.pagar.me/reference/criar-recebedor-1, checked 2026-11-21):
  * - zip_code: "deve conter uma numeração de 8 dígitos";
@@ -118,17 +157,13 @@ export function createReceivingSetupAccountSchema(
         .strict(),
       bankAccount: z
         .object({
-          bank: digits(/^\d{3}$/),
-          branchNumber: digits(/^\d{1,4}$/),
-          branchCheckDigit: digits(/^\d$/).optional(),
-          accountNumber: digits(/^\d{1,13}$/),
-          accountCheckDigit: digits(/^[0-9Xx]{1,2}$/),
+          ...receivingBankAccountShape,
           /** As printed by the bank; register_information.name keeps 128. */
           holderName: receivingHolderNameSchema,
-          type: z.enum(["checking", "savings"]),
           // No holder document: it is always the recipient CPF (strict).
         })
-        .strict(),
+        .strict()
+        .superRefine(refineBankAccountRules),
     })
     .strict();
 }
@@ -149,8 +184,20 @@ export function createReceivingSetupInputSchema(
       /** The holder declares owning the CPF and bank account, being 18+ and truthful data. */
       declareHolderIdentity: z.literal(true),
       account: createReceivingSetupAccountSchema(today),
+      confirmBankCheckDigit: confirmBankCheckDigitSchema,
     })
-    .strict();
+    .strict()
+    .superRefine((value, context) => {
+      if (
+        !value.confirmBankCheckDigit &&
+        bankCheckDigitNeedsConfirmation(value.account.bankAccount)
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["account", "bankAccount", "accountCheckDigit"],
+          message: "ACCOUNT_CHECK_DIGIT_UNCONFIRMED",
+        });
+    });
 }
 export const receivingSetupInputSchema = createReceivingSetupInputSchema();
 /**

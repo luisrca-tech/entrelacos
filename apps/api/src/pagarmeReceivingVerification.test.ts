@@ -74,7 +74,7 @@ function fixture(environment: "sandbox" | "live" = "live") {
         bank: "341",
         branchNumber: "1234",
         accountNumber: "12345",
-        accountCheckDigit: "6",
+        accountCheckDigit: "1",
         holderName: "MARIA DA SILVA",
         type: "checking",
       },

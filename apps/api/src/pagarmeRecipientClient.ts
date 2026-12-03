@@ -1018,6 +1018,97 @@ export interface PagarmeRecipientBankAccountClient {
     bankAccount: PagarmeDefaultBankAccountChange,
     idempotencyKey: string,
   ): Promise<PagarmeDefaultBankAccountUpdate>;
+  /**
+   * GET /recipients/{id} for the settings page: the parsed recipient plus its
+   * default bank account and registration data, unmasked. Callers mask them
+   * before anything leaves the API. An unreadable optional field is null.
+   */
+  readRecipientProfile(recipientId: string): Promise<PagarmeRecipientProfile>;
+}
+
+export interface PagarmeRecipientProfile {
+  readonly recipient: PagarmeRecipient;
+  readonly bankAccount: {
+    readonly bank: string;
+    readonly branchNumber: string;
+    readonly branchCheckDigit: string | null;
+    readonly accountNumber: string;
+    readonly accountCheckDigit: string;
+    readonly type: "checking" | "savings" | null;
+    readonly holderName: string | null;
+  } | null;
+  readonly person: {
+    readonly name: string | null;
+    readonly document: string | null;
+    readonly email: string | null;
+    readonly phone: string | null;
+    readonly city: string | null;
+    readonly state: string | null;
+  };
+}
+
+/** A string matching `pattern`, or null: optional profile fields never fail the read. */
+function optionalText(value: unknown, pattern: RegExp): string | null {
+  return typeof value === "string" && pattern.test(value.trim())
+    ? value.trim()
+    : null;
+}
+const PROFILE_TEXT = /^[^\u0000-\u001f\u007f]{1,128}$/;
+function readProfile(raw: unknown, id: string): PagarmeRecipientProfile {
+  const value = record(raw);
+  const recipient = readRecipient(value);
+  const bank =
+    value.default_bank_account && typeof value.default_bank_account === "object"
+      ? (value.default_bank_account as Record<string, unknown>)
+      : null;
+  const register =
+    value.register_information && typeof value.register_information === "object"
+      ? (value.register_information as Record<string, unknown>)
+      : {};
+  const phones = Array.isArray(register.phone_numbers)
+    ? register.phone_numbers
+    : [];
+  const phone =
+    phones[0] && typeof phones[0] === "object"
+      ? (phones[0] as Record<string, unknown>)
+      : {};
+  const address =
+    register.address && typeof register.address === "object"
+      ? (register.address as Record<string, unknown>)
+      : {};
+  const ddd = optionalText(phone.ddd, /^\d{2}$/);
+  const number = optionalText(phone.number, /^\d{8,9}$/);
+  return Object.freeze({
+    recipient: Object.freeze({ ...recipient, id }),
+    bankAccount: bank
+      ? Object.freeze({
+          bank: digits(bank.bank, /^\d{3}$/),
+          branchNumber: digits(bank.branch_number, /^\d{1,5}$/),
+          branchCheckDigit: optionalText(bank.branch_check_digit, /^[0-9Xx]$/),
+          accountNumber: digits(bank.account_number, /^\d{1,20}$/),
+          accountCheckDigit: digits(bank.account_check_digit, /^[0-9Xx]{1,2}$/),
+          type:
+            bank.type === "checking" || bank.type === "savings"
+              ? bank.type
+              : null,
+          holderName: optionalText(bank.holder_name, PROFILE_TEXT),
+        })
+      : null,
+    person: Object.freeze({
+      name: optionalText(value.name ?? register.name, PROFILE_TEXT),
+      document: optionalText(
+        value.document ?? register.document,
+        /^\d{11,14}$/,
+      ),
+      email: optionalText(
+        value.email ?? register.email,
+        /^[^\s@]{1,128}@[^\s@]{1,128}$/,
+      ),
+      phone: ddd && number ? `${ddd}${number}` : null,
+      city: optionalText(address.city, PROFILE_TEXT),
+      state: optionalText(address.state, /^[A-Z]{2}$/),
+    }),
+  });
 }
 
 function bankAccountChangeFields(change: PagarmeDefaultBankAccountChange) {
@@ -1061,8 +1152,11 @@ export function createPagarmeRecipientBankAccountClient(
       const fields = bankAccountChangeFields(change);
       const current = record(await http.request("GET", `/recipients/${id}`));
       if (!recipientIdentities(current).has(id)) return invalid();
+      // `payment_mode` as in the official SDK
+      // (updateRecipientBankAccountRequest of pagarme-nodejs-sdk).
       const body = {
         bank_account: { ...recipientBankHolder(current), ...fields },
+        payment_mode: "bank_transfer",
       };
       const raw = await http.request(
         "PATCH",
@@ -1085,6 +1179,13 @@ export function createPagarmeRecipientBankAccountClient(
             ? status
             : null,
       });
+    },
+    async readRecipientProfile(recipientId) {
+      const id = readPagarmeRecipientId(recipientId);
+      const raw = await http.request("GET", `/recipients/${id}`);
+      // The stored id may be any of the recipient's formats; it is kept.
+      if (!recipientIdentities(raw).has(id)) return invalid();
+      return readProfile(raw, id);
     },
   });
 }

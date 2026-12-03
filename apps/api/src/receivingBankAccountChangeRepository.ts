@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseConnection } from "@entrelacos/database";
 import {
+  receivingBankAccountChange,
   receivingDestination,
-  receivingDestinationChange,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
 import {
@@ -54,7 +54,7 @@ export function createReceivingBankAccountChangeRepository(
     siteId: string,
   ): Promise<ReceivingBankAccountState | null> {
     const accounts = await executor.execute(
-      sql`SELECT a.id AS "accountId",a.recipient_reference AS "recipientReference",a.operator_user_id AS "operatorUserId",(SELECT h.holder_user_id FROM receiving_setup_holder h WHERE h.site_id=a.site_id AND h.environment=${mode}) AS "holderUserId",${inFlightWithdrawal(siteId, mode)} AS "blocked" FROM receiving_account a WHERE a.site_id=${siteId} AND a.environment=${mode} AND a.provider='PAGARME' AND a.is_current=true AND a.recipient_reference IS NOT NULL LIMIT 2`,
+      sql`SELECT a.id AS "accountId",a.recipient_reference AS "recipientReference",a.operator_user_id AS "operatorUserId",h.holder_user_id AS "holderUserId",u.name AS "holderName",${inFlightWithdrawal(siteId, mode)} AS "blocked" FROM receiving_account a LEFT JOIN receiving_setup_holder h ON h.site_id=a.site_id AND h.environment=${mode} LEFT JOIN "user" u ON u.id=h.holder_user_id WHERE a.site_id=${siteId} AND a.environment=${mode} AND a.provider='PAGARME' AND a.is_current=true AND a.recipient_reference IS NOT NULL LIMIT 2`,
     );
     if (accounts.rows.length === 0) return null;
     if (accounts.rows.length !== 1) return unavailable();
@@ -83,6 +83,10 @@ export function createReceivingBankAccountChangeRepository(
       operatorUserId: text(account.operatorUserId),
       holderUserId:
         account.holderUserId === null ? null : text(account.holderUserId),
+      holderName:
+        typeof account.holderName === "string" && account.holderName.trim()
+          ? account.holderName.trim().slice(0, 256)
+          : null,
       destination: row
         ? Object.freeze({
             id: text(row.id),
@@ -136,13 +140,16 @@ export function createReceivingBankAccountChangeRepository(
       bankState: "PENDING",
       isCurrent: true,
     });
-    await tx.insert(receivingDestinationChange).values({
+    await tx.insert(receivingBankAccountChange).values({
       id: randomUUID(),
       siteId: state.siteId,
       accountId: state.accountId,
       environment: mode,
       source: actorUserId ? "HOLDER_REQUEST" : "PROVIDER_RECONCILE",
+      outcome: actorUserId ? "CHANGED" : "RECONCILED",
       actorUserId,
+      bankCode: provider.bankCode,
+      accountLastDigits: provider.accountLastDigits,
       previousVersion: previous?.version ?? null,
       destinationVersion: version,
       previousMaskedDescriptor: previous?.maskedDescriptor ?? null,
@@ -185,6 +192,29 @@ export function createReceivingBankAccountChangeRepository(
         if (provider.id === state.destination?.bankReference) return state;
         return record(tx, state, provider, actorUserId);
       });
+    },
+    async recordAttempt(attempt) {
+      try {
+        const state = await load(db, attempt.siteId);
+        if (!state) return;
+        await db.insert(receivingBankAccountChange).values({
+          id: randomUUID(),
+          siteId: state.siteId,
+          accountId: state.accountId,
+          environment: mode,
+          source: "HOLDER_REQUEST",
+          outcome: attempt.outcome,
+          actorUserId: attempt.actorUserId,
+          bankCode: attempt.bankCode,
+          accountLastDigits: attempt.accountLastDigits,
+          previousVersion: state.destination?.version ?? null,
+          previousMaskedDescriptor: state.destination?.maskedDescriptor ?? null,
+          providerStatus: attempt.providerStatus ?? null,
+          errorCode: attempt.errorCode ?? null,
+        });
+      } catch {
+        /* The audit of a refusal never changes its answer. */
+      }
     },
     converge(siteId, provider, attribution) {
       return db.transaction(async (tx) => {

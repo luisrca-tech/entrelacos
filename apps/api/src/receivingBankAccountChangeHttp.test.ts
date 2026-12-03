@@ -31,10 +31,13 @@ const view = {
   destinationVersion: 2,
   bankState: "PENDING",
   isHolder: true,
+  holderName: "Fixture Holder",
   changeBlock: null,
+  account: null,
+  recipient: null,
 };
 const bankAccount = {
-  bank: "260",
+  bank: "336",
   branchNumber: "0001",
   accountNumber: "1234567890",
   accountCheckDigit: "1",
@@ -249,5 +252,59 @@ describe("receiving bank account HTTP boundary", () => {
       adminOrigin: origin,
     });
     expect((await router.request(request())).status).toBe(503);
+  });
+
+  it("names the bank inputs a bank rule refuses", async () => {
+    const v = fixture();
+    const response = await v.router.request(
+      request({
+        ...body,
+        bankAccount: {
+          bank: "001",
+          branchNumber: "1584",
+          branchCheckDigit: "9",
+          accountNumber: "00210169",
+          accountCheckDigit: "7",
+          type: "checking",
+        },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: "VALIDATION_ERROR",
+      fields: [
+        { field: "bankAccount.accountCheckDigit", code: "ACCOUNT_CHECK_DIGIT" },
+      ],
+    });
+    expect(v.change).not.toHaveBeenCalled();
+  });
+
+  it("needs the holder's confirmation for a Nubank digit it cannot confirm", async () => {
+    const v = fixture();
+    const nubank = {
+      ...body,
+      bankAccount: {
+        bank: "260",
+        branchNumber: "0001",
+        accountNumber: "5216125",
+        accountCheckDigit: "1",
+        type: "checking",
+      },
+    };
+    const refused = await v.router.request(request(nubank));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      fields: [
+        {
+          field: "bankAccount.accountCheckDigit",
+          code: "ACCOUNT_CHECK_DIGIT_UNCONFIRMED",
+        },
+      ],
+    });
+    const confirmed = await v.router.request(
+      request({ ...nubank, confirmBankCheckDigit: true }),
+    );
+    expect(confirmed.status).toBe(200);
+    expect(v.change).toHaveBeenCalledOnce();
   });
 });

@@ -3,6 +3,7 @@ import {
   PagarmeRejectedError,
   PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
+import type { PagarmeRecipientProfile } from "./pagarmeRecipientClient";
 import {
   createReceivingBankAccountChangeService,
   type ProviderDefaultBankAccount,
@@ -22,6 +23,40 @@ const input = {
 const newAccount: ProviderDefaultBankAccount = {
   id: "ba_fixtureBankAcct02",
   maskedAccount: "Conta **** 8901",
+  bankCode: "260",
+  accountLastDigits: "90",
+};
+/** Pagar.me's account details for each fixture bank account id. */
+const accountDetails: Record<
+  string,
+  NonNullable<PagarmeRecipientProfile["bankAccount"]>
+> = {
+  ba_fixtureBankAcct01: {
+    bank: "341",
+    branchNumber: "1234",
+    branchCheckDigit: null,
+    accountNumber: "12345",
+    accountCheckDigit: "1",
+    type: "checking" as const,
+    holderName: "FIXTURE HOLDER",
+  },
+  ba_fixtureBankAcct02: {
+    bank: "260",
+    branchNumber: "0001",
+    branchCheckDigit: null,
+    accountNumber: "1234567890",
+    accountCheckDigit: "1",
+    type: "savings" as const,
+    holderName: "FIXTURE HOLDER",
+  },
+};
+const person = {
+  name: "FIXTURE HOLDER",
+  document: "12345678909",
+  email: "holder@example.test",
+  phone: "21994647568",
+  city: "Rio de Janeiro",
+  state: "RJ",
 };
 function state(
   overrides: Partial<ReceivingBankAccountState> = {},
@@ -33,6 +68,7 @@ function state(
     recipientReference: "rp_fixtureRecipient01",
     operatorUserId: "holder-one",
     holderUserId: "holder-one",
+    holderName: "Fixture Holder",
     destination: {
       id: "destination-1",
       version: 1,
@@ -47,6 +83,11 @@ function state(
 /** An in-memory repository with the lock/record semantics of the real one. */
 function repository(initial = state()) {
   let current = initial;
+  const attempts: Array<{
+    outcome: string;
+    bankCode: string;
+    accountLastDigits: string;
+  }> = [];
   const records: Array<{
     source: "HOLDER_REQUEST" | "PROVIDER_RECONCILE";
     actorUserId: string | null;
@@ -104,8 +145,15 @@ function repository(initial = state()) {
       );
       return { changed: true, state: current };
     }),
+    recordAttempt: vi.fn(async (attempt) => {
+      attempts.push({
+        outcome: attempt.outcome,
+        bankCode: attempt.bankCode,
+        accountLastDigits: attempt.accountLastDigits,
+      });
+    }),
   };
-  return { port, records, current: () => current };
+  return { port, records, attempts, current: () => current };
 }
 
 function service(
@@ -138,10 +186,20 @@ function service(
         maskedAccount: "Conta **** 3456",
       },
     }));
+  const readRecipientProfile = vi.fn(
+    async (id: string): Promise<PagarmeRecipientProfile> => {
+      const recipient = await getRecipient(id);
+      return {
+        recipient,
+        bankAccount: accountDetails[recipient.bankAccount?.id] ?? null,
+        person,
+      };
+    },
+  );
   const value = createReceivingBankAccountChangeService({
     mode: "sandbox",
     repository: repo.port,
-    recipients: { updateDefaultBankAccount, getRecipient },
+    recipients: { updateDefaultBankAccount, readRecipientProfile },
     refreshVerification,
     generateId: () => "change-1",
     observe,
@@ -155,11 +213,22 @@ function service(
   };
 }
 
+const movedRecipient = {
+  id: "rp_fixtureRecipient01",
+  code: "account-one",
+  status: "active",
+  document: "12345678909",
+  kyc: { status: null, statusReason: null },
+  bankAccount: { ...newAccount, holderDocument: "12345678909" },
+};
+
 describe("receiving bank account change", () => {
   it("sends the change under the lock, records the next destination version and refreshes the verification", async () => {
     const repo = repository();
-    const { value, updateDefaultBankAccount, refreshVerification } =
-      service(repo);
+    const { value, updateDefaultBankAccount, refreshVerification } = service(
+      repo,
+      { getRecipient: vi.fn(async () => movedRecipient) },
+    );
 
     const result = await value.change(actor, input);
 
@@ -186,9 +255,29 @@ describe("receiving bank account change", () => {
         destinationVersion: 2,
         bankState: "PENDING",
         isHolder: true,
+        holderName: "Fixture Holder",
         changeBlock: null,
+        // Masked by the API: the number never leaves it.
+        account: {
+          bankCode: "260",
+          branch: "0001",
+          maskedNumber: "•••• 90-1",
+          type: "savings",
+          holderName: "FIXTURE HOLDER",
+        },
+        recipient: {
+          name: "FIXTURE HOLDER",
+          maskedDocument: "***.456.789-**",
+          email: "holder@example.test",
+          maskedPhone: "(21) *****-7568",
+          city: "Rio de Janeiro",
+          state: "RJ",
+        },
       },
     });
+    expect(JSON.stringify(result)).not.toContain("1234567890");
+    expect(JSON.stringify(result)).not.toContain("12345678909");
+    expect(repo.attempts).toEqual([]);
   });
 
   it("refuses anyone but the receiving holder without calling Pagar.me", async () => {
@@ -423,7 +512,7 @@ describe("receiving bank account change", () => {
         },
       })),
     });
-    await expect(value.read(actor)).resolves.toEqual({
+    await expect(value.read(actor)).resolves.toMatchObject({
       siteId: "site-one",
       mode: "sandbox",
       maskedAccount: "Conta **** 7777",
@@ -508,5 +597,54 @@ describe("receiving bank account change", () => {
     await expect(value.change(actor, input)).resolves.toMatchObject({
       outcome: "CHANGED",
     });
+  });
+
+  it("audits each refused attempt with the bank code and the last 2 digits only", async () => {
+    const blocked = repository(state({ changeBlock: "WITHDRAWAL_IN_FLIGHT" }));
+    await service(blocked)
+      .value.change(actor, input)
+      .catch(() => {});
+    const denied = repository(state({ holderUserId: "someone-else" }));
+    await service(denied)
+      .value.change(actor, input)
+      .catch(() => {});
+    const rejected = repository();
+    await service(rejected, {
+      updateDefaultBankAccount: vi.fn(async () => {
+        throw new PagarmeRejectedError(422, null, null);
+      }),
+    })
+      .value.change(actor, input)
+      .catch(() => {});
+    const confirming = repository();
+    await service(confirming, {
+      updateDefaultBankAccount: vi.fn(async () => {
+        throw new PagarmeUnknownOutcomeError("timeout");
+      }),
+    }).value.change(actor, input);
+    for (const [repo, outcome] of [
+      [blocked, "BLOCKED"],
+      [denied, "DENIED"],
+      [rejected, "REJECTED"],
+      [confirming, "CONFIRMING"],
+    ] as const)
+      expect(repo.attempts).toEqual([
+        { outcome, bankCode: "260", accountLastDigits: "90" },
+      ]);
+  });
+
+  it("masks the account, CPF and phone it reads from Pagar.me", async () => {
+    const repo = repository();
+    const view = await service(repo).value.read(actor);
+    expect(view.account).toEqual({
+      bankCode: "341",
+      branch: "1234",
+      maskedNumber: "•••• 45-1",
+      type: "checking",
+      holderName: "FIXTURE HOLDER",
+    });
+    expect(view.recipient?.maskedDocument).toBe("***.456.789-**");
+    expect(view.recipient?.maskedPhone).toBe("(21) *****-7568");
+    expect(view.holderName).toBe("Fixture Holder");
   });
 });

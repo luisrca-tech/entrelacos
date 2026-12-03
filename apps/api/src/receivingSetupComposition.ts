@@ -216,13 +216,7 @@ export function createReceivingSetupComposition(
   const bankAccount = createReceivingBankAccountChangeService({
     mode,
     repository: createReceivingBankAccountChangeRepository(db, { mode }),
-    recipients: {
-      getRecipient: recipients.getRecipient,
-      updateDefaultBankAccount: createPagarmeRecipientBankAccountClient({
-        secretKey,
-        fetch,
-      }).updateDefaultBankAccount,
-    },
+    recipients: createPagarmeRecipientBankAccountClient({ secretKey, fetch }),
     refreshVerification: (siteId) => verification.observeNow(siteId),
   });
   let stopped = false;

@@ -105,7 +105,7 @@ const input = {
       bank: "341",
       branchNumber: "1234",
       accountNumber: "12345",
-      accountCheckDigit: "6",
+      accountCheckDigit: "1",
       holderName: "Maria  da Silva",
       type: "checking" as const,
     },

@@ -73,6 +73,26 @@ function problem(status: number, code: string, extra: object = {}) {
     },
   );
 }
+const bankRuleCodes = new Set([
+  "BRANCH_FORMAT",
+  "BRANCH_CHECK_DIGIT_REQUIRED",
+  "BRANCH_CHECK_DIGIT",
+  "ACCOUNT_FORMAT",
+  "ACCOUNT_CHECK_DIGIT",
+  "ACCOUNT_CHECK_DIGIT_UNCONFIRMED",
+]);
+/**
+ * A 400 naming the bank inputs a bank rule refused (`fields`), so the form
+ * points at them; other validation failures carry no detail.
+ */
+function validationProblem(
+  issues: readonly { path: PropertyKey[]; message: string }[],
+) {
+  const fields = issues
+    .filter((issue) => bankRuleCodes.has(issue.message))
+    .map((issue) => ({ field: issue.path.join("."), code: issue.message }));
+  return problem(400, "VALIDATION_ERROR", fields.length ? { fields } : {});
+}
 async function body(request: Request): Promise<unknown> {
   if (
     !/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*$/i.test(
@@ -288,7 +308,7 @@ export function createReceivingSetupHttpRouter(
     )
       return problem(403, "MEMBERSHIP_DENIED");
     const input = setupInputSchema.safeParse(await body(context.req.raw));
-    if (!input.success) return problem(400, "VALIDATION_ERROR");
+    if (!input.success) return validationProblem(input.error.issues);
     if (!options.receivingSetup)
       return problem(503, "RECEIVING_SETUP_UNAVAILABLE");
     const actor = {
@@ -357,7 +377,7 @@ export function createReceivingSetupHttpRouter(
     const input = receivingBankAccountChangeInputSchema.safeParse(
       await body(context.req.raw),
     );
-    if (!input.success) return problem(400, "VALIDATION_ERROR");
+    if (!input.success) return validationProblem(input.error.issues);
     if (!options.receivingBankAccount || !options.financialReauthentication)
       return problem(503, "BANK_ACCOUNT_CHANGE_UNAVAILABLE");
     const actor = {

@@ -16,7 +16,7 @@ import {
 } from "./pagarmeHttpClient";
 import {
   type PagarmeRecipientBankAccountClient,
-  type PagarmeRecipientClient,
+  type PagarmeRecipientProfile,
   pagarmeMaskedBankAccount,
 } from "./pagarmeRecipientClient";
 import { describeRejection } from "./receivingAccountProvisioning";
@@ -50,6 +50,8 @@ export interface ReceivingBankAccountState {
   readonly operatorUserId: string;
   /** The designated receiving holder; null when the slot is empty. */
   readonly holderUserId: string | null;
+  /** The holder's display name, to say who may change the account. */
+  readonly holderName: string | null;
   readonly destination: {
     readonly id: string;
     readonly version: number;
@@ -60,10 +62,33 @@ export interface ReceivingBankAccountState {
   readonly changeBlock: ReceivingBankAccountChangeBlock | null;
 }
 
-/** The default bank account Pagar.me holds: its id and masked number. */
+/** The default bank account Pagar.me holds: its id and masks. */
 export interface ProviderDefaultBankAccount {
   readonly id: string;
+  /** `Conta **** 1234`, the destination descriptor. */
   readonly maskedAccount: string;
+  /** For the audit: the bank code and the last 2 account digits only. */
+  readonly bankCode: string | null;
+  readonly accountLastDigits: string | null;
+}
+
+export type ReceivingBankAccountChangeOutcome =
+  | "CONFIRMING"
+  | "REJECTED"
+  | "BLOCKED"
+  | "DENIED"
+  | "PLATFORM_ERROR"
+  | "UNAVAILABLE";
+
+/** One audited attempt that changed nothing (yet). */
+export interface ReceivingBankAccountChangeAttempt {
+  readonly siteId: string;
+  readonly actorUserId: string;
+  readonly outcome: ReceivingBankAccountChangeOutcome;
+  readonly bankCode: string;
+  readonly accountLastDigits: string;
+  readonly providerStatus?: number;
+  readonly errorCode?: string;
 }
 
 export interface ReceivingBankAccountChangeRepository {
@@ -72,7 +97,7 @@ export interface ReceivingBankAccountChangeRepository {
    * Locks the site (the withdrawal dispatch takes the same lock), checks the
    * holder and that no withdrawal is in flight, runs `dispatch` while holding
    * the lock and, in the same transaction, records the account it returns as
-   * the next current destination version with a HOLDER_REQUEST audit row.
+   * the next current destination version with a CHANGED audit row.
    * Refusals throw ReceivingBankAccountChangeError before `dispatch` runs.
    */
   changeInLock(
@@ -84,14 +109,16 @@ export interface ReceivingBankAccountChangeRepository {
   ): Promise<ReceivingBankAccountState>;
   /**
    * Records the account Pagar.me holds as the next destination version when
-   * it differs from the current one. With an attribution, the audit row names
-   * the holder (HOLDER_REQUEST); without, it is a PROVIDER_RECONCILE.
+   * it differs from the current one. With an attribution the audit row is the
+   * holder's CHANGED; without, a PROVIDER_RECONCILE RECONCILED.
    */
   converge(
     siteId: string,
     provider: ProviderDefaultBankAccount,
     attribution: { readonly actorUserId: string } | null,
   ): Promise<{ changed: boolean; state: ReceivingBankAccountState }>;
+  /** Audits an attempt that changed nothing; never throws. */
+  recordAttempt(attempt: ReceivingBankAccountChangeAttempt): Promise<void>;
 }
 
 /** PII-free events: codes and statuses only, never an account number. */
@@ -119,9 +146,8 @@ export interface ReceivingBankAccountChangeOptions {
   repository: ReceivingBankAccountChangeRepository;
   recipients: Pick<
     PagarmeRecipientBankAccountClient,
-    "updateDefaultBankAccount"
-  > &
-    Pick<PagarmeRecipientClient, "getRecipient">;
+    "updateDefaultBankAccount" | "readRecipientProfile"
+  >;
   /** Re-observes the recipient so the new destination gets its evidence. */
   refreshVerification?(siteId: string): Promise<void>;
   generateId?(): string;
@@ -141,6 +167,61 @@ function errorCode(error: unknown): string {
       : error.constructor.name
     : "unknown";
 }
+/** The last 2 account digits, the only part of a number kept anywhere. */
+function lastDigits(accountNumber: string): string {
+  return accountNumber.padStart(2, "0").slice(-2);
+}
+
+/** `•••• 45-6`: last 2 digits and the check digit. */
+export function maskBankAccountNumber(
+  accountNumber: string,
+  checkDigit: string,
+): string {
+  return `•••• ${lastDigits(accountNumber)}-${checkDigit.toUpperCase()}`;
+}
+/** `***.456.789-**` for a CPF; null for anything else. */
+export function maskDocument(document: string | null): string | null {
+  return document && /^\d{11}$/.test(document)
+    ? `***.${document.slice(3, 6)}.${document.slice(6, 9)}-**`
+    : null;
+}
+/** `(21) *****-7568`; null for anything else. */
+export function maskPhone(phone: string | null): string | null {
+  return phone && /^\d{10,11}$/.test(phone)
+    ? `(${phone.slice(0, 2)}) ${"*".repeat(phone.length - 6)}-${phone.slice(-4)}`
+    : null;
+}
+
+function profileView(profile: PagarmeRecipientProfile | null) {
+  const bank = profile?.bankAccount ?? null;
+  const person = profile?.person ?? null;
+  return {
+    account: bank
+      ? {
+          bankCode: bank.bank,
+          branch: bank.branchCheckDigit
+            ? `${bank.branchNumber}-${bank.branchCheckDigit.toUpperCase()}`
+            : bank.branchNumber,
+          maskedNumber: maskBankAccountNumber(
+            bank.accountNumber,
+            bank.accountCheckDigit,
+          ),
+          type: bank.type,
+          holderName: bank.holderName,
+        }
+      : null,
+    recipient: person
+      ? {
+          name: person.name,
+          maskedDocument: maskDocument(person.document),
+          email: person.email,
+          maskedPhone: maskPhone(person.phone),
+          city: person.city,
+          state: person.state,
+        }
+      : null,
+  };
+}
 
 export function createReceivingBankAccountChangeService(
   options: ReceivingBankAccountChangeOptions,
@@ -154,6 +235,13 @@ export function createReceivingBankAccountChangeService(
       /* Logging never changes the outcome. */
     }
   };
+  async function audit(attempt: ReceivingBankAccountChangeAttempt) {
+    try {
+      await repository.recordAttempt(attempt);
+    } catch {
+      /* The audit of a refusal never changes its answer. */
+    }
+  }
   async function refresh(siteId: string) {
     try {
       await options.refreshVerification?.(siteId);
@@ -171,6 +259,7 @@ export function createReceivingBankAccountChangeService(
   function view(
     state: ReceivingBankAccountState,
     actor: FinancialActor,
+    profile: PagarmeRecipientProfile | null,
   ): ReceivingBankAccountView {
     return receivingBankAccountViewSchema.parse({
       siteId: state.siteId,
@@ -181,16 +270,25 @@ export function createReceivingBankAccountChangeService(
       isHolder:
         state.holderUserId === actor.userId &&
         state.operatorUserId === actor.userId,
+      holderName: state.holderName,
       changeBlock: state.changeBlock,
+      // Only a profile of the account the destination names is shown.
+      ...profileView(
+        profile &&
+          profile.recipient.bankAccount?.id === state.destination?.bankReference
+          ? profile
+          : null,
+      ),
     });
   }
   /**
-   * Reads the recipient (GET only) and records the default account Pagar.me
-   * holds when it differs from the current destination. An account under
-   * another holder is never adopted.
+   * Records the default account a recipient read shows when it differs from
+   * the current destination. An account under another holder is never
+   * adopted.
    */
   async function reconcile(
     state: ReceivingBankAccountState,
+    profile: PagarmeRecipientProfile,
     attribution: { actorUserId: string; maskedAccount: string } | null,
   ): Promise<ReceivingBankAccountState | null> {
     // Legacy or simulated destinations are not Pagar.me recipient accounts.
@@ -199,7 +297,7 @@ export function createReceivingBankAccountChangeService(
       !NATIVE_BANK_REFERENCE.test(state.destination.bankReference)
     )
       return null;
-    const recipient = await recipients.getRecipient(state.recipientReference);
+    const recipient = profile.recipient;
     const bank = recipient.bankAccount;
     if (
       recipient.id !== state.recipientReference ||
@@ -220,7 +318,14 @@ export function createReceivingBankAccountChangeService(
     }
     const result = await repository.converge(
       state.siteId,
-      { id: bank.id, maskedAccount: bank.maskedAccount },
+      {
+        id: bank.id,
+        maskedAccount: bank.maskedAccount,
+        bankCode: profile.bankAccount?.bank ?? null,
+        accountLastDigits: profile.bankAccount
+          ? lastDigits(profile.bankAccount.accountNumber)
+          : null,
+      },
       attribution && attribution.maskedAccount === bank.maskedAccount
         ? { actorUserId: attribution.actorUserId }
         : null,
@@ -234,8 +339,68 @@ export function createReceivingBankAccountChangeService(
     await refresh(state.siteId);
     return result.state;
   }
+  async function readProfile(state: ReceivingBankAccountState) {
+    try {
+      return await recipients.readRecipientProfile(state.recipientReference);
+    } catch (error) {
+      emit({
+        level: "warn",
+        event: "receiving.bank_account_change.failed",
+        siteId: state.siteId,
+        result: "reconcile_failed",
+        errorCode: errorCode(error),
+      });
+      return null;
+    }
+  }
+  async function confirm(
+    actor: FinancialActor,
+    account: ReceivingBankAccountChangeAccount,
+  ): Promise<ReceivingBankAccountChangeResult> {
+    try {
+      const state = await repository.read(actor.siteId);
+      const profile = state && (await readProfile(state));
+      const converged =
+        state &&
+        profile &&
+        (await reconcile(state, profile, {
+          actorUserId: actor.userId,
+          maskedAccount: pagarmeMaskedBankAccount(account),
+        }));
+      if (converged)
+        return {
+          outcome: "CHANGED",
+          bankAccount: view(converged, actor, profile),
+        };
+    } catch (error) {
+      emit({
+        level: "warn",
+        event: "receiving.bank_account_change.failed",
+        siteId: actor.siteId,
+        result: "reconcile_failed",
+        errorCode: errorCode(error),
+      });
+    }
+    emit({
+      level: "warn",
+      event: "receiving.bank_account_change.failed",
+      siteId: actor.siteId,
+      result: "confirming",
+    });
+    await audit({
+      siteId: actor.siteId,
+      actorUserId: actor.userId,
+      outcome: "CONFIRMING",
+      bankCode: account.bank,
+      accountLastDigits: lastDigits(account.accountNumber),
+    });
+    return { outcome: "CONFIRMING" };
+  }
   return Object.freeze({
-    /** The current masked account; converges a change Pagar.me already holds. */
+    /**
+     * The masked account and registration data, read from Pagar.me; also
+     * converges a change Pagar.me already holds.
+     */
     async read(actor: FinancialActor): Promise<ReceivingBankAccountView> {
       let state = await repository.read(actor.siteId);
       if (!state)
@@ -243,18 +408,20 @@ export function createReceivingBankAccountChangeService(
           409,
           "RECEIVING_ACCOUNT_REQUIRED",
         );
-      try {
-        state = (await reconcile(state, null)) ?? state;
-      } catch (error) {
-        emit({
-          level: "warn",
-          event: "receiving.bank_account_change.failed",
-          siteId: actor.siteId,
-          result: "reconcile_failed",
-          errorCode: errorCode(error),
-        });
-      }
-      return view(state, actor);
+      const profile = await readProfile(state);
+      if (profile)
+        try {
+          state = (await reconcile(state, profile, null)) ?? state;
+        } catch (error) {
+          emit({
+            level: "warn",
+            event: "receiving.bank_account_change.failed",
+            siteId: actor.siteId,
+            result: "reconcile_failed",
+            errorCode: errorCode(error),
+          });
+        }
+      return view(state, actor, profile);
     },
     async change(
       actor: FinancialActor,
@@ -269,9 +436,16 @@ export function createReceivingBankAccountChangeService(
           { message: null, fields: [] },
         );
       const account = parsed.data;
+      const attempt = {
+        siteId: actor.siteId,
+        actorUserId: actor.userId,
+        bankCode: account.bank,
+        accountLastDigits: lastDigits(account.accountNumber),
+      };
       const changeId = generateId();
       let dispatched = false;
       let state: ReceivingBankAccountState;
+      let profile: PagarmeRecipientProfile | null = null;
       try {
         state = await repository.changeInLock(
           actor.siteId,
@@ -286,11 +460,27 @@ export function createReceivingBankAccountChangeService(
             return {
               id: updated.bankAccount.id,
               maskedAccount: updated.bankAccount.maskedAccount,
+              bankCode: attempt.bankCode,
+              accountLastDigits: attempt.accountLastDigits,
             };
           },
         );
       } catch (error) {
-        if (error instanceof ReceivingBankAccountChangeError) throw error;
+        if (error instanceof ReceivingBankAccountChangeError) {
+          if (
+            error.code === "BANK_ACCOUNT_CHANGE_BLOCKED" ||
+            error.code === "RECIPIENT_REQUIRED"
+          )
+            await audit({
+              ...attempt,
+              outcome:
+                error.code === "BANK_ACCOUNT_CHANGE_BLOCKED"
+                  ? "BLOCKED"
+                  : "DENIED",
+              errorCode: error.code,
+            });
+          throw error;
+        }
         if (!dispatched) {
           emit({
             level: "warn",
@@ -298,6 +488,11 @@ export function createReceivingBankAccountChangeService(
             siteId: actor.siteId,
             result: "unavailable",
             errorCode: errorCode(error),
+          });
+          await audit({
+            ...attempt,
+            outcome: "UNAVAILABLE",
+            errorCode: "BANK_ACCOUNT_CHANGE_UNAVAILABLE",
           });
           throw new ReceivingBankAccountChangeError(
             503,
@@ -316,6 +511,11 @@ export function createReceivingBankAccountChangeService(
               event: "receiving.bank_account_change.failed",
               result: "rejected",
               ...details,
+            });
+            await audit({
+              ...attempt,
+              outcome: "REJECTED",
+              providerStatus: error.status,
             });
             const rejection = describeRejection(error, undefined);
             throw new ReceivingBankAccountChangeError(
@@ -337,65 +537,39 @@ export function createReceivingBankAccountChangeService(
               result: "platform_error",
               ...details,
             });
+            await audit({
+              ...attempt,
+              outcome: "PLATFORM_ERROR",
+              providerStatus: error.status,
+            });
             throw new ReceivingBankAccountChangeError(
               502,
               "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR",
             );
           }
         }
-        // 429, 5xx, timeout, network, an unreadable answer or a failed local
-        // write after Pagar.me answered: the change may have applied. It is
-        // confirmed by reading the recipient, never by sending it again.
+        // 409, 429, 5xx, timeout, network, an unreadable answer or a failed
+        // local write after Pagar.me answered: the change may have applied.
+        // It is confirmed by reading the recipient, never by sending again.
         emit({
           level: "warn",
           event: "receiving.bank_account_change.failed",
           siteId: actor.siteId,
           result: "unknown",
           errorCode: errorCode(error),
-          ...(error instanceof PagarmeUnknownOutcomeError &&
+          ...((error instanceof PagarmeUnknownOutcomeError ||
+            error instanceof PagarmeRejectedError) &&
           error.status !== null
             ? { status: error.status }
-            : error instanceof PagarmeRejectedError
-              ? { status: error.status }
-              : {}),
+            : {}),
         });
         return confirm(actor, account);
       }
       await refresh(actor.siteId);
-      return { outcome: "CHANGED", bankAccount: view(state, actor) };
+      profile = await readProfile(state);
+      return { outcome: "CHANGED", bankAccount: view(state, actor, profile) };
     },
   });
-  async function confirm(
-    actor: FinancialActor,
-    account: ReceivingBankAccountChangeAccount,
-  ): Promise<ReceivingBankAccountChangeResult> {
-    try {
-      const state = await repository.read(actor.siteId);
-      const converged =
-        state &&
-        (await reconcile(state, {
-          actorUserId: actor.userId,
-          maskedAccount: pagarmeMaskedBankAccount(account),
-        }));
-      if (converged)
-        return { outcome: "CHANGED", bankAccount: view(converged, actor) };
-    } catch (error) {
-      emit({
-        level: "warn",
-        event: "receiving.bank_account_change.failed",
-        siteId: actor.siteId,
-        result: "reconcile_failed",
-        errorCode: errorCode(error),
-      });
-    }
-    emit({
-      level: "warn",
-      event: "receiving.bank_account_change.failed",
-      siteId: actor.siteId,
-      result: "confirming",
-    });
-    return { outcome: "CONFIRMING" };
-  }
 }
 export type ReceivingBankAccountChangeService = ReturnType<
   typeof createReceivingBankAccountChangeService

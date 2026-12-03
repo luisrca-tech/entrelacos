@@ -92,6 +92,7 @@ describe("Pagar.me default bank account update", () => {
         account_check_digit: "1",
         type: "savings",
       },
+      payment_mode: "bank_transfer",
     });
     expect(updated).toEqual({
       recipientId,
@@ -226,5 +227,65 @@ describe("Pagar.me default bank account update", () => {
         fetch: unknown,
       }).updateDefaultBankAccount(recipientId, change, "key-1"),
     ).rejects.toBeInstanceOf(PagarmeUnknownOutcomeError);
+  });
+});
+
+describe("Pagar.me recipient profile read", () => {
+  it("reads the default bank account and the registration data in one GET", async () => {
+    const fetch = respond([
+      200,
+      edited("recipient-active", (value) => {
+        value.register_information = {
+          phone_numbers: [{ ddd: "21", number: "994647568", type: "mobile" }],
+          address: { city: "Rio de Janeiro", state: "RJ" },
+        };
+      }),
+    ]);
+    const client = createPagarmeRecipientBankAccountClient({
+      secretKey,
+      fetch,
+    });
+    const profile = await client.readRecipientProfile(recipientId);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(call(fetch).method).toBe("GET");
+    expect(profile.recipient.bankAccount?.id).toBe("ba_fixtureBankAcct01");
+    expect(profile.bankAccount).toEqual({
+      bank: "341",
+      branchNumber: "1234",
+      branchCheckDigit: "6",
+      accountNumber: "12345",
+      accountCheckDigit: "6",
+      type: "checking",
+      holderName: "MARIA DA SILVA",
+    });
+    expect(profile.person).toEqual({
+      name: "MARIA DA SILVA",
+      document: "12345678909",
+      email: "maria@example.test",
+      phone: "21994647568",
+      city: "Rio de Janeiro",
+      state: "RJ",
+    });
+  });
+
+  it("keeps what it can read when the registration data is partial", async () => {
+    const fetch = respond([
+      200,
+      edited("recipient-active", (value) => {
+        delete value.email;
+        (value.default_bank_account as Record<string, unknown>).type = "other";
+      }),
+    ]);
+    const profile = await createPagarmeRecipientBankAccountClient({
+      secretKey,
+      fetch,
+    }).readRecipientProfile(recipientId);
+    expect(profile.person).toMatchObject({
+      email: null,
+      phone: null,
+      city: null,
+      state: null,
+    });
+    expect(profile.bankAccount?.type).toBeNull();
   });
 });

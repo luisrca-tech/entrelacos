@@ -6,8 +6,8 @@ import {
 import {
   financialOperatorAlert,
   receivingAccount,
+  receivingBankAccountChange,
   receivingDestination,
-  receivingDestinationChange,
   receivingSetupHolder,
   site,
   user,
@@ -31,6 +31,8 @@ const repository = createReceivingBankAccountChangeRepository(connection.db, {
 const nextAccount = {
   id: "ba_fixtureBankAcct02",
   maskedAccount: "Conta **** 8901",
+  bankCode: "260",
+  accountLastDigits: "90",
 };
 
 async function destinations() {
@@ -49,17 +51,20 @@ async function destinations() {
 async function changes() {
   return connection.db
     .select({
-      source: receivingDestinationChange.source,
-      actorUserId: receivingDestinationChange.actorUserId,
-      previousVersion: receivingDestinationChange.previousVersion,
-      destinationVersion: receivingDestinationChange.destinationVersion,
+      source: receivingBankAccountChange.source,
+      outcome: receivingBankAccountChange.outcome,
+      bankCode: receivingBankAccountChange.bankCode,
+      accountLastDigits: receivingBankAccountChange.accountLastDigits,
+      actorUserId: receivingBankAccountChange.actorUserId,
+      previousVersion: receivingBankAccountChange.previousVersion,
+      destinationVersion: receivingBankAccountChange.destinationVersion,
       previousMaskedDescriptor:
-        receivingDestinationChange.previousMaskedDescriptor,
-      maskedDescriptor: receivingDestinationChange.maskedDescriptor,
+        receivingBankAccountChange.previousMaskedDescriptor,
+      maskedDescriptor: receivingBankAccountChange.maskedDescriptor,
     })
-    .from(receivingDestinationChange)
-    .where(eq(receivingDestinationChange.siteId, siteId))
-    .orderBy(asc(receivingDestinationChange.destinationVersion));
+    .from(receivingBankAccountChange)
+    .where(eq(receivingBankAccountChange.siteId, siteId))
+    .orderBy(asc(receivingBankAccountChange.destinationVersion));
 }
 
 beforeAll(async () => {
@@ -109,8 +114,8 @@ beforeEach(async () => {
     .delete(withdrawalIntent)
     .where(eq(withdrawalIntent.siteId, siteId));
   await connection.db
-    .delete(receivingDestinationChange)
-    .where(eq(receivingDestinationChange.siteId, siteId));
+    .delete(receivingBankAccountChange)
+    .where(eq(receivingBankAccountChange.siteId, siteId));
   await connection.db
     .delete(receivingDestination)
     .where(eq(receivingDestination.siteId, siteId));
@@ -135,8 +140,8 @@ afterAll(async () => {
     .delete(withdrawalIntent)
     .where(eq(withdrawalIntent.siteId, siteId));
   await connection.db
-    .delete(receivingDestinationChange)
-    .where(eq(receivingDestinationChange.siteId, siteId));
+    .delete(receivingBankAccountChange)
+    .where(eq(receivingBankAccountChange.siteId, siteId));
   await connection.db
     .delete(receivingDestination)
     .where(eq(receivingDestination.siteId, siteId));
@@ -190,6 +195,7 @@ describe("receiving bank account change repository", () => {
       recipientReference,
       operatorUserId: holderId,
       holderUserId: holderId,
+      holderName: "Fixture user",
       destination: {
         id: `${fixture}-destination-1`,
         version: 1,
@@ -239,6 +245,9 @@ describe("receiving bank account change repository", () => {
     expect(await changes()).toEqual([
       {
         source: "HOLDER_REQUEST",
+        outcome: "CHANGED",
+        bankCode: "260",
+        accountLastDigits: "90",
         actorUserId: holderId,
         previousVersion: 1,
         destinationVersion: 2,
@@ -251,7 +260,7 @@ describe("receiving bank account change repository", () => {
   it("leaves nothing behind when the local write fails after Pagar.me answered", async () => {
     await expect(
       repository.changeInLock(siteId, holderId, async () => ({
-        id: nextAccount.id,
+        ...nextAccount,
         // Breaks receiving_destination_mask_check on the insert.
         maskedAccount: `Conta **** ${"1".repeat(130)}`,
       })),
@@ -348,7 +357,12 @@ describe("receiving bank account change repository", () => {
     await firstEntered;
     const second = repository.changeInLock(siteId, holderId, async (locked) => {
       order.push(`second saw v${locked.destination?.version}`);
-      return { id: "ba_fixtureBankAcct03", maskedAccount: "Conta **** 5555" };
+      return {
+        id: "ba_fixtureBankAcct03",
+        maskedAccount: "Conta **** 5555",
+        bankCode: "341",
+        accountLastDigits: "55",
+      };
     });
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(order).toEqual(["first"]);
@@ -370,6 +384,7 @@ describe("receiving bank account change repository", () => {
     expect(await changes()).toEqual([
       expect.objectContaining({
         source: "PROVIDER_RECONCILE",
+        outcome: "RECONCILED",
         actorUserId: null,
         previousVersion: 1,
         destinationVersion: 2,
@@ -395,5 +410,30 @@ describe("receiving bank account change repository", () => {
         actorUserId: holderId,
       }),
     ]);
+  });
+
+  it("audits a refused attempt without touching the destination", async () => {
+    await repository.recordAttempt({
+      siteId,
+      actorUserId: holderId,
+      outcome: "REJECTED",
+      bankCode: "001",
+      accountLastDigits: "69",
+      providerStatus: 422,
+    });
+    expect(await changes()).toEqual([
+      {
+        source: "HOLDER_REQUEST",
+        outcome: "REJECTED",
+        bankCode: "001",
+        accountLastDigits: "69",
+        actorUserId: holderId,
+        previousVersion: 1,
+        destinationVersion: null,
+        previousMaskedDescriptor: "Conta **** 3456",
+        maskedDescriptor: null,
+      },
+    ]);
+    expect(await destinations()).toHaveLength(1);
   });
 });

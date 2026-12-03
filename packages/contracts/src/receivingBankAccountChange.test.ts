@@ -7,7 +7,7 @@ import {
 
 const token = `fr1.payload.${"a".repeat(43)}`;
 const bankAccount = {
-  bank: "341",
+  bank: "336",
   branchNumber: "1234",
   branchCheckDigit: "5",
   accountNumber: "1234567890123",
@@ -67,15 +67,34 @@ describe("receiving bank account change contract", () => {
       destinationVersion: 2,
       bankState: "PENDING",
       isHolder: true,
+      holderName: "Fixture Holder",
       changeBlock: null,
+      account: {
+        bankCode: "260",
+        branch: "0001",
+        maskedNumber: "•••• 90-1",
+        type: "savings",
+        holderName: "FIXTURE HOLDER",
+      },
+      recipient: {
+        name: "FIXTURE HOLDER",
+        maskedDocument: "***.456.789-**",
+        email: "holder@example.test",
+        maskedPhone: "(21) *****-7568",
+        city: "Rio de Janeiro",
+        state: "RJ",
+      },
     };
     expect(receivingBankAccountViewSchema.safeParse(view).success).toBe(true);
-    expect(
-      receivingBankAccountViewSchema.safeParse({
-        ...view,
-        maskedAccount: "Conta 123456789",
-      }).success,
-    ).toBe(false);
+    for (const leak of [
+      { maskedAccount: "Conta 123456789" },
+      { account: { ...view.account, maskedNumber: "1234567890-1" } },
+      { recipient: { ...view.recipient, maskedDocument: "123.456.789-09" } },
+      { recipient: { ...view.recipient, maskedPhone: "(21) 99464-7568" } },
+    ])
+      expect(
+        receivingBankAccountViewSchema.safeParse({ ...view, ...leak }).success,
+      ).toBe(false);
     expect(
       receivingBankAccountChangeResultSchema.safeParse({
         outcome: "CHANGED",
@@ -85,6 +104,58 @@ describe("receiving bank account change contract", () => {
     expect(
       receivingBankAccountChangeResultSchema.safeParse({
         outcome: "CONFIRMING",
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("bank rules in the request contracts", () => {
+  const nubank = {
+    bank: "260",
+    branchNumber: "0001",
+    accountNumber: "5216125",
+    accountCheckDigit: "1",
+    type: "checking",
+  };
+  it("refuses a wrong Banco do Brasil digit on the account field", () => {
+    const parsed = receivingBankAccountChangeInputSchema.safeParse({
+      bankAccount: {
+        bank: "001",
+        branchNumber: "1584",
+        branchCheckDigit: "9",
+        accountNumber: "00210169",
+        accountCheckDigit: "7",
+        type: "checking",
+      },
+      reauthenticationToken: token,
+      confirmSameHolderDocument: true,
+    });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["bankAccount", "accountCheckDigit"],
+        message: "ACCOUNT_CHECK_DIGIT",
+      }),
+    ]);
+  });
+
+  it("lets a Nubank digit through only once the holder confirmed it", () => {
+    const base = {
+      bankAccount: nubank,
+      reauthenticationToken: token,
+      confirmSameHolderDocument: true,
+    };
+    const unconfirmed = receivingBankAccountChangeInputSchema.safeParse(base);
+    expect(unconfirmed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["bankAccount", "accountCheckDigit"],
+        message: "ACCOUNT_CHECK_DIGIT_UNCONFIRMED",
+      }),
+    ]);
+    expect(
+      receivingBankAccountChangeInputSchema.safeParse({
+        ...base,
+        confirmBankCheckDigit: true,
       }).success,
     ).toBe(true);
   });
