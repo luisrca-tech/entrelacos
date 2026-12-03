@@ -29,6 +29,8 @@ import {
   firstCardSettlementCheckAt,
 } from "./cardSettlementCheck";
 import {
+  type CardSettlementFeeEvent,
+  createCardSettlementProcessor,
   createCardSettlementStore,
   realignCardSettlementChecks,
   sweepMissingCardSettlements,
@@ -169,7 +171,12 @@ function fakePagarme() {
       }
       if (method === "GET" && url.pathname === "/core/v5/payables") {
         const chargeId = url.searchParams.get("charge_id") ?? "";
-        return reply(200, { data: payables.get(chargeId) ?? [], paging: {} });
+        const recipientId = url.searchParams.get("recipient_id");
+        // Pagar.me lists the payables of the requested recipient only.
+        const data = (payables.get(chargeId) ?? []).filter(
+          (payable) => !recipientId || payable.recipient_id === recipientId,
+        );
+        return reply(200, { data, paging: {} });
       }
       const recipientPath =
         /^\/core\/v5\/recipients\/(rp_[A-Za-z0-9]+)(\/automatic-anticipation-settings)?$/.exec(
@@ -1019,7 +1026,7 @@ describe("Pagar.me checkout, webhook and ledger on PostgreSQL", () => {
 // so only its own rows can be due.
 async function parkCheckQueues() {
   await database().execute(
-    sql`UPDATE ${giftCardSettlement} SET next_check_at = NULL, lease_owner = NULL, lease_expires_at = NULL`,
+    sql`UPDATE ${giftCardSettlement} SET next_check_at = NULL, fee_retry_at = NULL, lease_owner = NULL, lease_expires_at = NULL`,
   );
   await database().execute(
     sql`UPDATE ${receivingAnticipationCheck} SET next_check_at = NULL, lease_owner = NULL, lease_expires_at = NULL`,
@@ -1345,9 +1352,133 @@ describe("card release and anticipation checks on PostgreSQL", () => {
         status: "paid",
       }),
     ]);
+    // Two couple reads; the platform fee read finds no platform payable
+    // here, so it records nothing and is tried again on the second read.
     expect(
-      app.pagarme.calls.filter((call) => call.includes("/payables")),
+      app.pagarme.calls.filter(
+        (call) =>
+          call.includes("/payables") &&
+          call.includes(`recipient_id=${fixture.recipientId}`),
+      ),
     ).toHaveLength(2);
+    expect(row.feesObservedAt).toBeNull();
+    await app.close();
+  });
+
+  it("retries a missed fee read after RELEASED as a measurement-only read, never touching the release state", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, chargeId, payment, expectedReleaseOn } = card;
+    // No platform payable yet: both state reads miss the fees.
+    card.setPayables(expectedReleaseOn);
+    await card.runDueCheck();
+    card.setPayables(expectedReleaseOn, "paid");
+    await card.runDueCheck();
+    const [released] = await settlementOf(fixture.siteId);
+    expect(released).toMatchObject({
+      state: "RELEASED",
+      nextCheckAt: null,
+      feesObservedAt: null,
+      feeReadAttempts: 0,
+    });
+    expect(released.feeRetryAt).toBeInstanceOf(Date);
+    const coupleCents =
+      (payment.recipientNetCents ?? 0) + (payment.anticipationCents ?? 0);
+    app.pagarme.payables.set(chargeId, [
+      ...(app.pagarme.payables.get(chargeId) ?? []),
+      {
+        id: 2,
+        status: "paid",
+        amount: (payment.grossCents ?? 0) - coupleCents,
+        fee: 31,
+        anticipation_fee: 4,
+        installment: 1,
+        charge_id: chargeId,
+        recipient_id: config.platformRecipientId,
+        payment_date: `${expectedReleaseOn}T03:00:00Z`,
+        type: "credit",
+      },
+    ]);
+    card.clock.at = released.feeRetryAt as Date;
+    await app.nextDueAt();
+    await drain(app.worker);
+    const [measured] = await settlementOf(fixture.siteId);
+    expect(measured).toMatchObject({
+      state: "RELEASED",
+      releasedOn: released.releasedOn,
+      attempts: released.attempts,
+      nextCheckAt: null,
+      feeRetryAt: null,
+      platformFeeCents: 31,
+      leaseOwner: null,
+    });
+    expect(measured.feesObservedAt).toBeInstanceOf(Date);
+    await app.close();
+  });
+
+  it("records the real couple and platform fees once, on the first anticipated read", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, chargeId, payment, expectedReleaseOn } = card;
+    const coupleCents =
+      (payment.recipientNetCents ?? 0) + (payment.anticipationCents ?? 0);
+    const platformCents = (payment.grossCents ?? 0) - coupleCents;
+    function setPayables(status: string, platformFeeCents: number) {
+      app.pagarme.payables.set(chargeId, [
+        {
+          id: 1,
+          status,
+          amount: coupleCents,
+          fee: 0,
+          anticipation_fee: (payment.anticipationCents ?? 0) + 3,
+          installment: 1,
+          charge_id: chargeId,
+          recipient_id: fixture.recipientId,
+          payment_date: `${expectedReleaseOn}T03:00:00Z`,
+          type: "credit",
+        },
+        {
+          id: 2,
+          status,
+          amount: platformCents,
+          fee: platformFeeCents,
+          anticipation_fee: 4,
+          installment: 1,
+          charge_id: chargeId,
+          recipient_id: config.platformRecipientId,
+          payment_date: `${expectedReleaseOn}T03:00:00Z`,
+          type: "credit",
+        },
+      ]);
+    }
+    setPayables("waiting_funds", 31);
+    await card.runDueCheck();
+    const [first] = await settlementOf(fixture.siteId);
+    expect(first).toMatchObject({
+      state: "ANTICIPATED",
+      coupleFeeCents: 0,
+      // Three cents more anticipation than priced: the couple nets V − 3.
+      coupleNetCents: (payment.recipientNetCents ?? 0) - 3,
+      platformAmountCents: platformCents,
+      platformFeeCents: 31,
+      platformAnticipationFeeCents: 4,
+    });
+    expect(first.feesObservedAt).toBeInstanceOf(Date);
+    // Copied from the quote, priced on the real schedule of its day.
+    const predicted = first.predictedAnticipationDays ?? [];
+    expect(predicted.length).toBeGreaterThan(0);
+    expect(predicted.every((days, index) => days >= 30 * (index + 1) - 2)).toBe(
+      true,
+    );
+    // A later read with other fees never overwrites the first measurement.
+    setPayables("paid", 99);
+    await card.runDueCheck();
+    const [released] = await settlementOf(fixture.siteId);
+    expect(released).toMatchObject({
+      state: "RELEASED",
+      platformFeeCents: 31,
+      feesObservedAt: first.feesObservedAt,
+    });
     await app.close();
   });
 
@@ -1780,4 +1911,164 @@ describe("non-anticipated card installments over time on PostgreSQL", () => {
 // Keep the shared database tidy enough for repeated local runs.
 afterAll(async () => {
   await connection?.db.execute(sql`SELECT 1`);
+});
+
+/**
+ * A card check driven directly on PostgreSQL with a scripted Pagar.me: the
+ * couple payables are set per step, the platform read fails or answers.
+ */
+async function feeRetryHarness(options: { platform: boolean }) {
+  const card = await creditedCard();
+  await card.app.close();
+  const { payment, expectedReleaseOn } = card;
+  const coupleCents =
+    (payment.recipientNetCents ?? 0) + (payment.anticipationCents ?? 0);
+  const state = {
+    clock: firstCardSettlementCheckAt(expectedReleaseOn),
+    couple: { status: "waiting_funds", paymentOn: expectedReleaseOn },
+    platformFails: true,
+  };
+  const listPayables = vi.fn(async (recipientId: string) => {
+    if (recipientId === config.platformRecipientId) {
+      if (state.platformFails) throw new TypeError("unrecognized payables");
+      return [];
+    }
+    return [
+      {
+        id: "1",
+        recipientId,
+        type: "credit",
+        status: state.couple.status,
+        amountCents: coupleCents,
+        feeCents: 0,
+        anticipationFeeCents: payment.anticipationCents ?? 0,
+        installment: 1,
+        chargeId: card.chargeId,
+        paymentDate: `${state.couple.paymentOn}T03:00:00.000Z`,
+      },
+    ];
+  });
+  const events: CardSettlementFeeEvent[] = [];
+  function processor(platformRecipientId: string | undefined) {
+    return createCardSettlementProcessor({
+      store: createCardSettlementStore(database(), {
+        environment: "sandbox",
+        instanceId: "fee-retry",
+      }),
+      payables: { listPayables },
+      alertsEnabled: false,
+      now: () => state.clock,
+      observe: () => {},
+      observeFees: (event) => events.push(event),
+      ...(platformRecipientId ? { platformRecipientId } : {}),
+    });
+  }
+  const check = processor(
+    options.platform ? config.platformRecipientId : undefined,
+  );
+  async function run(at: Date, using = check) {
+    state.clock = at;
+    await using.nextDueAt();
+    return using.processNext();
+  }
+  async function row() {
+    return (await settlementOf(card.fixture.siteId))[0];
+  }
+  return { card, state, listPayables, events, processor, check, run, row };
+}
+
+describe("card fee measurement retries on PostgreSQL", () => {
+  it("clears a pending fee retry once the charge was denied anticipation, so the row is not claimed again", async () => {
+    await parkCheckQueues();
+    const h = await feeRetryHarness({ platform: true });
+    const { expectedReleaseOn } = h.card;
+    // 10:00 on the expected day: anticipated, the platform read fails.
+    expect(await h.run(h.state.clock)).toEqual({ kind: "OBSERVED" });
+    expect(await h.row()).toMatchObject({
+      state: "ANTICIPATED",
+      feeReadAttempts: 0,
+    });
+    // The payable moves 10 days out: two late reads, then the denial.
+    h.state.couple.paymentOn = civilDaysAfter(expectedReleaseOn, 10);
+    for (const expected of ["SCHEDULED", "NOT_ANTICIPATED"]) {
+      const { nextCheckAt } = await h.row();
+      await h.run(nextCheckAt as Date);
+      expect((await h.row()).state).toBe(expected);
+    }
+    const denied = await h.row();
+    expect(denied.feeRetryAt).toBeInstanceOf(Date);
+    // Paid early: the due retry classifies RELEASED and must skip.
+    h.state.couple.status = "paid";
+    const retryAt = new Date(
+      Math.max(
+        (denied.feeRetryAt as Date).getTime(),
+        (denied.lastCheckedAt as Date).getTime(),
+      ) + 1_000,
+    );
+    expect(retryAt.getTime()).toBeLessThan(
+      (denied.nextCheckAt as Date).getTime(),
+    );
+    expect(await h.run(retryAt)).toEqual({ kind: "OBSERVED" });
+    const after = await h.row();
+    expect(after).toMatchObject({
+      state: "NOT_ANTICIPATED",
+      feeRetryAt: null,
+      feesObservedAt: null,
+    });
+    const reads = h.listPayables.mock.calls.length;
+    expect(await h.run(retryAt)).toEqual({ kind: "IDLE" });
+    expect(h.listPayables).toHaveBeenCalledTimes(reads);
+  });
+
+  it("stops claiming a row for fee retries once the retry budget is spent, with one exhausted event", async () => {
+    await parkCheckQueues();
+    const h = await feeRetryHarness({ platform: true });
+    // Paid on the first read: RELEASED, and the platform read fails.
+    h.state.couple.status = "paid";
+    await h.run(h.state.clock);
+    expect(await h.row()).toMatchObject({
+      state: "RELEASED",
+      nextCheckAt: null,
+      feeReadAttempts: 0,
+    });
+    for (let retry = 1; retry <= 3; retry++) {
+      const { feeRetryAt } = await h.row();
+      expect(feeRetryAt).toBeInstanceOf(Date);
+      expect(await h.run(feeRetryAt as Date)).toEqual({ kind: "OBSERVED" });
+      expect((await h.row()).feeReadAttempts).toBe(retry);
+    }
+    const exhausted = await h.row();
+    expect(exhausted).toMatchObject({
+      state: "RELEASED",
+      feeRetryAt: null,
+      feesObservedAt: null,
+    });
+    const results = h.events
+      .filter((event) => event.event === "card_settlement_fee_read_failed")
+      .map((event) => ("result" in event ? event.result : null));
+    expect(results).toEqual([
+      "retry_scheduled",
+      "retry_scheduled",
+      "retry_scheduled",
+      "exhausted",
+    ]);
+    const reads = h.listPayables.mock.calls.length;
+    expect(
+      await h.run(new Date(h.state.clock.getTime() + 24 * 3_600_000)),
+    ).toEqual({ kind: "IDLE" });
+    expect(h.listPayables).toHaveBeenCalledTimes(reads);
+  });
+
+  it("clears a pending fee retry when the platform recipient is no longer configured", async () => {
+    await parkCheckQueues();
+    const h = await feeRetryHarness({ platform: true });
+    await h.run(h.state.clock);
+    const pending = await h.row();
+    expect(pending.feeRetryAt).toBeInstanceOf(Date);
+    const unset = h.processor(undefined);
+    const retryAt = pending.feeRetryAt as Date;
+    expect(await h.run(retryAt, unset)).toEqual({ kind: "OBSERVED" });
+    expect((await h.row()).feeRetryAt).toBeNull();
+    expect(await h.run(retryAt, unset)).toEqual({ kind: "IDLE" });
+  });
 });

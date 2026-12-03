@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   type CardSettlementClaim,
+  type CardSettlementFeeRead,
+  type CardSettlementFeeWrite,
   type CardSettlementStore,
   type CardSettlementWrite,
   createCardSettlementCatchUp,
@@ -30,7 +32,11 @@ function payable(change: Partial<PagarmePayable> = {}): PagarmePayable {
 function harness(
   claim: Partial<CardSettlementClaim>,
   reads: Array<PagarmePayable[] | Error>,
-  options: { alertsEnabled?: boolean; at?: Date } = {},
+  options: {
+    alertsEnabled?: boolean;
+    at?: Date;
+    platformRecipientId?: string;
+  } = {},
 ) {
   let now = options.at ?? new Date("2026-12-03T13:00:00.000Z");
   let row: CardSettlementClaim = {
@@ -46,15 +52,38 @@ function harness(
     attempts: 0,
     recipientNetCents: 1_000,
     anticipationCents: 27,
+    commissionCents: 20,
+    grossCents: 1_180,
+    predictedAnticipationDays: [32],
+    feesObserved: false,
+    feeReadAttempts: 0,
+    checkDue: true,
     errorSince: null,
     leaseOwner: "lease-1",
     ...claim,
   };
-  let due: number | null = now.getTime();
+  let nextCheck: number | null = now.getTime();
+  let feeRetry: number | null = null;
+  const isDue = (at: number | null) => at !== null && at <= now.getTime();
   const writes: CardSettlementWrite[] = [];
+  const feeWrites: CardSettlementFeeWrite[] = [];
+  function recordFees(write: {
+    fees: unknown;
+    feeRead: CardSettlementFeeRead | null;
+  }) {
+    row = {
+      ...row,
+      feesObserved: row.feesObserved || write.fees !== null,
+      feeReadAttempts: write.feeRead?.attempts ?? row.feeReadAttempts,
+    };
+    if (write.fees !== null) feeRetry = null;
+    else if (write.feeRead) feeRetry = write.feeRead.retryAt?.getTime() ?? null;
+  }
   const store: CardSettlementStore = {
     claimNext: vi.fn(async () =>
-      due !== null && due <= now.getTime() ? row : null,
+      isDue(nextCheck) || isDue(feeRetry)
+        ? { ...row, checkDue: isDue(nextCheck) }
+        : null,
     ),
     write: vi.fn(async (_claim, write) => {
       writes.push(write);
@@ -64,10 +93,22 @@ function harness(
         attempts: write.attempts,
         errorSince: write.errorSince,
       };
-      due = write.nextCheckAt?.getTime() ?? null;
+      recordFees(write);
+      nextCheck = write.nextCheckAt?.getTime() ?? null;
       return true;
     }),
-    nextDueAt: vi.fn(async () => due),
+    writeFees: vi.fn(async (_claim, write) => {
+      feeWrites.push(write);
+      recordFees(write);
+      return true;
+    }),
+    nextDueAt: vi.fn(async () =>
+      [nextCheck, feeRetry].reduce<number | null>(
+        (min, at) =>
+          at === null ? min : min === null ? at : Math.min(min, at),
+        null,
+      ),
+    ),
   };
   const queue = [...reads];
   const payables = {
@@ -80,6 +121,7 @@ function harness(
   };
   const onRecipientCheckScheduled = vi.fn();
   const observe = vi.fn();
+  const observeFees = vi.fn();
   const processor = createCardSettlementProcessor({
     store,
     payables,
@@ -87,14 +129,20 @@ function harness(
     now: () => now,
     onRecipientCheckScheduled,
     observe,
+    observeFees,
+    ...(options.platformRecipientId
+      ? { platformRecipientId: options.platformRecipientId }
+      : {}),
   });
   return {
     processor,
     store,
     payables,
     writes,
+    feeWrites,
     onRecipientCheckScheduled,
     observe,
+    observeFees,
     advance(to: Date) {
       now = to;
     },
@@ -271,6 +319,157 @@ describe("card settlement processor", () => {
   });
 });
 
+describe("card settlement fee measurement", () => {
+  const platform = "rp_platformRecipient1";
+  const coupleRead = (change: Partial<PagarmePayable> = {}) =>
+    payable({ amountCents: 1_027, anticipationFeeCents: 30, ...change });
+  const platformRead = (change: Partial<PagarmePayable> = {}) =>
+    payable({
+      id: "2",
+      recipientId: platform,
+      amountCents: 153,
+      feeCents: 31,
+      anticipationFeeCents: 4,
+      ...change,
+    });
+
+  it("records couple and platform fees on the first ANTICIPATED read and logs both shortfalls", async () => {
+    const { processor, payables, writes, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    expect(payables.listPayables).toHaveBeenNthCalledWith(2, platform, {
+      chargeId: "ch_fixtureCharge0001",
+    });
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      anticipationFeeCents: 30,
+      fees: {
+        coupleFeeCents: 0,
+        coupleNetCents: 997,
+        platformAmountCents: 153,
+        platformFeeCents: 31,
+        platformAnticipationFeeCents: 4,
+        predictedAnticipationDays: [32],
+      },
+    });
+    expect(observeFees.mock.calls.map(([event]) => event)).toEqual([
+      {
+        level: "warn",
+        event: "card_settlement_couple_shortfall",
+        operation: "processNext",
+        siteId: "site-1",
+        paymentId: "payment-1",
+        shortfallCents: 3,
+        anticipationDays: [32],
+        predictedAnticipationDays: [32],
+      },
+      {
+        level: "warn",
+        event: "card_settlement_platform_shortfall",
+        operation: "processNext",
+        siteId: "site-1",
+        paymentId: "payment-1",
+        shortfallCents: 1,
+        anticipationDays: [32],
+        predictedAnticipationDays: [32],
+      },
+    ]);
+  });
+
+  it("logs no shortfall when the couple and the platform net what was promised", async () => {
+    // Priced on the real schedule: C = 1030 carries 30 of anticipation.
+    const { processor, writes, observeFees } = harness(
+      { anticipationCents: 30, grossCents: 1_184 },
+      [
+        [coupleRead({ amountCents: 1_030, anticipationFeeCents: 30 })],
+        [platformRead({ amountCents: 154 })],
+      ],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(writes[0].fees).toMatchObject({
+      coupleNetCents: 1_000,
+      platformAmountCents: 154,
+    });
+    expect(observeFees).not.toHaveBeenCalled();
+  });
+
+  it("keeps the state when the platform read fails and measures again on the next valid read", async () => {
+    const { processor, writes, observeFees, advance } = harness(
+      {},
+      [
+        [coupleRead()],
+        new PagarmeUnknownOutcomeError("server", 503),
+        [coupleRead({ status: "paid" })],
+        [platformRead({ status: "paid" })],
+      ],
+      { platformRecipientId: platform },
+    );
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      attempts: 1,
+      lastErrorCode: null,
+      errorSince: null,
+      fees: null,
+    });
+    // The failure is reported (no amounts) and a fee-only retry scheduled.
+    expect(observeFees).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: "card_settlement_fee_read_failed",
+        errorCode: "PROVIDER_READ_UNAVAILABLE",
+        result: "retry_scheduled",
+      }),
+    );
+    advance(new Date("2026-12-03T21:00:00.000Z"));
+    await processor.nextDueAt();
+    await processor.processNext();
+    expect(writes[1]).toMatchObject({
+      state: "RELEASED",
+      fees: { coupleNetCents: 997, platformAmountCents: 153 },
+    });
+  });
+
+  it("measures only once, and never on a late or denied read", async () => {
+    const observed = harness({ feesObserved: true }, [[coupleRead()]], {
+      platformRecipientId: platform,
+    });
+    await observed.processor.processNext();
+    expect(observed.payables.listPayables).toHaveBeenCalledTimes(1);
+    expect(observed.writes[0].fees).toBeNull();
+    const late = harness(
+      {},
+      [[coupleRead({ paymentDate: "2027-01-04T03:00:00.000Z" })]],
+      { platformRecipientId: platform },
+    );
+    await late.processor.processNext();
+    expect(late.writes[0]).toMatchObject({ state: "SCHEDULED", fees: null });
+    expect(late.payables.listPayables).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs the reference days for a legacy quote without predicted days", async () => {
+    const { processor, writes, observeFees } = harness(
+      { predictedAnticipationDays: null, grossCents: 1_181 },
+      [
+        [coupleRead()],
+        [platformRead({ amountCents: 154, anticipationFeeCents: 3 })],
+      ],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(writes[0].fees?.predictedAnticipationDays).toBeNull();
+    expect(observeFees).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: "card_settlement_couple_shortfall",
+        predictedAnticipationDays: [28],
+      }),
+    );
+  });
+});
+
 describe("card settlement catch-up sweep", () => {
   it("sweeps again rescanAfterMs after a success, and still retries a failure", async () => {
     const t0 = new Date("2026-12-03T13:00:00.000Z").getTime();
@@ -365,5 +564,286 @@ describe("card settlement catch-up sweep", () => {
     });
     // A check moved earlier may now be due.
     expect(onInserted).toHaveBeenCalledOnce();
+  });
+});
+
+describe("card settlement fee read failures and retries", () => {
+  const platform = "rp_platformRecipient1";
+  const coupleRead = (change: Partial<PagarmePayable> = {}) =>
+    payable({ amountCents: 1_027, anticipationFeeCents: 30, ...change });
+  const platformRead = (change: Partial<PagarmePayable> = {}) =>
+    payable({
+      id: "2",
+      recipientId: platform,
+      amountCents: 153,
+      feeCents: 31,
+      anticipationFeeCents: 4,
+      ...change,
+    });
+  const released = {
+    state: "ANTICIPATED" as const,
+    attempts: 1,
+  };
+  const paidAt = new Date("2026-12-03T21:00:00.000Z");
+  const failedEvents = (calls: unknown[][]) =>
+    calls
+      .map(([event]) => event as { event: string })
+      .filter((event) => event.event === "card_settlement_fee_read_failed");
+
+  it("reports a platform read that fails on RELEASED, retries it 3 h later and records the fees", async () => {
+    const { processor, payables, writes, feeWrites, observeFees, advance } =
+      harness(
+        released,
+        [
+          [coupleRead({ status: "paid" })],
+          new PagarmeUnknownOutcomeError("server", 503),
+          [coupleRead({ status: "paid" })],
+          [platformRead({ status: "paid" })],
+        ],
+        { platformRecipientId: platform, at: paidAt },
+      );
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    expect(writes[0]).toMatchObject({
+      state: "RELEASED",
+      nextCheckAt: null,
+      fees: null,
+      // A normal check does not spend the retry budget.
+      feeRead: {
+        attempts: 0,
+        retryAt: new Date("2026-12-04T00:00:00.000Z"),
+      },
+    });
+    expect(failedEvents(observeFees.mock.calls)).toEqual([
+      {
+        level: "warn",
+        event: "card_settlement_fee_read_failed",
+        operation: "processNext",
+        siteId: "site-1",
+        paymentId: "payment-1",
+        errorCode: "PROVIDER_READ_UNAVAILABLE",
+        result: "retry_scheduled",
+        count: 0,
+      },
+    ]);
+    advance(new Date("2026-12-04T00:00:00.000Z"));
+    await processor.nextDueAt();
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    // A fee-only read: the RELEASED state is never written again.
+    expect(writes).toHaveLength(1);
+    expect(feeWrites[0]).toMatchObject({
+      fees: { coupleNetCents: 997, platformAmountCents: 153 },
+    });
+    expect(payables.listPayables).toHaveBeenCalledTimes(4);
+    await processor.nextDueAt();
+    expect(await processor.processNext()).toEqual({ kind: "IDLE" });
+  });
+
+  it("stops after three retries with one final exhausted event", async () => {
+    const reads: Array<PagarmePayable[] | Error> = [
+      [coupleRead({ status: "paid" })],
+      [],
+    ];
+    for (let retry = 0; retry < 3; retry++)
+      reads.push([coupleRead({ status: "paid" })], []);
+    const { processor, payables, feeWrites, observeFees, advance } = harness(
+      released,
+      reads,
+      { platformRecipientId: platform, at: paidAt },
+    );
+    await processor.processNext();
+    for (let retry = 1; retry <= 3; retry++) {
+      advance(new Date(paidAt.getTime() + retry * 3 * 3_600_000));
+      await processor.nextDueAt();
+      expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    }
+    expect(feeWrites.at(-1)).toMatchObject({
+      fees: null,
+      feeRead: { attempts: 3, retryAt: null },
+    });
+    const events = failedEvents(observeFees.mock.calls) as unknown as {
+      result: string;
+      errorCode: string;
+    }[];
+    expect(events.map((event) => event.result)).toEqual([
+      "retry_scheduled",
+      "retry_scheduled",
+      "retry_scheduled",
+      "exhausted",
+    ]);
+    expect(
+      events.every((event) => event.errorCode === "PAYABLES_UNRECOGNIZED"),
+    ).toBe(true);
+    advance(new Date(paidAt.getTime() + 30 * 3_600_000));
+    await processor.nextDueAt();
+    expect(await processor.processNext()).toEqual({ kind: "IDLE" });
+    expect(payables.listPayables).toHaveBeenCalledTimes(8);
+  });
+
+  it("treats platform payables that do not add up to G − C as incomplete", async () => {
+    const { writes, processor, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead({ amountCents: 100 })]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      fees: null,
+      feeRead: { attempts: 0 },
+    });
+    expect(failedEvents(observeFees.mock.calls)).toEqual([
+      expect.objectContaining({ errorCode: "PAYABLES_INCOMPLETE" }),
+    ]);
+  });
+
+  it("never measures a charge that was not anticipated", async () => {
+    const { processor, payables, writes } = harness(
+      { state: "NOT_ANTICIPATED", attempts: 3 },
+      [[coupleRead({ status: "paid" })]],
+      { platformRecipientId: platform, at: paidAt },
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "RELEASED",
+      fees: null,
+      feeRead: null,
+    });
+    expect(payables.listPayables).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a missing platform recipient once per process", async () => {
+    const { processor, observeFees, advance } = harness(
+      {},
+      [[coupleRead()], [coupleRead({ status: "paid" })]],
+      { at: new Date("2026-12-03T13:00:00.000Z") },
+    );
+    await processor.processNext();
+    advance(paidAt);
+    await processor.nextDueAt();
+    await processor.processNext();
+    expect(failedEvents(observeFees.mock.calls)).toEqual([
+      {
+        level: "warn",
+        event: "card_settlement_fee_read_failed",
+        operation: "processNext",
+        siteId: "site-1",
+        paymentId: "payment-1",
+        errorCode: "PLATFORM_RECIPIENT_UNSET",
+        result: "disabled",
+      },
+    ]);
+  });
+
+  it("alerts when the platform anticipation measured exceeds the modelled one", async () => {
+    const { processor, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead({ anticipationFeeCents: 6 })]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    // Modelled: round((153 − 31) · 2.72% · 32/30) = round(3.54) = 4.
+    expect(observeFees).toHaveBeenCalledWith({
+      level: "warn",
+      event: "card_settlement_platform_anticipation_above_model",
+      operation: "processNext",
+      siteId: "site-1",
+      paymentId: "payment-1",
+      modelledCents: 4,
+      measuredCents: 6,
+      predictedAnticipationDays: [32],
+    });
+  });
+
+  it("never alerts on a legacy order without predicted days (the 30·i − 2 reference is below the real days)", async () => {
+    // Reference model: round((153 − 31) · 2.72% · 28/30) = 3 < 4 measured.
+    const { processor, observeFees } = harness(
+      { predictedAnticipationDays: null },
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(
+      observeFees.mock.calls.some(
+        ([event]) =>
+          event.event === "card_settlement_platform_anticipation_above_model",
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps a valid state read when the fee measurement throws, and reports it as a failed fee read", async () => {
+    // Seven predicted days make the model throw (it allows 1x to 6x).
+    const { processor, writes, observeFees } = harness(
+      { predictedAnticipationDays: [32, 60, 88, 118, 148, 179, 209] },
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      attempts: 1,
+      lastErrorCode: null,
+      errorSince: null,
+      fees: null,
+      feeRead: { attempts: 0 },
+    });
+    expect(observeFees).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "card_settlement_fee_read_failed",
+        result: "retry_scheduled",
+      }),
+    );
+  });
+
+  it("spends the retry budget on retry reads only, not on normal checks", async () => {
+    // Platform read fails on the ANTICIPATED read and on the RELEASED read.
+    const { processor, writes, observeFees, advance } = harness(
+      {},
+      [[coupleRead()], [], [coupleRead({ status: "paid" })], []],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    advance(paidAt);
+    await processor.nextDueAt();
+    await processor.processNext();
+    expect(writes.map((write) => write.feeRead?.attempts)).toEqual([0, 0]);
+    expect(writes[1]).toMatchObject({
+      state: "RELEASED",
+      feeRead: { retryAt: new Date("2026-12-04T00:00:00.000Z") },
+    });
+    expect(
+      failedEvents(observeFees.mock.calls).map(
+        (event) => (event as unknown as { result: string }).result,
+      ),
+    ).toEqual(["retry_scheduled", "retry_scheduled"]);
+  });
+
+  it("reports exhaustion once: a later normal check failure stays quiet", async () => {
+    const { processor, writes, observeFees } = harness(
+      { feeReadAttempts: 3 },
+      [[coupleRead()], []],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      fees: null,
+      feeRead: null,
+    });
+    expect(failedEvents(observeFees.mock.calls)).toEqual([]);
+  });
+
+  it("does not alert when the platform anticipation matches the model", async () => {
+    const { processor, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(
+      observeFees.mock.calls.some(
+        ([event]) =>
+          event.event === "card_settlement_platform_anticipation_above_model",
+      ),
+    ).toBe(false);
   });
 });

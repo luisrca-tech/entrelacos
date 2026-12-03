@@ -254,6 +254,7 @@ export function createGiftPaymentComposition(
   const cardSettlements = createCardSettlementProcessor({
     store: createCardSettlementStore(db, { environment, instanceId }),
     payables: recipients,
+    platformRecipientId: config.platformRecipientId,
     alertsEnabled,
     now,
     onRecipientCheckScheduled: () => anticipationChecks.markDue(),

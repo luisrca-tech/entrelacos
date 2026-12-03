@@ -17,10 +17,48 @@ How the API takes guest payments through Pagar.me v5, what the operator configur
 
 Pagar.me v5 sends no payable or anticipation webhook, so the payment worker loop checks them on a schedule (no extra cron or service). Two queues share the loop and its `nextDueAt`:
 
-- `gift_card_settlement`: one row per credited card charge, created in the transaction that posts the credit (in a savepoint: a failure never undoes the credit, and a catch-up sweep adds missing rows on the worker's first cycle, then again no sooner than 6 h after a success or 10 min after a failure, as the loop wakes up). `expected_release_on` is the São Paulo capture date + 2 business days (Mon–Fri, no holidays). The first read is `GET /payables?recipient_id=&charge_id=&size=100` at 10:00 (São Paulo) on that date. All couple payables dated on or before it plus 1 business day (holiday tolerance): `ANTICIPATED`, read again at 18:00 on the latest payment date to confirm `paid` (`RELEASED`). Any payable later than that, still late after 2 more business-day reads: `NOT_ANTICIPATED`, alert `ANTICIPATION_DENIED` (`details.reason = PAYABLE_NOT_ANTICIPATED`) and a recipient check. Provider errors back off 1 h, 6 h, then 24 h; 7 days without a valid read alert `CHECK_UNAVAILABLE`.
+- `gift_card_settlement`: one row per credited card charge, created in the transaction that posts the credit (in a savepoint: a failure never undoes the credit, and a catch-up sweep adds missing rows on the worker's first cycle, then again no sooner than 6 h after a success or 10 min after a failure, as the loop wakes up). `expected_release_on` is the São Paulo capture date + 2 business days (Mon–Fri outside the national bank holidays of `settlementCalendar.ts`; municipal holidays are covered by the 1-day tolerance). The first read is `GET /payables?recipient_id=&charge_id=&size=100` at 10:00 (São Paulo) on that date. All couple payables dated on or before it plus 1 business day (holiday tolerance): `ANTICIPATED`, read again at 18:00 on the latest payment date to confirm `paid` (`RELEASED`). Any payable later than that, still late after 2 more business-day reads: `NOT_ANTICIPATED`, alert `ANTICIPATION_DENIED` (`details.reason = PAYABLE_NOT_ANTICIPATED`) and a recipient check. Provider errors back off 1 h, 6 h, then 24 h; 7 days without a valid read alert `CHECK_UNAVAILABLE`.
 - `receiving_anticipation_check`: one row per Pagar.me account, due 5 minutes after the recipient is created or reconciled and again on each `recipient.updated`. It expects `automatic_anticipation_settings` = enabled, type `1025`, delay `1`, volume 100% (or absent). The PATCH is re-sent (retries at 1 h, 6 h, 24 h) only when our own PATCH failed; any other divergence is `MISMATCH` with `reason = RECIPIENT_SETTINGS_MISMATCH` and nothing is sent.
 
 Alerts open only with `CARD_SETTLEMENT_ALERTS_ENABLED=true`, at most one open per environment, kind and charge (or recipient). The tables hold only ids, amounts, dates, statuses and settings.
+
+### Real card fees
+
+The first `ANTICIPATED` or `RELEASED` read of a charge, when the amounts are final, also reads `GET /payables?recipient_id={PAGARME_PLATFORM_RECIPIENT_ID}&charge_id=` with the same client and records, once (migration `0035_card_settlement_fees.sql`, nullable columns, no backfill):
+
+| Column | Content |
+|---|---|
+| `couple_fee_cents` | Σ `fee` of the couple payables |
+| `couple_net_cents` | Σ (`amount` − `fee` − `anticipation_fee`) of the couple payables |
+| `platform_amount_cents`, `platform_fee_cents`, `platform_anticipation_fee_cents` | The platform payables of the same charge |
+| `predicted_anticipation_days` | `days_i` frozen with the quote (null for a legacy quote: 30·i − 2) |
+| `fees_observed_at` | When they were recorded |
+
+`anticipation_fee_cents` stays the couple's anticipation, and the couple net subtracts it only when the couple payables total `V + A` (a payable already net of the anticipation totals `V`). The platform fees are recorded only when its payables add up to its whole split (`G − C`). A failed, unrecognized or incomplete platform read records nothing, never changes the release state and emits `card_settlement_fee_read_failed` (code and attempt); a measurement-only read follows 3 h later, up to 3 retries (`fee_read_attempts`, `fee_retry_at`), even after `RELEASED`. An unset `PAGARME_PLATFORM_RECIPIENT_ID` is reported once per process with `PLATFORM_RECIPIENT_UNSET`. `NOT_ANTICIPATED` charges have no anticipation to measure and are never measured.
+
+`card_settlement_platform_anticipation_above_model` warns when the platform's measured anticipation fee exceeds the modelled one (pricing takes it on the MDR-net base, as the CET table does), with both values in cents.
+
+Deploy order: apply migration `0035_card_settlement_fees.sql` before the API, because the new check reads the new columns.
+
+Two structured warnings carry only the payment id, the shortfall in cents and the anticipation days implied by the couple's `anticipation_fee` against the days priced with the quote:
+
+- `card_settlement_couple_shortfall` when `couple_net_cents` < the nominal (Σ `recipientSplitCents`);
+- `card_settlement_platform_shortfall` when `platform_amount − platform_fee − platform_anticipation_fee − 99` < the commission. Assumption: the R$ 0.99 fixed fees do not show on the payables.
+
+Charges where the couple netted less than promised:
+
+```sql
+SELECT s.payment_id, s.expected_release_on, s.installments,
+       p.recipient_net_cents AS predicted_couple_net, s.couple_net_cents,
+       s.anticipation_fee_cents, s.couple_fee_cents,
+       s.platform_amount_cents, s.platform_fee_cents, s.platform_anticipation_fee_cents,
+       s.predicted_anticipation_days
+FROM gift_card_settlement s JOIN gift_payment_record p ON p.id = s.payment_id
+WHERE s.fees_observed_at IS NOT NULL
+  AND s.couple_net_cents < p.recipient_net_cents;
+```
+
+To confirm on the first real reads: whether the anticipation discount comes in `anticipation_fee` or in `fee` on a type 1025 payable (both are recorded), and whether the payable carries the original due date (if so, add it to `installments` as `originalPaymentOn`).
 
 ## Webhook setup
 

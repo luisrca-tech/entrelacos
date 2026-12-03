@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { modelCardSettlementNets } from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import {
   giftCardSettlement,
@@ -7,12 +8,16 @@ import {
 import { sql } from "drizzle-orm";
 import {
   CARD_SETTLEMENT_UNAVAILABLE_AFTER_MS,
+  type CardSettlementClassification,
   type CardSettlementInstallment,
   type CardSettlementState,
   cardSettlementErrorDelayMs,
+  cardSettlementShortfalls,
   classifyCardSettlement,
   expectedCardReleaseOn,
   firstCardSettlementCheckAt,
+  impliedAnticipationDays,
+  summarizePlatformPayables,
 } from "./cardSettlementCheck";
 import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import {
@@ -256,9 +261,93 @@ export interface CardSettlementClaim {
   attempts: number;
   recipientNetCents: number;
   anticipationCents: number;
+  /** `gift_payment_record.commission_cents`; null when not recorded. */
+  commissionCents: number | null;
+  /** `gift_payment_record.gross_cents` (G); null when not recorded. */
+  grossCents: number | null;
+  /** `days_i` frozen with the quote; null for a legacy quote. */
+  predictedAnticipationDays: number[] | null;
+  /** The fees were already recorded: they are measured only once. */
+  feesObserved: boolean;
+  /** Failed measurement-only retries so far (`fee_read_attempts`). */
+  feeReadAttempts: number;
+  /** False when claimed only for a measurement-only fee retry. */
+  checkDue: boolean;
   errorSince: Date | null;
   leaseOwner: string;
 }
+
+/** Real fees of a charge, recorded once (no personal data). */
+export interface CardSettlementFees {
+  coupleFeeCents: number;
+  coupleNetCents: number;
+  platformAmountCents: number;
+  platformFeeCents: number;
+  platformAnticipationFeeCents: number;
+  predictedAnticipationDays: number[] | null;
+}
+
+/** Fee measurement events; only an opaque id, codes, cents and days. */
+export type CardSettlementFeeEvent =
+  | {
+      level: "warn";
+      event:
+        | "card_settlement_couple_shortfall"
+        | "card_settlement_platform_shortfall";
+      operation: "processNext";
+      siteId: string;
+      paymentId: string;
+      shortfallCents: number;
+      /** Days implied by the anticipation fee Pagar.me charged. */
+      anticipationDays: number[];
+      /** Days priced with the quote (30·i − 2 for a legacy quote). */
+      predictedAnticipationDays: number[];
+    }
+  | {
+      level: "warn";
+      event: "card_settlement_fee_read_failed";
+      operation: "processNext";
+      siteId: string;
+      paymentId: string;
+      errorCode: CardSettlementFeeReadFailure | "PLATFORM_RECIPIENT_UNSET";
+      /** `retry_scheduled`, `exhausted`, or `disabled` (no platform id). */
+      result: "retry_scheduled" | "exhausted" | "disabled";
+      /** Retry reads already spent (normal checks spend none). */
+      count?: number;
+    }
+  | {
+      level: "warn";
+      event: "card_settlement_platform_anticipation_above_model";
+      operation: "processNext";
+      siteId: string;
+      paymentId: string;
+      modelledCents: number;
+      measuredCents: number;
+      predictedAnticipationDays: number[];
+    };
+
+export type CardSettlementFeeReadFailure =
+  | "PROVIDER_READ_REJECTED"
+  | "PROVIDER_READ_UNAVAILABLE"
+  | "PAYABLES_UNRECOGNIZED"
+  | "PAYABLES_INCOMPLETE";
+
+/** A failed fee read and the measurement-only retry it schedules. */
+export interface CardSettlementFeeRead {
+  attempts: number;
+  /** Null once the retries are exhausted. */
+  retryAt: Date | null;
+}
+
+/** What a measurement-only read writes: never the release state. */
+export interface CardSettlementFeeWrite {
+  fees: CardSettlementFees | null;
+  feeRead: CardSettlementFeeRead | null;
+}
+
+/** Measurement-only retries after a failed fee read, 3 h apart. */
+export const CARD_SETTLEMENT_FEE_READ_RETRIES = 3;
+const FEE_RETRY_DELAY_MS = 3 * 3_600_000;
 
 export type CardSettlementAlertReason =
   | "PAYABLE_NOT_ANTICIPATED"
@@ -282,6 +371,10 @@ export interface CardSettlementWrite {
     latestPaymentOn?: string;
   } | null;
   scheduleRecipientCheck: boolean;
+  /** Written only while no fees are stored yet. */
+  fees: CardSettlementFees | null;
+  /** Set when the fee read failed: attempts and the next fee-only read. */
+  feeRead: CardSettlementFeeRead | null;
 }
 
 export interface CardSettlementStore {
@@ -290,6 +383,12 @@ export interface CardSettlementStore {
   write(
     claim: CardSettlementClaim,
     write: CardSettlementWrite,
+    now: Date,
+  ): Promise<boolean>;
+  /** Measurement-only write; false when the lease was lost. */
+  writeFees(
+    claim: CardSettlementClaim,
+    write: CardSettlementFeeWrite,
     now: Date,
   ): Promise<boolean>;
   nextDueAt(): Promise<number | null>;
@@ -303,11 +402,44 @@ function date(value: unknown): Date | null {
   return parsed;
 }
 
+/** A stored `anticipationDays` list, or null when absent or malformed. */
+function anticipationDays(value: unknown): number[] | null {
+  return Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= 12 &&
+    value.every((day) => Number.isSafeInteger(day) && day >= 0)
+    ? (value as number[])
+    : null;
+}
+
 function civilDate(value: unknown): string {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
     throw new Error("Card settlement row is invalid");
   return value;
+}
+
+/** Records measured fees once, or a failed read and its fee-only retry. */
+async function applyFeeWrite(
+  tx: Executor,
+  id: string,
+  write: CardSettlementFeeWrite,
+  at: string,
+) {
+  const { fees, feeRead } = write;
+  if (fees)
+    await tx.execute(sql`UPDATE ${giftCardSettlement}
+      SET couple_fee_cents = ${fees.coupleFeeCents}, couple_net_cents = ${fees.coupleNetCents},
+        platform_amount_cents = ${fees.platformAmountCents}, platform_fee_cents = ${fees.platformFeeCents},
+        platform_anticipation_fee_cents = ${fees.platformAnticipationFeeCents},
+        predicted_anticipation_days = ${fees.predictedAnticipationDays === null ? null : `{${fees.predictedAnticipationDays.join(",")}}`}::integer[],
+        fees_observed_at = ${at}::timestamptz, fee_retry_at = NULL
+      WHERE id = ${id} AND fees_observed_at IS NULL`);
+  else if (feeRead)
+    await tx.execute(sql`UPDATE ${giftCardSettlement}
+      SET fee_read_attempts = ${feeRead.attempts},
+        fee_retry_at = ${feeRead.retryAt?.toISOString() ?? null}::timestamptz
+      WHERE id = ${id} AND fees_observed_at IS NULL`);
 }
 
 export function createCardSettlementStore(
@@ -326,9 +458,11 @@ export function createCardSettlementStore(
         FROM ${giftPaymentRecord} p
         WHERE s.id = (
           SELECT c.id FROM ${giftCardSettlement} c
-          WHERE c.environment = ${environment} AND c.next_check_at IS NOT NULL AND c.next_check_at <= ${at}::timestamptz
+          WHERE c.environment = ${environment}
+            AND (c.next_check_at <= ${at}::timestamptz
+              OR (c.fee_retry_at <= ${at}::timestamptz AND c.fees_observed_at IS NULL))
             AND (c.lease_expires_at IS NULL OR c.lease_expires_at <= ${at}::timestamptz)
-          ORDER BY c.next_check_at, c.id
+          ORDER BY LEAST(c.next_check_at, c.fee_retry_at), c.id
           LIMIT 1 FOR UPDATE SKIP LOCKED)
           AND p.id = s.payment_id AND p.site_id = s.site_id AND p.account_id = s.account_id
           AND p.environment = s.environment
@@ -336,7 +470,15 @@ export function createCardSettlementStore(
           s.payment_id AS "paymentId", s.charge_reference AS "chargeReference",
           s.recipient_reference AS "recipientReference", s.state,
           s.expected_release_on::text AS "expectedReleaseOn", s.attempts, s.error_since AS "errorSince",
-          p.recipient_net_cents AS "recipientNetCents", COALESCE(p.anticipation_cents, 0) AS "anticipationCents"`);
+          p.recipient_net_cents AS "recipientNetCents", COALESCE(p.anticipation_cents, 0) AS "anticipationCents",
+          p.commission_cents AS "commissionCents", p.gross_cents AS "grossCents",
+          s.fees_observed_at IS NOT NULL AS "feesObserved", COALESCE(s.fee_read_attempts, 0) AS "feeReadAttempts",
+          COALESCE(s.next_check_at <= ${at}::timestamptz, false) AS "checkDue",
+          (SELECT q.snapshot->'settlement'->'anticipationDays' FROM gift_order o
+            JOIN gift_quote_record q ON q.site_id = o.site_id AND q.account_id = o.account_id
+              AND q.environment = o.environment AND q.id = o.quote_id
+            WHERE o.site_id = p.site_id AND o.account_id = p.account_id AND o.environment = p.environment
+              AND o.id = p.order_id) AS "predictedAnticipationDays"`);
       const row = result.rows[0];
       if (!row) return null;
       return {
@@ -352,6 +494,15 @@ export function createCardSettlementStore(
         attempts: Number(row.attempts),
         recipientNetCents: Number(row.recipientNetCents),
         anticipationCents: Number(row.anticipationCents),
+        commissionCents:
+          row.commissionCents === null ? null : Number(row.commissionCents),
+        grossCents: row.grossCents === null ? null : Number(row.grossCents),
+        feeReadAttempts: Number(row.feeReadAttempts),
+        checkDue: row.checkDue === true,
+        predictedAnticipationDays: anticipationDays(
+          row.predictedAnticipationDays,
+        ),
+        feesObserved: row.feesObserved === true,
         errorSince: date(row.errorSince),
         leaseOwner: owner,
       };
@@ -371,6 +522,7 @@ export function createCardSettlementStore(
             lease_owner = NULL, lease_expires_at = NULL, updated_at = ${at}::timestamptz
           WHERE id = ${claim.id} AND lease_owner = ${claim.leaseOwner} RETURNING id`);
         if (updated.rows.length !== 1) return false;
+        await applyFeeWrite(tx, claim.id, write, at);
         if (write.alert)
           await insertFinancialOperatorAlert(tx, {
             kind: "ANTICIPATION_DENIED",
@@ -398,12 +550,26 @@ export function createCardSettlementStore(
         return true;
       });
     },
+    async writeFees(claim, write, now) {
+      const at = now.toISOString();
+      return db.transaction(async (tx) => {
+        const released = await tx.execute(sql`UPDATE ${giftCardSettlement}
+          SET lease_owner = NULL, lease_expires_at = NULL, updated_at = ${at}::timestamptz
+          WHERE id = ${claim.id} AND lease_owner = ${claim.leaseOwner} RETURNING id`);
+        if (released.rows.length !== 1) return false;
+        await applyFeeWrite(tx, claim.id, write, at);
+        return true;
+      });
+    },
     nextDueAt() {
-      // One MIN over the partial index; a leased row is due when its lease ends.
+      // A row is due on its next check or fee-only retry; a leased row when
+      // its lease ends. LEAST ignores a null side.
+      const dueAt = sql`LEAST(s.next_check_at, CASE WHEN s.fees_observed_at IS NULL THEN s.fee_retry_at END)`;
       return readFinancialWorkDueAt(
         db,
-        sql`GREATEST(s.next_check_at, COALESCE(s.lease_expires_at, s.next_check_at))`,
-        sql`FROM ${giftCardSettlement} s WHERE s.next_check_at IS NOT NULL AND s.environment = ${environment}`,
+        sql`GREATEST(${dueAt}, COALESCE(s.lease_expires_at, ${dueAt}))`,
+        sql`FROM ${giftCardSettlement} s WHERE s.environment = ${environment}
+          AND (s.next_check_at IS NOT NULL OR (s.fee_retry_at IS NOT NULL AND s.fees_observed_at IS NULL))`,
       );
     },
   };
@@ -418,6 +584,13 @@ function providerErrorCode(error: unknown): string {
 export interface CardSettlementProcessorOptions {
   store: CardSettlementStore;
   payables: Pick<PagarmeRecipientClient, "listPayables">;
+  /**
+   * The platform recipient (`PAGARME_PLATFORM_RECIPIENT_ID`): its payables of
+   * the charge are read once to record the real fees. Unset: no measurement.
+   */
+  platformRecipientId?: string;
+  /** Receives fee shortfalls; defaults to the structured log. */
+  observeFees?(event: CardSettlementFeeEvent): void;
   /** CARD_SETTLEMENT_ALERTS_ENABLED: off records states but opens no alert. */
   alertsEnabled: boolean;
   now(): Date;
@@ -467,17 +640,16 @@ export function createCardSettlementProcessor(
             }
           : null,
       scheduleRecipientCheck: false,
+      fees: null,
+      feeRead: null,
     };
   }
 
   function outcome(
     claim: CardSettlementClaim,
-    payables: Awaited<
-      ReturnType<CardSettlementProcessorOptions["payables"]["listPayables"]>
-    >,
+    result: CardSettlementClassification,
     now: Date,
   ): CardSettlementWrite {
-    const result = classifyCardSettlement(claim, payables, now);
     if (result.kind === "UNRECOGNIZED")
       return failure(claim, "PAYABLES_UNRECOGNIZED", now);
     const denied =
@@ -501,7 +673,257 @@ export function createCardSettlementProcessor(
             }
           : null,
       scheduleRecipientCheck: denied,
+      fees: null,
+      feeRead: null,
     };
+  }
+
+  let unsetReported = false;
+  type Measurement =
+    | { kind: "skipped"; events: CardSettlementFeeEvent[] }
+    | {
+        kind: "measured";
+        fees: CardSettlementFees;
+        events: CardSettlementFeeEvent[];
+      }
+    | { kind: "failed"; reason: CardSettlementFeeReadFailure };
+
+  /**
+   * Reads the platform payables of the charge once the amounts are final:
+   * the first ANTICIPATED or RELEASED read of a charge that was not denied
+   * anticipation. Never changes the release state.
+   */
+  async function measureFees(
+    claim: CardSettlementClaim,
+    result: CardSettlementClassification,
+  ): Promise<Measurement> {
+    const skipped: Measurement = { kind: "skipped", events: [] };
+    if (
+      claim.feesObserved ||
+      claim.state === "NOT_ANTICIPATED" ||
+      (result.kind !== "ANTICIPATED" && result.kind !== "RELEASED")
+    )
+      return skipped;
+    if (!options.platformRecipientId) {
+      if (unsetReported) return skipped;
+      unsetReported = true;
+      return {
+        kind: "skipped",
+        events: [
+          {
+            level: "warn",
+            event: "card_settlement_fee_read_failed",
+            operation: "processNext",
+            siteId: claim.siteId,
+            paymentId: claim.paymentId,
+            errorCode: "PLATFORM_RECIPIENT_UNSET",
+            result: "disabled",
+          },
+        ],
+      };
+    }
+    let platform: ReturnType<typeof summarizePlatformPayables>;
+    try {
+      platform = summarizePlatformPayables(
+        options.platformRecipientId,
+        await options.payables.listPayables(options.platformRecipientId, {
+          chargeId: claim.chargeReference,
+        }),
+      );
+    } catch (error) {
+      const code = providerErrorCode(error);
+      return {
+        kind: "failed",
+        reason:
+          code === "PAYABLES_UNRECOGNIZED" || code === "PROVIDER_READ_REJECTED"
+            ? code
+            : "PROVIDER_READ_UNAVAILABLE",
+      };
+    }
+    if (!platform) return { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" };
+    const coupleSplitCents = claim.recipientNetCents + claim.anticipationCents;
+    // Partial payables would read as a false shortfall: the platform
+    // payables must add up to its whole split, G − C.
+    if (
+      claim.grossCents !== null &&
+      platform.amountCents !== claim.grossCents - coupleSplitCents
+    )
+      return { kind: "failed", reason: "PAYABLES_INCOMPLETE" };
+    const shortfalls = cardSettlementShortfalls({
+      coupleNetCents: result.coupleNetCents,
+      nominalCents: claim.recipientNetCents,
+      platform,
+      commissionCents: claim.commissionCents,
+    });
+    const predictedAnticipationDays =
+      claim.predictedAnticipationDays ??
+      result.installments.map((_, index) => 30 * (index + 1) - 2);
+    const days = {
+      anticipationDays: impliedAnticipationDays(result.installments),
+      predictedAnticipationDays,
+    };
+    const base = {
+      level: "warn",
+      operation: "processNext",
+      siteId: claim.siteId,
+      paymentId: claim.paymentId,
+    } as const;
+    const events: CardSettlementFeeEvent[] = [];
+    for (const [event, shortfallCents] of [
+      ["card_settlement_couple_shortfall", shortfalls.coupleShortfallCents],
+      ["card_settlement_platform_shortfall", shortfalls.platformShortfallCents],
+    ] as const)
+      if (shortfallCents)
+        events.push({ ...base, event, shortfallCents, ...days });
+    // Legacy orders carry no predicted days, and their 30·i − 2 reference is
+    // below the real days: the model would alert on almost every one.
+    if (claim.grossCents !== null && claim.predictedAnticipationDays !== null) {
+      const modelledCents = modelCardSettlementNets(
+        claim.grossCents,
+        coupleSplitCents,
+        claim.predictedAnticipationDays,
+      ).platformAnticipationCents;
+      if (platform.anticipationFeeCents > modelledCents)
+        events.push({
+          ...base,
+          event: "card_settlement_platform_anticipation_above_model",
+          modelledCents,
+          measuredCents: platform.anticipationFeeCents,
+          predictedAnticipationDays,
+        });
+    }
+    return {
+      kind: "measured",
+      fees: {
+        coupleFeeCents: result.coupleFeeCents,
+        coupleNetCents: result.coupleNetCents,
+        platformAmountCents: platform.amountCents,
+        platformFeeCents: platform.feeCents,
+        platformAnticipationFeeCents: platform.anticipationFeeCents,
+        predictedAnticipationDays: claim.predictedAnticipationDays,
+      },
+      events,
+    };
+  }
+
+  /**
+   * measureFees never throws into the state check: an unexpected error is a
+   * failed fee read (reported and retried), and the state read stands.
+   */
+  async function safeMeasureFees(
+    claim: CardSettlementClaim,
+    result: CardSettlementClassification,
+  ): Promise<Measurement> {
+    try {
+      return await measureFees(claim, result);
+    } catch {
+      return { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" };
+    }
+  }
+
+  /**
+   * The fee write of a measurement and its events. Only measurement-only
+   * retries (`fromRetry`) spend the retry budget; a normal check that fails
+   * schedules a retry while budget remains and stays quiet once it is spent.
+   */
+  function feeOutcome(
+    claim: CardSettlementClaim,
+    measurement: Measurement,
+    now: Date,
+    fromRetry: boolean,
+  ): CardSettlementFeeWrite & { events: CardSettlementFeeEvent[] } {
+    if (measurement.kind === "measured")
+      return {
+        fees: measurement.fees,
+        feeRead: null,
+        events: measurement.events,
+      };
+    if (measurement.kind === "skipped")
+      return { fees: null, feeRead: null, events: measurement.events };
+    if (!fromRetry && claim.feeReadAttempts >= CARD_SETTLEMENT_FEE_READ_RETRIES)
+      return { fees: null, feeRead: null, events: [] };
+    const attempts = claim.feeReadAttempts + (fromRetry ? 1 : 0);
+    const retry = attempts < CARD_SETTLEMENT_FEE_READ_RETRIES;
+    return {
+      fees: null,
+      feeRead: {
+        attempts,
+        retryAt: retry ? new Date(now.getTime() + FEE_RETRY_DELAY_MS) : null,
+      },
+      events: [
+        {
+          level: "warn",
+          event: "card_settlement_fee_read_failed",
+          operation: "processNext",
+          siteId: claim.siteId,
+          paymentId: claim.paymentId,
+          errorCode: measurement.reason,
+          result: retry ? "retry_scheduled" : "exhausted",
+          count: attempts,
+        },
+      ],
+    };
+  }
+
+  function report(events: CardSettlementFeeEvent[]) {
+    for (const event of events)
+      try {
+        (options.observeFees ?? logObservabilityEvent)(event);
+      } catch {
+        /* Logging never changes the check. */
+      }
+  }
+
+  /** A measurement-only read: the release state is never written. */
+  async function retryFees(
+    claim: CardSettlementClaim,
+  ): Promise<{ kind: "OBSERVED" | "UNRESOLVED" }> {
+    let measurement: Measurement;
+    try {
+      const payables = await options.payables.listPayables(
+        claim.recipientReference,
+        { chargeId: claim.chargeReference },
+      );
+      const result = classifyCardSettlement(claim, payables, options.now());
+      // Not final yet (late or unrecognized): try again. A denial or a
+      // charge measured meanwhile is skipped by measureFees.
+      measurement =
+        result.kind === "UNRECOGNIZED" || result.kind === "DELAYED"
+          ? { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" }
+          : await safeMeasureFees(claim, result);
+    } catch (error) {
+      const code = providerErrorCode(error);
+      measurement = {
+        kind: "failed",
+        reason:
+          code === "PAYABLES_UNRECOGNIZED" || code === "PROVIDER_READ_REJECTED"
+            ? code
+            : "PROVIDER_READ_UNAVAILABLE",
+      };
+    }
+    const { events, ...outcome } = feeOutcome(
+      claim,
+      measurement,
+      options.now(),
+      true,
+    );
+    // A skipped retry has nothing left to measure: clear it, or the row
+    // stays due and is claimed again on every cycle.
+    const write: CardSettlementFeeWrite =
+      measurement.kind === "skipped"
+        ? {
+            fees: null,
+            feeRead: { attempts: claim.feeReadAttempts, retryAt: null },
+          }
+        : outcome;
+    try {
+      if (!(await store.writeFees(claim, write, options.now())))
+        return { kind: "UNRESOLVED" };
+    } catch {
+      return { kind: "UNRESOLVED" };
+    }
+    report(events);
+    return { kind: "OBSERVED" };
   }
 
   return {
@@ -515,13 +937,26 @@ export function createCardSettlementProcessor(
         return { kind: "CLAIM_FAILED" };
       }
       if (!claim) return { kind: "IDLE" };
+      if (!claim.checkDue) return retryFees(claim);
       let write: CardSettlementWrite;
+      let feeEvents: CardSettlementFeeEvent[] = [];
       try {
         const payables = await options.payables.listPayables(
           claim.recipientReference,
           { chargeId: claim.chargeReference },
         );
-        write = outcome(claim, payables, options.now());
+        const result = classifyCardSettlement(claim, payables, options.now());
+        write = outcome(claim, result, options.now());
+        if (write.lastErrorCode === null) {
+          const { events, ...fees } = feeOutcome(
+            claim,
+            await safeMeasureFees(claim, result),
+            options.now(),
+            false,
+          );
+          write = { ...write, ...fees };
+          feeEvents = events;
+        }
       } catch (error) {
         write = failure(claim, providerErrorCode(error), options.now());
       }
@@ -538,6 +973,7 @@ export function createCardSettlementProcessor(
         write.state,
         write.lastErrorCode,
       );
+      report(feeEvents);
       if (write.scheduleRecipientCheck) options.onRecipientCheckScheduled?.();
       return { kind: "OBSERVED" };
     },

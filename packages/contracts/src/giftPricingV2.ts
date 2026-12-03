@@ -169,7 +169,12 @@ export function modelCardSettlementNets(
   totalCents: number,
   coupleSplitCents: number,
   anticipationDays: readonly number[],
-): { coupleNetCents: number; platformNetCents: number } {
+): {
+  coupleNetCents: number;
+  platformNetCents: number;
+  /** Highest modelled platform anticipation fee over both conventions. */
+  platformAnticipationCents: number;
+} {
   const count = anticipationDays.length;
   assertCardInstallmentCount(count);
   const m = BigInt(GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints);
@@ -178,6 +183,7 @@ export function modelCardSettlementNets(
   );
   let coupleNet: bigint | undefined;
   let platformNet: bigint | undefined;
+  let platformAnticipation = 0n;
   for (const remainderOnFirst of [true, false]) {
     const couple = splitInstallments(coupleSplitCents, count, remainderOnFirst);
     const total = splitInstallments(totalCents, count, remainderOnFirst);
@@ -185,6 +191,7 @@ export function modelCardSettlementNets(
     let platformCents = BigInt(
       totalCents - coupleSplitCents - GIFT_PLATFORM_TARIFFS.card.fixedCents,
     );
+    let anticipationCents = 0n;
     for (let index = 0; index < count; index++) {
       const days = BigInt(anticipationDays[index]);
       coupleCents -= ceilDiv(couple[index] * m * days, 300_000n);
@@ -192,8 +199,11 @@ export function modelCardSettlementNets(
       const anticipated = total[index] - couple[index] - mdrCents;
       platformCents -= mdrCents;
       if (anticipated > 0n)
-        platformCents -= halfUpDiv(anticipated * m * days, 300_000n);
+        anticipationCents += halfUpDiv(anticipated * m * days, 300_000n);
     }
+    platformCents -= anticipationCents;
+    if (anticipationCents > platformAnticipation)
+      platformAnticipation = anticipationCents;
     if (coupleNet === undefined || coupleCents < coupleNet)
       coupleNet = coupleCents;
     if (platformNet === undefined || platformCents < platformNet)
@@ -202,6 +212,7 @@ export function modelCardSettlementNets(
   return {
     coupleNetCents: Number(coupleNet),
     platformNetCents: Number(platformNet),
+    platformAnticipationCents: Number(platformAnticipation),
   };
 }
 
