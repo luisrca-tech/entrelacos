@@ -222,7 +222,7 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("O banco recusou a transferência.");
     expect(html).toContain(
-      "O banco não informou o motivo; vamos verificar com a Pagar.me. O valor voltou para o saldo disponível.",
+      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me. O valor voltou para o saldo disponível.",
     );
     expect(html).not.toContain("não nos seus dados");
   });

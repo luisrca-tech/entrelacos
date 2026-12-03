@@ -42,7 +42,7 @@ describe("withdrawal result copy", () => {
       });
       expect(copy?.summary).toMatch(/\.$/);
       expect(copy?.detail).toMatch(
-        /^(Precisa de ajuste|Problema do nosso lado|Não houve problema|O banco não informou).*(saldo disponível|seu saldo)\.( .+\.)?$/,
+        /^(Precisa de ajuste|Problema do nosso lado|Não houve problema|Não conseguimos identificar).*(saldo disponível|seu saldo)\.( .+\.)?$/,
       );
       expect(copy?.editBankAccount).toBe(
         failureReason.startsWith("DESTINATION_"),

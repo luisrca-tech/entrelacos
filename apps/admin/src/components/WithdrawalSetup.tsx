@@ -2064,9 +2064,9 @@ function WithdrawalSetupView({
       )}
       {state.request?.state === "EXISTING" &&
         state.request.preview === null &&
-        // Next to "Corrigir conta bancária" it would read as the account
-        // to fix being unavailable.
-        !result?.editBankAccount && (
+        // Only useful while the request can still be resumed; next to an
+        // ended result it reads like the reason or the account to fix.
+        (!result || withdrawal?.state === "UNKNOWN") && (
           <p className={muted}>
             Os dados do destino original não estão disponíveis.
           </p>

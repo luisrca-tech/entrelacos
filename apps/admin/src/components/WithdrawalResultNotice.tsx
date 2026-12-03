@@ -44,7 +44,7 @@ const checking =
  */
 const sides: Partial<Record<WithdrawalFailureReason, string>> = {
   BANK_REJECTED:
-    "O banco não informou o motivo; vamos verificar com a Pagar.me.",
+    "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me.",
   PROVIDER_BALANCE_UNAVAILABLE: "Não houve problema nos seus dados.",
   NOT_SENT: "Não houve problema nos seus dados; você pode solicitar de novo.",
 };

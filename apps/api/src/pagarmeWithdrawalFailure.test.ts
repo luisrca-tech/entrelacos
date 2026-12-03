@@ -23,6 +23,8 @@ describe("Pagar.me bank_response classification", () => {
     "Dados bancários incorretos",
     "Conta salário não aceita TED",
     "Conta do favorecido não é válida",
+    "A conta de destino não foi encontrada",
+    "A conta não existe",
     "Agência ou conta do favorecido divergente",
     "Invalid account",
   ])("reads %j as an invalid destination account", (text) => {
@@ -46,6 +48,9 @@ describe("Pagar.me bank_response classification", () => {
     "Conta não está ativa",
     "Conta destino encerrada, valor devolvido à origem",
     "Conta encerrada. Titular não está bloqueado",
+    "Conta de destino encerrada. Valor devolvido para a conta de origem",
+    "A conta 12.345-6 está encerrada",
+    "Sua conta não se encontra ativa",
   ])("reads %j as a closed or blocked destination account", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
       "DESTINATION_ACCOUNT_CLOSED",
@@ -85,6 +90,11 @@ describe("Pagar.me bank_response classification", () => {
     "Valor divergente do saldo da conta",
     "Conta do recebedor bloqueada",
     "Conta da Pagar.me bloqueada",
+    "Conta bancária de origem inativa",
+    "Transferência para a conta do favorecido foi cancelada pelo banco",
+    "Transferência para a conta foi bloqueada por suspeita de fraude",
+    "Saldo da conta insuficiente, valor inválido",
+    "Valor inválido para o documento",
     "Source account blocked",
     "Documento não está inválido",
   ])("falls back to a generic bank refusal for %j", (text) => {
