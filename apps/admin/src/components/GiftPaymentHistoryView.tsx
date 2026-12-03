@@ -35,6 +35,7 @@ import {
   releaseCopy,
   releasePill,
   saoPauloToday,
+  toReleaseCents,
 } from "./cardRelease";
 import { financialFlow, formatCents, purchaseNetCents } from "./financialFlow";
 import {
@@ -490,7 +491,17 @@ function Totals({
               ? "text-xl text-admin-text-secondary"
               : "text-admin-success-text",
         },
-        // No "A liberar" total: each gift in the list carries its own date.
+        // The overview's own figure, so it always matches the balance line.
+        // No date: it can add up payments released on different days, and
+        // each gift in the list carries its own.
+        {
+          label: releaseCopy.toRelease,
+          value: overview ? formatCents(toReleaseCents(overview)) : pending,
+          hint: null,
+          tone: overview
+            ? "text-admin-text"
+            : "text-xl text-admin-text-secondary",
+        },
       ].map((item) => (
         <div
           key={item.label}
