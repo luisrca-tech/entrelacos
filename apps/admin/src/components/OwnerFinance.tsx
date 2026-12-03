@@ -33,6 +33,11 @@ const alertKindLabels: Record<OwnerFinanceAlert["kind"], string> = {
   PAYMENT_RESTRICTION: "Pagamento com restrição",
   UNROUTABLE_PLATFORM_EVENT: "Evento sem destino",
   SPLIT_SETUP_FAILED: "Falha ao configurar o split",
+  GIFT_REFUNDED: "Presente estornado",
+  GIFT_CHARGEBACK: "Contestação de presente",
+  ORDER_MISMATCH: "Pedido divergente",
+  WITHDRAWAL_UNRESOLVED: "Saque sem confirmação",
+  WITHDRAWAL_BANK_REJECTED: "Saque recusado pelo banco",
 };
 
 export const giftStatusLabels: Record<OwnerFinanceGiftStatus, string> = {

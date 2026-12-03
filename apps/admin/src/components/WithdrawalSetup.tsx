@@ -33,6 +33,10 @@ import {
   receivingSecondaryAction,
   ToneBadge,
 } from "./receivingUi";
+import {
+  WithdrawalFailureAction,
+  withdrawalFailureSummary,
+} from "./WithdrawalFailureNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
 import {
   compareWithdrawalContexts,
@@ -2038,11 +2042,19 @@ function WithdrawalSetupView({
             : withdrawal.state === "COMPLETED"
               ? "Concluído pelo provedor."
               : withdrawal.state === "FAILED"
-                ? "Saque não concluído."
+                ? withdrawal.failureReason
+                  ? withdrawalFailureSummary(withdrawal.failureReason)
+                  : "Saque não concluído."
                 : withdrawal.state === "CANCELLED"
                   ? "Saque cancelado."
                   : "Solicitação original registrada. Transferência em acompanhamento."}
         </p>
+      )}
+      {withdrawal?.state === "FAILED" && withdrawal.failureReason && (
+        <WithdrawalFailureAction
+          reason={withdrawal.failureReason}
+          className={body}
+        />
       )}
       {state.request?.state === "EXISTING" &&
         state.request.preview === null && (

@@ -11,6 +11,11 @@ import {
   ToneBadge,
   type ToneName,
 } from "./receivingUi";
+import {
+  bankRefusedLabel,
+  WithdrawalFailureAction,
+  withdrawalFailureSummary,
+} from "./WithdrawalFailureNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
 import type { WithdrawalHistoryResult } from "./withdrawalHistory";
 import { parseWithdrawalHistory } from "./withdrawalHistory";
@@ -98,7 +103,12 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
                 label,
                 currency.format(cents / 100),
               ]),
-              ["Status", stateLabels[withdrawal.state]],
+              [
+                "Status",
+                withdrawal.failureReason
+                  ? bankRefusedLabel
+                  : stateLabels[withdrawal.state],
+              ],
             ].map(([label, value]) => (
               <div key={label} className="flex justify-between gap-3">
                 <dt className="text-admin-text">{label}</dt>
@@ -132,6 +142,17 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
               A conclusão informada pelo provedor não confirma o crédito na
               conta bancária.
             </p>
+          )}
+          {withdrawal.state === "FAILED" && withdrawal.failureReason && (
+            <>
+              <p className="m-0 text-admin-text-secondary">
+                {withdrawalFailureSummary(withdrawal.failureReason)}
+              </p>
+              <WithdrawalFailureAction
+                reason={withdrawal.failureReason}
+                className="m-0 text-admin-text-secondary"
+              />
+            </>
           )}
           {withdrawal.state === "UNKNOWN" && (
             <p className="m-0 text-admin-text-secondary">

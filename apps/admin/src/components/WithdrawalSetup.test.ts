@@ -4117,6 +4117,46 @@ describe("actual React withdrawal DOM", () => {
       }
     },
   );
+  it("explains a withdrawal the bank refused for an incorrect destination account", async () => {
+    const prior = {
+      ...existing(),
+      withdrawal: {
+        ...existing().withdrawal,
+        state: "FAILED" as const,
+        failureReason: "DESTINATION_ACCOUNT_INVALID" as const,
+      },
+    };
+    const f = await fixture({
+      ...context("2"),
+      recoverableRequests: [prior],
+    });
+    try {
+      f.setRequest(prior);
+      const { writeWithdrawalMarker } = await import("./withdrawalClient");
+      writeWithdrawalMarker(f.storage, {
+        version: 1,
+        siteId: access.siteId,
+        operatorUserId: access.userId,
+        mode: "sandbox",
+        requestId: "request-a",
+      });
+      const { node } = await mount(f);
+      expect(
+        [...node.querySelectorAll('[role="status"]')].map(
+          (status) => status.textContent,
+        ),
+      ).toContain(
+        "O banco recusou a transferência porque a agência ou a conta de destino está incorreta. O valor voltou para o saldo disponível.",
+      );
+      expect(node.textContent).toContain(
+        "Confira os dados bancários e peça a correção ao suporte.",
+      );
+      expect(node.textContent).not.toContain("Saque não concluído.");
+      expect(node.textContent).not.toContain("Retomar saque");
+    } finally {
+      f.cleanup();
+    }
+  });
   it("reports a rejected password inside the password dialog without page notification blocks", async () => {
     const error = vi.spyOn(toast, "error");
     const f = await fixture(openContext());

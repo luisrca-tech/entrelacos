@@ -129,6 +129,57 @@ describe("withdrawal history view", () => {
     expect(html).toContain(label);
   });
 
+  it("explains a bank refusal of the destination account and the returned balance", () => {
+    const html = render({
+      status: "ready",
+      withdrawals: [
+        {
+          ...withdrawal,
+          state: "FAILED",
+          failureReason: "DESTINATION_ACCOUNT_INVALID",
+        },
+      ],
+    });
+
+    expect(html).toContain("Não concluído");
+    expect(html).toContain("Recusado pelo banco");
+    expect(html).not.toContain("Falha informada");
+    expect(html).toContain(
+      "O banco recusou a transferência porque a agência ou a conta de destino está incorreta.",
+    );
+    expect(html).toContain("O valor voltou para o saldo disponível.");
+    expect(html).toContain("Confira os dados bancários e");
+    expect(html).toMatch(
+      /<a [^>]*href="https:\/\/wa\.me\/[^"]*"[^>]*>peça a correção ao suporte<\/a>/,
+    );
+  });
+
+  it("explains any other bank refusal without guessing its cause", () => {
+    const html = render({
+      status: "ready",
+      withdrawals: [
+        { ...withdrawal, state: "FAILED", failureReason: "BANK_REJECTED" },
+      ],
+    });
+
+    expect(html).toContain("Recusado pelo banco");
+    expect(html).toContain("O banco recusou a transferência.");
+    expect(html).toContain("O valor voltou para o saldo disponível.");
+    expect(html).not.toContain("agência");
+    expect(html).toContain("fale com o suporte</a>");
+  });
+
+  it("keeps the generic failure when the provider gave no bank reason", () => {
+    const html = render({
+      status: "ready",
+      withdrawals: [{ ...withdrawal, state: "FAILED" }],
+    });
+
+    expect(html).toContain("Falha informada");
+    expect(html).not.toContain("recusou");
+    expect(html).not.toContain("saldo disponível");
+  });
+
   it("shows BRL amount, fee, net, São Paulo date and hides private identifiers", () => {
     const html = render({ status: "ready", withdrawals: [withdrawal] });
 
