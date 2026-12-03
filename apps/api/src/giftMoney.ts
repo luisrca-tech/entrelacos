@@ -385,18 +385,22 @@ export function giftV2CoupleSplitCents(
   return v2.coupleSplitCents;
 }
 
-/** Frozen per-installment couple net for a V2 quote (sums to the nominal). */
+/**
+ * Frozen per-installment couple net for a V2 quote (sums to the nominal),
+ * offered on the same schedule as `giftV2CoupleSplitCents`.
+ */
 export function giftV2RecipientSplitCents(
   quote: Pick<
     GiftQuote,
     "nominalCents" | "method" | "installmentCount" | "policyVersion"
   >,
+  schedule?: GiftV2Schedule,
 ): number[] {
   const v2 = quoteGiftV2(
     quote.nominalCents,
     quote.method,
     quote.installmentCount ?? 1,
-    undefined,
+    schedule,
     quote.policyVersion,
   );
   if (!v2.offered) return policyUnavailable();

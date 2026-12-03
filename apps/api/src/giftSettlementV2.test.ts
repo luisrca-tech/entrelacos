@@ -267,6 +267,30 @@ describe("V2 settlement snapshot", () => {
     expect(isPlatformAccountSplit({ quote: v1 })).toBe(false);
   });
 
+  it.each([
+    [800, 2],
+    [1231, 3],
+    [1650, 4],
+    [2055, 5],
+    [2447, 6],
+  ])(
+    "settles %i cents in %ix at the minimum installment on 2026-12-01, offered only on the real schedule",
+    (nominal, count) => {
+      const quote = v2Quote(
+        nominal,
+        "CREDIT_CARD",
+        count,
+        "2026-12-01T15:05:00.000Z",
+      );
+      const settlement = buildGiftV2Settlement(quote);
+      expect(settlement.recipientSplitCents).toHaveLength(count);
+      expect(settlement.recipientSplitCents.reduce((a, b) => a + b, 0)).toBe(
+        nominal,
+      );
+      expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+    },
+  );
+
   it("records the priced-on day, the anticipation date and the days of the real schedule", () => {
     const settlement = buildGiftV2Settlement(v2Quote(30000, "CREDIT_CARD", 3));
     // Friday 2026-11-13: anticipated on Tuesday 17/11, every installment floored.

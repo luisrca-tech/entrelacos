@@ -130,19 +130,26 @@ export function buildGiftV2Settlement(
     tariffVersion: quote.policyVersion,
     tier: getGiftTariffTier(quote.method, count),
     anticipationCents: quote.anticipationCents ?? 0,
-    recipientSplitCents: giftV2RecipientSplitCents(quote),
   } as const;
   // Legacy tariff versions were priced on the reference schedule.
   if (LEGACY_TARIFF_VERSIONS.includes(quote.policyVersion))
-    return { ...terms, coupleSplitCents: giftV2CoupleSplitCents(quote) };
+    return {
+      ...terms,
+      recipientSplitCents: giftV2RecipientSplitCents(quote),
+      coupleSplitCents: giftV2CoupleSplitCents(quote),
+    };
   if (quote.policyVersion !== GIFT_PLATFORM_TARIFFS.version)
     throw new Error("Unknown V2 tariff version");
   const pricedOn = giftQuotePricedOn(quote);
+  // Offered or not is decided once, on the real schedule of the quote day.
+  const recipientSplitCents = giftV2RecipientSplitCents(quote, { pricedOn });
   const coupleSplitCents = giftV2CoupleSplitCents(quote, { pricedOn });
-  if (quote.method === "PIX") return { ...terms, coupleSplitCents, pricedOn };
+  if (quote.method === "PIX")
+    return { ...terms, recipientSplitCents, coupleSplitCents, pricedOn };
   const schedule = getGiftV2AnticipationSchedule(pricedOn, count);
   return {
     ...terms,
+    recipientSplitCents,
     coupleSplitCents,
     pricedOn,
     anticipatedOn: schedule.anticipatedOn,
