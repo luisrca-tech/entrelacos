@@ -861,10 +861,12 @@ export function createCardSettlementProcessor(
         { chargeId: claim.chargeReference },
       );
       const result = classifyCardSettlement(claim, payables, options.now());
+      // Not final yet (late or unrecognized): try again. A denial or a
+      // charge measured meanwhile is skipped by measureFees.
       measurement =
-        result.kind === "ANTICIPATED" || result.kind === "RELEASED"
-          ? await measureFees(claim, result)
-          : { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" };
+        result.kind === "UNRECOGNIZED" || result.kind === "DELAYED"
+          ? { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" }
+          : await measureFees(claim, result);
     } catch (error) {
       const code = providerErrorCode(error);
       measurement = {
@@ -875,7 +877,20 @@ export function createCardSettlementProcessor(
             : "PROVIDER_READ_UNAVAILABLE",
       };
     }
-    const { events, ...write } = feeOutcome(claim, measurement, options.now());
+    const { events, ...outcome } = feeOutcome(
+      claim,
+      measurement,
+      options.now(),
+    );
+    // A skipped retry has nothing left to measure: clear it, or the row
+    // stays due and is claimed again on every cycle.
+    const write: CardSettlementFeeWrite =
+      measurement.kind === "skipped"
+        ? {
+            fees: null,
+            feeRead: { attempts: claim.feeReadAttempts, retryAt: null },
+          }
+        : outcome;
     try {
       if (!(await store.writeFees(claim, write, options.now())))
         return { kind: "UNRESOLVED" };
