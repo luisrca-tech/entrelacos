@@ -1581,6 +1581,10 @@ export const giftCardSettlement = pgTable(
     /** `days_i` frozen with the quote; null on legacy quotes (30·i − 2). */
     predictedAnticipationDays: integer("predicted_anticipation_days").array(),
     feesObservedAt: timestamp("fees_observed_at", { withTimezone: true }),
+    /** Failed fee reads; a few bounded measurement-only retries follow. */
+    feeReadAttempts: integer("fee_read_attempts"),
+    /** Next measurement-only read, even after RELEASED; null: none. */
+    feeRetryAt: timestamp("fee_retry_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
     nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
     leaseOwner: text("lease_owner"),
@@ -1599,6 +1603,9 @@ export const giftCardSettlement = pgTable(
     index("gift_card_settlement_due_idx")
       .on(table.nextCheckAt)
       .where(sql`${table.nextCheckAt} IS NOT NULL`),
+    index("gift_card_settlement_fee_retry_idx")
+      .on(table.feeRetryAt)
+      .where(sql`${table.feeRetryAt} IS NOT NULL`),
     accountForeignKey(table, "gift_card_settlement_account_fk"),
     foreignKey({
       columns: [
@@ -1643,7 +1650,7 @@ export const giftCardSettlement = pgTable(
     ),
     check(
       "gift_card_settlement_fees_check",
-      sql`(${table.coupleFeeCents} IS NULL OR ${table.coupleFeeCents} >= 0) AND (${table.coupleNetCents} IS NULL OR ${table.coupleNetCents} >= 0) AND (${table.platformAmountCents} IS NULL OR ${table.platformAmountCents} >= 0) AND (${table.platformFeeCents} IS NULL OR ${table.platformFeeCents} >= 0) AND (${table.platformAnticipationFeeCents} IS NULL OR ${table.platformAnticipationFeeCents} >= 0) AND (${table.predictedAnticipationDays} IS NULL OR (cardinality(${table.predictedAnticipationDays}) <= 12 AND 0 <= ALL(${table.predictedAnticipationDays})))`,
+      sql`(${table.coupleFeeCents} IS NULL OR ${table.coupleFeeCents} >= 0) AND (${table.coupleNetCents} IS NULL OR ${table.coupleNetCents} >= 0) AND (${table.platformAmountCents} IS NULL OR ${table.platformAmountCents} >= 0) AND (${table.platformFeeCents} IS NULL OR ${table.platformFeeCents} >= 0) AND (${table.platformAnticipationFeeCents} IS NULL OR ${table.platformAnticipationFeeCents} >= 0) AND (${table.predictedAnticipationDays} IS NULL OR (cardinality(${table.predictedAnticipationDays}) <= 12 AND 0 <= ALL(${table.predictedAnticipationDays}))) AND (${table.feeReadAttempts} IS NULL OR ${table.feeReadAttempts} >= 0)`,
     ),
     check(
       "gift_card_settlement_lease_check",

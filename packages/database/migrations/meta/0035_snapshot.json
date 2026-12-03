@@ -1,5 +1,5 @@
 {
-  "id": "5b62c0e4-0880-466d-9625-71f19ddd8763",
+  "id": "678522d9-6816-4b74-b279-59af8633ca94",
   "prevId": "982256c9-d9e0-4523-8443-d5ac300df96e",
   "version": "7",
   "dialect": "postgresql",
@@ -4657,6 +4657,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "fee_read_attempts": {
+          "name": "fee_read_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fee_retry_at": {
+          "name": "fee_retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attempts": {
           "name": "attempts",
           "type": "integer",
@@ -4721,6 +4733,22 @@
           ],
           "isUnique": false,
           "where": "\"gift_card_settlement\".\"next_check_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "gift_card_settlement_fee_retry_idx": {
+          "name": "gift_card_settlement_fee_retry_idx",
+          "columns": [
+            {
+              "expression": "fee_retry_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"gift_card_settlement\".\"fee_retry_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4791,7 +4819,7 @@
         },
         "gift_card_settlement_fees_check": {
           "name": "gift_card_settlement_fees_check",
-          "value": "(\"gift_card_settlement\".\"couple_fee_cents\" IS NULL OR \"gift_card_settlement\".\"couple_fee_cents\" >= 0) AND (\"gift_card_settlement\".\"couple_net_cents\" IS NULL OR \"gift_card_settlement\".\"couple_net_cents\" >= 0) AND (\"gift_card_settlement\".\"platform_amount_cents\" IS NULL OR \"gift_card_settlement\".\"platform_amount_cents\" >= 0) AND (\"gift_card_settlement\".\"platform_fee_cents\" IS NULL OR \"gift_card_settlement\".\"platform_fee_cents\" >= 0) AND (\"gift_card_settlement\".\"platform_anticipation_fee_cents\" IS NULL OR \"gift_card_settlement\".\"platform_anticipation_fee_cents\" >= 0) AND (\"gift_card_settlement\".\"predicted_anticipation_days\" IS NULL OR (cardinality(\"gift_card_settlement\".\"predicted_anticipation_days\") <= 12 AND 0 <= ALL(\"gift_card_settlement\".\"predicted_anticipation_days\")))"
+          "value": "(\"gift_card_settlement\".\"couple_fee_cents\" IS NULL OR \"gift_card_settlement\".\"couple_fee_cents\" >= 0) AND (\"gift_card_settlement\".\"couple_net_cents\" IS NULL OR \"gift_card_settlement\".\"couple_net_cents\" >= 0) AND (\"gift_card_settlement\".\"platform_amount_cents\" IS NULL OR \"gift_card_settlement\".\"platform_amount_cents\" >= 0) AND (\"gift_card_settlement\".\"platform_fee_cents\" IS NULL OR \"gift_card_settlement\".\"platform_fee_cents\" >= 0) AND (\"gift_card_settlement\".\"platform_anticipation_fee_cents\" IS NULL OR \"gift_card_settlement\".\"platform_anticipation_fee_cents\" >= 0) AND (\"gift_card_settlement\".\"predicted_anticipation_days\" IS NULL OR (cardinality(\"gift_card_settlement\".\"predicted_anticipation_days\") <= 12 AND 0 <= ALL(\"gift_card_settlement\".\"predicted_anticipation_days\"))) AND (\"gift_card_settlement\".\"fee_read_attempts\" IS NULL OR \"gift_card_settlement\".\"fee_read_attempts\" >= 0)"
         },
         "gift_card_settlement_lease_check": {
           "name": "gift_card_settlement_lease_check",

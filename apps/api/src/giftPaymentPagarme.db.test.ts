@@ -1363,6 +1363,57 @@ describe("card release and anticipation checks on PostgreSQL", () => {
     await app.close();
   });
 
+  it("retries a missed fee read after RELEASED as a measurement-only read, never touching the release state", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, chargeId, payment, expectedReleaseOn } = card;
+    // No platform payable yet: both state reads miss the fees.
+    card.setPayables(expectedReleaseOn);
+    await card.runDueCheck();
+    card.setPayables(expectedReleaseOn, "paid");
+    await card.runDueCheck();
+    const [released] = await settlementOf(fixture.siteId);
+    expect(released).toMatchObject({
+      state: "RELEASED",
+      nextCheckAt: null,
+      feesObservedAt: null,
+      feeReadAttempts: 2,
+    });
+    expect(released.feeRetryAt).toBeInstanceOf(Date);
+    const coupleCents =
+      (payment.recipientNetCents ?? 0) + (payment.anticipationCents ?? 0);
+    app.pagarme.payables.set(chargeId, [
+      ...(app.pagarme.payables.get(chargeId) ?? []),
+      {
+        id: 2,
+        status: "paid",
+        amount: (payment.grossCents ?? 0) - coupleCents,
+        fee: 31,
+        anticipation_fee: 4,
+        installment: 1,
+        charge_id: chargeId,
+        recipient_id: config.platformRecipientId,
+        payment_date: `${expectedReleaseOn}T03:00:00Z`,
+        type: "credit",
+      },
+    ]);
+    card.clock.at = released.feeRetryAt as Date;
+    await app.nextDueAt();
+    await drain(app.worker);
+    const [measured] = await settlementOf(fixture.siteId);
+    expect(measured).toMatchObject({
+      state: "RELEASED",
+      releasedOn: released.releasedOn,
+      attempts: released.attempts,
+      nextCheckAt: null,
+      feeRetryAt: null,
+      platformFeeCents: 31,
+      leaseOwner: null,
+    });
+    expect(measured.feesObservedAt).toBeInstanceOf(Date);
+    await app.close();
+  });
+
   it("records the real couple and platform fees once, on the first anticipated read", async () => {
     await parkCheckQueues();
     const card = await creditedCard();

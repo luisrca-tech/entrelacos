@@ -98,6 +98,8 @@ describe("0035 card settlement fees migration", () => {
         [
           "couple_fee_cents",
           "couple_net_cents",
+          "fee_read_attempts",
+          "fee_retry_at",
           "fees_observed_at",
           "platform_amount_cents",
           "platform_anticipation_fee_cents",
@@ -115,6 +117,16 @@ describe("0035 card settlement fees migration", () => {
       {
         column_name: "couple_net_cents",
         data_type: "integer",
+        is_nullable: "YES",
+      },
+      {
+        column_name: "fee_read_attempts",
+        data_type: "integer",
+        is_nullable: "YES",
+      },
+      {
+        column_name: "fee_retry_at",
+        data_type: "timestamp with time zone",
         is_nullable: "YES",
       },
       {
@@ -174,6 +186,7 @@ describe("0035 card settlement fees migration", () => {
       "platform_fee_cents = -1",
       "platform_anticipation_fee_cents = -1",
       "predicted_anticipation_days = '{32,-1}'",
+      "fee_read_attempts = -1",
     ])
       await expect(
         pool.query(
