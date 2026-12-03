@@ -983,3 +983,121 @@ export function createPagarmeRecipientClient(
   };
   return Object.freeze(client);
 }
+
+/** The payout account typed by the holder; holder fields come from Pagar.me. */
+export interface PagarmeDefaultBankAccountChange {
+  readonly bank: string;
+  readonly branchNumber: string;
+  readonly branchCheckDigit?: string;
+  readonly accountNumber: string;
+  readonly accountCheckDigit: string;
+  readonly type: "checking" | "savings";
+}
+
+/** The recipient's new default bank account, as Pagar.me answered it. */
+export interface PagarmeDefaultBankAccountUpdate {
+  readonly recipientId: string;
+  readonly bankAccount: NonNullable<PagarmeRecipient["bankAccount"]>;
+  /** Raw `default_bank_account.status`; null when Pagar.me sent none. */
+  readonly bankAccountStatus: string | null;
+}
+
+export interface PagarmeRecipientBankAccountClient {
+  /**
+   * Reads the recipient, then PATCH /recipients/{id}/default-bank-account
+   * (https://docs.pagar.me/reference/atualizar-conta-bancária-do-recebedor-1).
+   * Pagar.me requires the new account under the recipient's own CPF/CNPJ, so
+   * holder name, type and document are copied from the recipient it reads;
+   * a recipient whose current account holder differs is refused before
+   * anything is sent. A provider refusal (PagarmeRejectedError) or unknown
+   * outcome (PagarmeUnknownOutcomeError) propagates unchanged; an answer
+   * that cannot be read is a TypeError, so the caller re-reads the recipient.
+   */
+  updateDefaultBankAccount(
+    recipientId: string,
+    bankAccount: PagarmeDefaultBankAccountChange,
+    idempotencyKey: string,
+  ): Promise<PagarmeDefaultBankAccountUpdate>;
+}
+
+function bankAccountChangeFields(change: PagarmeDefaultBankAccountChange) {
+  if (change.type !== "checking" && change.type !== "savings") return invalid();
+  return {
+    bank: digits(change.bank, /^\d{3}$/),
+    branch_number: digits(change.branchNumber, /^\d{1,4}$/),
+    ...(change.branchCheckDigit
+      ? { branch_check_digit: digits(change.branchCheckDigit, /^\d$/) }
+      : {}),
+    account_number: digits(change.accountNumber, /^\d{1,13}$/),
+    account_check_digit: digits(change.accountCheckDigit, /^[0-9Xx]{1,2}$/),
+    type: change.type,
+  };
+}
+
+/** Holder name, type and document of the recipient's current account. */
+function recipientBankHolder(recipient: Record<string, unknown>) {
+  const document = digits(recipient.document, /^\d{11,14}$/);
+  const current = record(recipient.default_bank_account);
+  if (digits(current.holder_document, /^\d{11,14}$/) !== document)
+    return invalid();
+  const holderType = current.holder_type ?? recipient.type;
+  if (holderType !== "individual" && holderType !== "company") return invalid();
+  return {
+    holder_name: text(current.holder_name, 128),
+    holder_type: holderType,
+    holder_document: document,
+  };
+}
+
+export function createPagarmeRecipientBankAccountClient(
+  options: PagarmeRecipientClientOptions,
+): PagarmeRecipientBankAccountClient {
+  const http =
+    "http" in options ? options.http : createPagarmeHttpClient(options);
+  return Object.freeze<PagarmeRecipientBankAccountClient>({
+    async updateDefaultBankAccount(recipientId, change, idempotencyKey) {
+      const id = readPagarmeRecipientId(recipientId);
+      // The typed account is checked before any request.
+      const fields = bankAccountChangeFields(change);
+      const current = record(await http.request("GET", `/recipients/${id}`));
+      if (!recipientIdentities(current).has(id)) return invalid();
+      const body = {
+        bank_account: { ...recipientBankHolder(current), ...fields },
+      };
+      const raw = await http.request(
+        "PATCH",
+        `/recipients/${id}/default-bank-account`,
+        { body, idempotencyKey },
+      );
+      const updated = readRecipient(raw);
+      const status = record(record(raw).default_bank_account).status;
+      if (
+        !recipientIdentities(raw).has(id) ||
+        !updated.bankAccount ||
+        updated.bankAccount.holderDocument !== body.bank_account.holder_document
+      )
+        return invalid();
+      return Object.freeze({
+        recipientId: id,
+        bankAccount: updated.bankAccount,
+        bankAccountStatus:
+          typeof status === "string" && /^[a-z_]{1,32}$/.test(status)
+            ? status
+            : null,
+      });
+    },
+  });
+}
+
+/** The `Conta **** 1234` mask Pagar.me's answer for this account will carry. */
+export function pagarmeMaskedBankAccount(
+  change: Pick<
+    PagarmeDefaultBankAccountChange,
+    "accountNumber" | "accountCheckDigit"
+  >,
+): string {
+  return maskAccount(
+    digits(change.accountNumber, /^\d{1,20}$/),
+    digits(change.accountCheckDigit, /^[0-9Xx]{0,2}$/),
+  );
+}

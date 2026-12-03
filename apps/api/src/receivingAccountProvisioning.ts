@@ -245,7 +245,7 @@ function withoutInput(text: string, values: readonly string[]): string {
     );
   return redacted;
 }
-function describeRejection(
+export function describeRejection(
   error: PagarmeRejectedError,
   input: PagarmeRecipientInput | undefined,
 ): ReceivingProviderRejection {

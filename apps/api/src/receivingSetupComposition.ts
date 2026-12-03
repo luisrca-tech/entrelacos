@@ -6,13 +6,21 @@ import type { AuthInstance } from "./authHttp";
 import { createFinancialPasswordVerifier } from "./financialPasswordVerifier";
 import { createFinancialReauthenticationRateLimit } from "./financialReauthenticationRateLimit";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
-import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
+import {
+  createPagarmeRecipientBankAccountClient,
+  createPagarmeRecipientClient,
+} from "./pagarmeRecipientClient";
 import {
   createReceivingAccountProvisioning,
   deriveReceivingFingerprintKey,
   RECEIVING_FINGERPRINT_KEY_ID,
 } from "./receivingAccountProvisioning";
 import { createReceivingAccountProvisioningRepository } from "./receivingAccountProvisioningRepository";
+import {
+  createReceivingBankAccountChangeService,
+  type ReceivingBankAccountChangeService,
+} from "./receivingBankAccountChange";
+import { createReceivingBankAccountChangeRepository } from "./receivingBankAccountChangeRepository";
 import {
   createReceivingNominationComposition,
   type ReceivingNominationCompositionPorts,
@@ -39,6 +47,10 @@ export interface ReceivingSetupComposition {
   readonly ports: Partial<ReceivingNominationCompositionPorts> & {
     receivingSetup?: ReceivingSetupService;
     receivingVerification?: ReceivingSetupHttpOptions["receivingVerification"];
+    receivingBankAccount?: Pick<
+      ReceivingBankAccountChangeService,
+      "read" | "change"
+    >;
   };
   refreshReceiving?(siteId: string): Promise<void>;
   close(): Promise<void>;
@@ -201,6 +213,18 @@ export function createReceivingSetupComposition(
       };
     },
   });
+  const bankAccount = createReceivingBankAccountChangeService({
+    mode,
+    repository: createReceivingBankAccountChangeRepository(db, { mode }),
+    recipients: {
+      getRecipient: recipients.getRecipient,
+      updateDefaultBankAccount: createPagarmeRecipientBankAccountClient({
+        secretKey,
+        fetch,
+      }).updateDefaultBankAccount,
+    },
+    refreshVerification: (siteId) => verification.observeNow(siteId),
+  });
   let stopped = false;
   let closing: Promise<void> | undefined;
   const pending = new Set<Promise<unknown>>();
@@ -247,6 +271,10 @@ export function createReceivingSetupComposition(
       ...nomination.receivingNominationContext,
       readContext: (...args) =>
         own(() => nomination.receivingNominationContext.readContext(...args)),
+    },
+    receivingBankAccount: {
+      read: (...args) => own(() => bankAccount.read(...args)),
+      change: (...args) => own(() => bankAccount.change(...args)),
     },
     receivingSetup: {
       read: (...args) => own(() => setup.read(...args)),

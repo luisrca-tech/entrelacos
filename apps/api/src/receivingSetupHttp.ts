@@ -1,6 +1,10 @@
 import {
   createReceivingSetupInputSchema,
   type ReceivingReadiness,
+  receivingBankAccountChangeInputSchema,
+  receivingBankAccountChangeRejectionSchema,
+  receivingBankAccountChangeResultSchema,
+  receivingBankAccountResponseSchema,
   receivingIncomingVerificationInputSchema,
   receivingProviderRejectionSchema,
   receivingReadinessSchema,
@@ -22,6 +26,10 @@ import {
   type FinancialReauthentication,
   FinancialReauthenticationError,
 } from "./financialReauthentication";
+import {
+  ReceivingBankAccountChangeError,
+  type ReceivingBankAccountChangeService,
+} from "./receivingBankAccountChange";
 import { ReceivingNominationServiceError } from "./receivingNomination";
 import {
   ReceivingProviderRejectedError,
@@ -36,6 +44,11 @@ export type ReceivingSetupHttpOptions = AuthHttpOptions & {
   financialReauthentication?: Pick<FinancialReauthentication, "readProof">;
   /** Reference date for the holder's minimum age; defaults to now. */
   clock?: () => Date;
+  /** The holder's payout bank account change (settings page). */
+  receivingBankAccount?: Pick<
+    ReceivingBankAccountChangeService,
+    "read" | "change"
+  >;
   receivingVerification?: {
     verify(
       actor: import("./financialAuthorization").FinancialActor,
@@ -108,6 +121,18 @@ export function createReceivingSetupHttpRouter(
       return problem(error.status, error.code, {
         provider: receivingProviderRejectionSchema.parse(error.rejection),
       });
+    if (error instanceof ReceivingBankAccountChangeError)
+      return problem(
+        error.status,
+        error.code,
+        error.rejection
+          ? {
+              provider: receivingBankAccountChangeRejectionSchema.parse(
+                error.rejection,
+              ),
+            }
+          : {},
+      );
     if (
       error instanceof ReceivingSetupError ||
       error instanceof FinancialReauthenticationError ||
@@ -278,6 +303,79 @@ export function createReceivingSetupHttpRouter(
       }),
     );
     return context.json(result, result.state === "STORED" ? 200 : 202, {
+      "Cache-Control": "no-store",
+    });
+  });
+  // The current payout account, masked, for whoever configures receiving.
+  router.get("/v1/sites/:siteId/receiving/bank-account", async (context) => {
+    const current = await requireAdminSession(context.req.raw, options);
+    const siteId = context.req.param("siteId");
+    const access = await resolveSiteAccess(options.db, {
+      userId: current.user.id,
+      platformRole: current.user.role,
+      siteId,
+    });
+    if (
+      !access ||
+      (current.user.role !== "OWNER" &&
+        (access.membershipRole !== "SITE_ADMIN" ||
+          !access.capabilities.configureReceiving))
+    )
+      return problem(403, "MEMBERSHIP_DENIED");
+    if (!options.receivingBankAccount)
+      return problem(503, "BANK_ACCOUNT_CHANGE_UNAVAILABLE");
+    const output = receivingBankAccountResponseSchema.safeParse({
+      bankAccount: await options.receivingBankAccount.read({
+        userId: current.user.id,
+        siteId,
+        sessionId: current.session.id,
+      }),
+    });
+    if (!output.success || output.data.bankAccount.siteId !== siteId)
+      return problem(503, "BANK_ACCOUNT_CHANGE_UNAVAILABLE");
+    return context.json(output.data, 200, { "Cache-Control": "no-store" });
+  });
+  // Only the receiving holder changes where withdrawals go, after a fresh
+  // password proof; the service checks the holder under the site lock.
+  router.post("/v1/sites/:siteId/receiving/bank-account", async (context) => {
+    const current = await requireAdminSession(context.req.raw, options);
+    const siteId = context.req.param("siteId");
+    const access = await resolveSiteAccess(options.db, {
+      userId: current.user.id,
+      platformRole: current.user.role,
+      siteId,
+    });
+    if (
+      current.user.role !== "SITE_ADMIN" ||
+      !access ||
+      access.siteId !== siteId ||
+      access.userId !== current.user.id ||
+      access.membershipRole !== "SITE_ADMIN" ||
+      !access.capabilities.configureReceiving
+    )
+      return problem(403, "MEMBERSHIP_DENIED");
+    const input = receivingBankAccountChangeInputSchema.safeParse(
+      await body(context.req.raw),
+    );
+    if (!input.success) return problem(400, "VALIDATION_ERROR");
+    if (!options.receivingBankAccount || !options.financialReauthentication)
+      return problem(503, "BANK_ACCOUNT_CHANGE_UNAVAILABLE");
+    const actor = {
+      userId: current.user.id,
+      siteId,
+      sessionId: current.session.id,
+    };
+    options.financialReauthentication.readProof(
+      actor,
+      "CONFIGURE_RECEIVING",
+      input.data.reauthenticationToken,
+    );
+    const result = receivingBankAccountChangeResultSchema.parse(
+      await options.receivingBankAccount.change(actor, input.data.bankAccount),
+    );
+    if (result.outcome === "CHANGED" && result.bankAccount.siteId !== siteId)
+      return problem(503, "BANK_ACCOUNT_CHANGE_UNAVAILABLE");
+    return context.json(result, result.outcome === "CHANGED" ? 200 : 202, {
       "Cache-Control": "no-store",
     });
   });

@@ -189,6 +189,15 @@ export function createReceivingVerificationComposition(options: {
       if (last !== undefined && at >= last && at - last < 60000) return;
       await observeOnce(siteId);
     },
+    /**
+     * Observes the recipient now, past the refresh throttle: the payout
+     * destination just changed and needs its own evidence.
+     */
+    async observeNow(siteId: string) {
+      if (!supported || closed) return;
+      await pending.get(siteId)?.catch(() => {});
+      await observeOnce(siteId);
+    },
     async close() {
       closed = true;
       await Promise.all([verification.close(), native.observer.close()]);

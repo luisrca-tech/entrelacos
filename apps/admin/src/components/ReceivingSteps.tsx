@@ -52,6 +52,7 @@ import {
   rejectionFieldErrors,
 } from "./receivingProviderRejection";
 import {
+  accountConfirmation,
   accountFieldErrors,
   normalizeSetupAccount,
   parseAccount,
@@ -982,23 +983,27 @@ function DetailField({
 }
 
 // Banco, tipo, agência e conta. The admin normalizer splits branch and
-// account check digits into the unchanged contract fields.
-function BankAccountFields({
+// account check digits into the unchanged contract fields. Without
+// `holderName` (a bank account change) the holder input is left out: the API
+// keeps the recipient's own holder.
+export function BankAccountFields({
   id,
   busy,
   reentry = false,
   errors,
   holderName,
+  bankHint = "A conta precisa estar no CPF informado acima; os saques vão para ela.",
 }: {
   id: string;
   busy: boolean;
   reentry?: boolean;
   errors: Partial<Record<ReceivingFormField, string>>;
-  holderName: {
+  holderName?: {
     value: string;
     onChange: (value: string) => void;
     reentry: boolean;
   };
+  bankHint?: string;
 }) {
   const [otherBank, setOtherBank] = useState(false);
   const [account, setAccount] = useState("");
@@ -1036,11 +1041,7 @@ function BankAccountFields({
           ))}
           <option value={otherBankValue}>Outro banco</option>
         </select>
-        <FieldHint
-          id={id}
-          name="bank"
-          hint="A conta precisa estar no CPF informado acima; os saques vão para ela."
-        />
+        <FieldHint id={id} name="bank" hint={bankHint} />
         <FieldError id={id} name="bank" error={errors.bank} />
         {reentry && <ReentryNote />}
         {otherBank && (
@@ -1080,21 +1081,22 @@ function BankAccountFields({
           aria-live="polite"
           className="m-0 min-h-[1.12rem] text-[0.8rem] leading-[1.4] text-admin-text-secondary"
         >
-          {parsedAccount &&
-            `Conta ${parsedAccount.accountNumber}, dígito ${parsedAccount.accountCheckDigit}`}
+          {parsedAccount && accountConfirmation(parsedAccount)}
         </p>
         <FieldError id={id} name="account" error={errors.account} />
         {reentry && <ReentryNote />}
       </div>
-      <DetailField
-        id={id}
-        field={holderNameField}
-        busy={busy}
-        reentry={holderName.reentry}
-        value={holderName.value}
-        onChange={holderName.onChange}
-        error={errors.holderName}
-      />
+      {holderName && (
+        <DetailField
+          id={id}
+          field={holderNameField}
+          busy={busy}
+          reentry={holderName.reentry}
+          value={holderName.value}
+          onChange={holderName.onChange}
+          error={errors.holderName}
+        />
+      )}
     </>
   );
 }

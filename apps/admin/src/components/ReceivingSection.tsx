@@ -8,6 +8,7 @@ import { type FinanceLinks, FinanceSection } from "./FinanceSection";
 import { loadGiftsReadiness } from "./giftsReadiness";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
 import { ReceivingAccountSetup } from "./ReceivingAccountSetup";
+import { ReceivingBankAccount } from "./ReceivingBankAccount";
 import { ReceivingGuide } from "./ReceivingGuide";
 import type { ReceivingStepSection } from "./ReceivingSteps";
 import {
@@ -374,7 +375,12 @@ function ReadyReceiving({
       <ReadyReceivingHeader siteId={siteId} page={page} />
       {page === "overview" && statusCard}
       {page === "settings" ? (
-        <ReceivingSettings siteId={siteId} editable={canReview} />
+        <ReceivingSettings
+          siteId={siteId}
+          editable={canReview}
+          access={access}
+          sessionEpoch={sessionEpoch}
+        />
       ) : (
         (!platformOwner || !!access) && (
           <FinanceSection
@@ -393,9 +399,13 @@ function ReadyReceiving({
 function ReceivingSettings({
   siteId,
   editable,
+  access,
+  sessionEpoch,
 }: {
   siteId: string;
   editable: boolean;
+  access: SiteAccess | null;
+  sessionEpoch: number | null;
 }) {
   const items: {
     page: "details" | "fees" | "holder";
@@ -406,7 +416,7 @@ function ReceivingSettings({
     {
       page: "details",
       title: "Dados do recebedor",
-      text: "CPF, endereço e conta bancária cadastrados na Pagar.me. Os saques vão para essa conta.",
+      text: "CPF e endereço cadastrados na Pagar.me.",
       icon: <Landmark className="size-[18px]" />,
     },
     {
@@ -424,6 +434,11 @@ function ReceivingSettings({
   ];
   return (
     <section aria-label="Configurações dos recebimentos" className="grid gap-3">
+      <ReceivingBankAccount
+        siteId={siteId}
+        access={access}
+        sessionEpoch={sessionEpoch}
+      />
       <ul className="m-0 grid list-none gap-3 p-0">
         {items.map((item) => (
           <li key={item.page}>

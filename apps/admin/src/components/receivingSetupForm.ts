@@ -126,6 +126,14 @@ export function parseAccount(value: string) {
   };
 }
 
+/** "Conta 12345, dígito 6": how the split account is confirmed to the holder. */
+export function accountConfirmation(account: {
+  accountNumber: string;
+  accountCheckDigit: string;
+}): string {
+  return `Conta ${account.accountNumber}, dígito ${account.accountCheckDigit}`;
+}
+
 type SetupFormValues = Partial<Record<string, unknown>>;
 
 // Accepts the masks people type; the contract schema still validates the result.

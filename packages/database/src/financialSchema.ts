@@ -1729,3 +1729,59 @@ export const receivingAnticipationCheck = pgTable(
     ),
   ],
 );
+
+export const receivingDestinationChangeSources = [
+  "HOLDER_REQUEST",
+  "PROVIDER_RECONCILE",
+] as const;
+
+// Audit of a payout destination change: who, when, which versions. Only the
+// masked descriptors are kept, never an account number.
+// `HOLDER_REQUEST`: the holder's own change, accepted by Pagar.me.
+// `PROVIDER_RECONCILE`: Pagar.me already held another default account (a
+// change whose answer was lost, or one made outside the panel).
+export const receivingDestinationChange = pgTable(
+  "receiving_destination_change",
+  {
+    ...scopedColumns(),
+    source: text("source").notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, {
+      onDelete: "restrict",
+    }),
+    previousVersion: integer("previous_version"),
+    destinationVersion: integer("destination_version").notNull(),
+    previousMaskedDescriptor: text("previous_masked_descriptor"),
+    maskedDescriptor: text("masked_descriptor").notNull(),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    index("receiving_destination_change_scope_idx").on(
+      table.siteId,
+      table.environment,
+      table.createdAt,
+    ),
+    unique("receiving_destination_change_version_key").on(
+      table.siteId,
+      table.accountId,
+      table.environment,
+      table.destinationVersion,
+    ),
+    accountForeignKey(table, "receiving_destination_change_account_fk"),
+    destinationForeignKey(table, "receiving_destination_change_destination_fk"),
+    check(
+      "receiving_destination_change_source_check",
+      sql`${table.source} IN ('HOLDER_REQUEST','PROVIDER_RECONCILE')`,
+    ),
+    check(
+      "receiving_destination_change_actor_check",
+      sql`(${table.source} = 'HOLDER_REQUEST') = (${table.actorUserId} IS NOT NULL)`,
+    ),
+    check(
+      "receiving_destination_change_version_check",
+      sql`${table.destinationVersion} > 0 AND (${table.previousVersion} IS NULL OR (${table.previousVersion} > 0 AND ${table.previousVersion} < ${table.destinationVersion}))`,
+    ),
+    check(
+      "receiving_destination_change_mask_check",
+      sql`length(${table.maskedDescriptor}) BETWEEN 1 AND 120 AND (${table.previousMaskedDescriptor} IS NULL OR length(${table.previousMaskedDescriptor}) <= 120)`,
+    ),
+  ],
+);
