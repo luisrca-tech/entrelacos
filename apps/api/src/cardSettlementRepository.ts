@@ -806,6 +806,21 @@ export function createCardSettlementProcessor(
     };
   }
 
+  /**
+   * measureFees never throws into the state check: an unexpected error is a
+   * failed fee read (reported and retried), and the state read stands.
+   */
+  async function safeMeasureFees(
+    claim: CardSettlementClaim,
+    result: CardSettlementClassification,
+  ): Promise<Measurement> {
+    try {
+      return await measureFees(claim, result);
+    } catch {
+      return { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" };
+    }
+  }
+
   /** The fee write of a measurement and its events (a failure reports). */
   function feeOutcome(
     claim: CardSettlementClaim,
@@ -868,7 +883,7 @@ export function createCardSettlementProcessor(
       measurement =
         result.kind === "UNRECOGNIZED" || result.kind === "DELAYED"
           ? { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" }
-          : await measureFees(claim, result);
+          : await safeMeasureFees(claim, result);
     } catch (error) {
       const code = providerErrorCode(error);
       measurement = {
@@ -927,7 +942,7 @@ export function createCardSettlementProcessor(
         if (write.lastErrorCode === null) {
           const { events, ...fees } = feeOutcome(
             claim,
-            await measureFees(claim, result),
+            await safeMeasureFees(claim, result),
             options.now(),
           );
           write = { ...write, ...fees };

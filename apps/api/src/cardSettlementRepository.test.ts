@@ -769,6 +769,30 @@ describe("card settlement fee read failures and retries", () => {
     ).toBe(false);
   });
 
+  it("keeps a valid state read when the fee measurement throws, and reports it as a failed fee read", async () => {
+    // Seven predicted days make the model throw (it allows 1x to 6x).
+    const { processor, writes, observeFees } = harness(
+      { predictedAnticipationDays: [32, 60, 88, 118, 148, 179, 209] },
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    expect(await processor.processNext()).toEqual({ kind: "OBSERVED" });
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      attempts: 1,
+      lastErrorCode: null,
+      errorSince: null,
+      fees: null,
+      feeRead: { attempts: 1 },
+    });
+    expect(observeFees).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "card_settlement_fee_read_failed",
+        result: "retry_scheduled",
+      }),
+    );
+  });
+
   it("does not alert when the platform anticipation matches the model", async () => {
     const { processor, observeFees } = harness(
       {},
