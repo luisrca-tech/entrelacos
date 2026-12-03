@@ -11,6 +11,7 @@ import {
   PAGARME_WITHDRAWAL_FEE_CENTS,
   type PagarmeRecipientInput,
   pagarmeWithdrawalTransferCents,
+  readPagarmeProviderText,
 } from "./pagarmeRecipientClient";
 
 const secretKey = "sk_test_fixtureSecret0123456789";
@@ -1065,6 +1066,46 @@ describe("Pagar.me recipient client", () => {
         fetch,
       }).getWithdrawal("rp_fixtureRecipient01", "65485");
       expect(withdrawal.bankResponse).toBe("Conta encerrada");
+    });
+
+    it("reduces provider text idempotently, so a stored text always verifies", () => {
+      let seed = 7;
+      const next = () => {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return seed;
+      };
+      const alphabet = [
+        "a",
+        "e",
+        " ",
+        ".",
+        "\u0301",
+        "\u00ad",
+        "\u200b",
+        "\u200d",
+        "\u0000",
+        "\n",
+        "\ud800",
+        "\udc00",
+        "\u00e1",
+        "\u2028",
+        "x",
+      ];
+      const samples = [
+        "a\u200d\u0301",
+        "Conta e\u00ad\u0301ncerrada",
+        ...Array.from({ length: 2_000 }, () =>
+          Array.from(
+            { length: 1 + (next() % 260) },
+            () => alphabet[next() % alphabet.length],
+          ).join(""),
+        ),
+      ];
+      for (const sample of samples) {
+        const once = readPagarmeProviderText(sample);
+        if (once !== undefined)
+          expect(readPagarmeProviderText(once)).toBe(once);
+      }
     });
 
     it("stores bank_response as bounded plain text", async () => {

@@ -982,6 +982,42 @@ describe("Pagar.me withdrawal failure reasons", () => {
     expect(message).toBe("a".repeat(239));
   });
 
+  it("redacts a refusal message whose digits hide behind invisible characters", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(
+        422,
+        "validation_error",
+        "Documento 123\u200b.456\u200b.789\u200b-00 inválido",
+      ),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    const message = (
+      storedObservation(s, reference).rejection as { message: string }
+    ).message;
+    expect(message).not.toMatch(/\d{3}/);
+  });
+
+  it("marks only a failed provider transfer as read for bank responses", async () => {
+    const pending = setup({ withdrawal: withdrawalFixture("pending") });
+    const accepted = await pending.adapter.dispatch(
+      pending.original,
+      pending.fence,
+    );
+    expect(accepted.outcome).toBe("ACCEPTED");
+    const [stored] = [...pending.stored.values()] as {
+      payload: { observation: PagarmeWithdrawalObservation };
+    }[];
+    expect(stored.payload.observation).not.toHaveProperty("bankResponseRead");
+    const failed = setup({ withdrawal: bankFailed() });
+    const reference = await lookedUp(failed);
+    expect(storedObservation(failed, reference).bankResponseRead).toBe(true);
+  });
+
   it("keeps a bank response only on a failed transfer", async () => {
     const s = setup({
       withdrawal: { ...bankFailed(rejection), status: "canceled" },

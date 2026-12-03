@@ -155,17 +155,21 @@ export const PAGARME_BANK_RESPONSE_MAX_LENGTH = 240;
  * Anything but a non-blank string is dropped, so an unexpected shape never
  * refuses the transfer itself.
  */
-export function readPagarmeProviderText(value: unknown): string | undefined {
+export function readPagarmeProviderText(
+  value: unknown,
+  limit = PAGARME_BANK_RESPONSE_MAX_LENGTH,
+): string | undefined {
   if (typeof value !== "string") return undefined;
+  // Characters are dropped before NFC so the result is stable: reading it
+  // again gives the same text, which the custody capture requires.
   const plain = value
-    .replace(/\p{Cs}/gu, "")
-    .normalize("NFC")
-    .replace(/\p{Cf}/gu, "")
+    .replace(/[\p{Cs}\p{Cf}]/gu, "")
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .normalize("NFC")
     .replace(/\s+/g, " ")
     .trim();
   if (!plain) return undefined;
-  return [...plain].slice(0, PAGARME_BANK_RESPONSE_MAX_LENGTH).join("").trim();
+  return [...plain].slice(0, limit).join("").trim();
 }
 
 export interface PagarmePayable {

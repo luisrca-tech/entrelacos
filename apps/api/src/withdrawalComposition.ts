@@ -739,7 +739,11 @@ export function createWithdrawalComposition(
         : custody.loadCompletionProofInTransaction,
     );
   }
-  /** The reason is presentation only: any read problem just omits it. */
+  /**
+   * The reason is presentation only: any read problem just omits it. It is
+   * the last statement of decorateIntent's own read-only transaction, so a
+   * failed SELECT only turns that commit into a rollback.
+   */
   async function loadFailureReason(
     tx: ReceivingTransaction,
     withdrawalId: string,

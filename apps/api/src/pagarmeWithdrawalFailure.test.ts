@@ -22,6 +22,8 @@ describe("Pagar.me bank_response classification", () => {
     "Agência ou conta do favorecido inválida",
     "Dados bancários incorretos",
     "Conta salário não aceita TED",
+    "Conta do favorecido não é válida",
+    "Agência ou conta do favorecido divergente",
     "Invalid account",
   ])("reads %j as an invalid destination account", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
@@ -39,6 +41,11 @@ describe("Pagar.me bank_response classification", () => {
     "Contas encerradas",
     "CONTA İNATIVA",
     "Account closed",
+    "A conta de destino informada está encerrada",
+    "Encerrada a conta do favorecido",
+    "Conta não está ativa",
+    "Conta destino encerrada, valor devolvido à origem",
+    "Conta encerrada. Titular não está bloqueado",
   ])("reads %j as a closed or blocked destination account", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
       "DESTINATION_ACCOUNT_CLOSED",
@@ -53,6 +60,8 @@ describe("Pagar.me bank_response classification", () => {
     "A conta não pertence ao CPF informado",
     "CPF do favorecido diverge do titular da conta",
     "A conta corrente não está inativa, mas o CPF não confere",
+    "Favorecido inválido",
+    "Dados do favorecido incorretos",
   ])("reads %j as a holder or document mismatch", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe(
       "DESTINATION_HOLDER_MISMATCH",
@@ -68,6 +77,16 @@ describe("Pagar.me bank_response classification", () => {
     "Conta de origem com saldo bloqueado",
     "Valor bloqueado na conta por segurança",
     "Favorecido com pendência",
+    "Saldo insuficiente na conta. Transferência cancelada",
+    "Conta sem saldo. Operação cancelada pelo banco",
+    "A conta não permite transferências acima do limite",
+    "Horário não permite transferência. Conta ok",
+    "O banco não aceita transferências de conta de pessoa jurídica",
+    "Valor divergente do saldo da conta",
+    "Conta do recebedor bloqueada",
+    "Conta da Pagar.me bloqueada",
+    "Source account blocked",
+    "Documento não está inválido",
   ])("falls back to a generic bank refusal for %j", (text) => {
     expect(classifyPagarmeBankResponse(text)).toBe("BANK_REJECTED");
   });

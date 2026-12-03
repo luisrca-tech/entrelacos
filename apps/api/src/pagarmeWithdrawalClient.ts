@@ -135,8 +135,9 @@ export interface PagarmeWithdrawalObservation {
   /** Only on a local `rejected_` withdrawal: why it was refused. */
   rejection?: PagarmeLocalRejection;
   /**
-   * Set on a provider transfer read after `bank_response` started being kept,
-   * so a failure without one can be told from an older observation.
+   * Set on a failed provider transfer read after `bank_response` started
+   * being kept, so a failure without one can be told from an older
+   * observation. Only failed observations carry it.
    */
   bankResponseRead?: true;
 }
@@ -250,6 +251,7 @@ export function capturePagarmeWithdrawal(
       !rejectedWithdrawalReference.test(w.id)) ||
     (input.bankResponseRead !== undefined &&
       (input.bankResponseRead !== true ||
+        w.status !== "failed" ||
         rejectedWithdrawalReference.test(w.id)))
   )
     unavailable();
@@ -349,10 +351,14 @@ export function createPagarmeWithdrawalAdapter(
         !isDefinitiveRejection(error)
       )
         throw error;
-      // Redacted, then reduced like bank_response: the cut never ends in a
+      // Cleaned first so invisible characters cannot hide digits from the
+      // redaction, then reduced like bank_response: the cut never ends in a
       // space or a lone surrogate the capture or jsonb would refuse.
       const message = readPagarmeProviderText(
-        redactProviderText(error.providerMessage, 1_000),
+        redactProviderText(
+          readPagarmeProviderText(error.providerMessage, 1_000),
+          1_000,
+        ),
       );
       refused({
         cause: "REFUSED",
@@ -436,7 +442,9 @@ export function createPagarmeWithdrawalAdapter(
         observedAt: now().toISOString(),
         withdrawal: observed,
         ...(rejection === undefined ? {} : { rejection }),
-        ...(local ? {} : { bankResponseRead: true as const }),
+        ...(local || withdrawal.status !== "failed"
+          ? {}
+          : { bankResponseRead: true as const }),
       },
       now(),
     );

@@ -2063,7 +2063,10 @@ function WithdrawalSetupView({
         )
       )}
       {state.request?.state === "EXISTING" &&
-        state.request.preview === null && (
+        state.request.preview === null &&
+        // Next to "Corrigir conta bancária" it would read as the account
+        // to fix being unavailable.
+        !result?.editBankAccount && (
           <p className={muted}>
             Os dados do destino original não estão disponíveis.
           </p>

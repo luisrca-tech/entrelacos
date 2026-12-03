@@ -15,7 +15,7 @@ const summaries: Record<WithdrawalFailureReason, string> = {
     "O banco recusou a transferência: a conta de destino não está no CPF ou CNPJ de quem recebe.",
   BANK_REJECTED: "O banco recusou a transferência.",
   PROVIDER_FAILED: "A Pagar.me não concluiu a transferência.",
-  PROVIDER_CANCELLED: "A transferência foi cancelada antes de chegar ao banco.",
+  PROVIDER_CANCELLED: "A transferência foi cancelada.",
   PROVIDER_BALANCE_UNAVAILABLE:
     "A Pagar.me ainda não liberou esse valor para saque.",
   PROVIDER_REJECTED: "A Pagar.me recusou o pedido de transferência.",
@@ -37,6 +37,18 @@ const nothingDebited = "Nada foi debitado do seu saldo.";
 // came from a previous provider.
 const checking =
   "Estamos confirmando o resultado da transferência. O valor fica reservado até lá.";
+/**
+ * Whose side it is, where the general rule would say too much: a generic bank
+ * refusal may still be about the couple's data, a balance not yet released
+ * is no fault at all, and a request never sent can simply be made again.
+ */
+const sides: Partial<Record<WithdrawalFailureReason, string>> = {
+  BANK_REJECTED:
+    "O banco não informou o motivo; vamos verificar com a Pagar.me.",
+  PROVIDER_BALANCE_UNAVAILABLE: "Não houve problema nos seus dados.",
+  NOT_SENT: "Não houve problema nos seus dados; você pode solicitar de novo.",
+};
+
 /** What the couple can do next, when there is something to do. */
 const nextSteps: Partial<Record<WithdrawalFailureReason, string>> = {
   DESTINATION_ACCOUNT_INVALID: "Depois de corrigir, solicite de novo.",
@@ -67,11 +79,10 @@ export function withdrawalResultCopy(
     return { summary: null, detail: balanceBack, editBankAccount: false };
   const outcome = withdrawalFailureOutcome(reason);
   const side =
-    outcome.attribution === "COUPLE"
+    sides[reason] ??
+    (outcome.attribution === "COUPLE"
       ? "Precisa de ajuste nos seus dados bancários."
-      : outcome.retryable
-        ? "Não houve problema nos seus dados; você pode solicitar de novo."
-        : "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar.";
+      : "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar.");
   const balance = neverDebited.has(reason) ? nothingDebited : balanceBack;
   const next = nextSteps[reason];
   return {

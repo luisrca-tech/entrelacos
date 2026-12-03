@@ -21,32 +21,52 @@ export type PagarmeLocalRejection =
 /*
  * Pagar.me documents `bank_response` only as "the reason when the transfer
  * fails" and publishes no list of bank messages, so the text is read by
- * keywords, accents and case ignored. A text about the source account is
- * never the couple's; the first matching rule wins and any other non-blank
- * text is a generic bank refusal.
+ * keywords, accents and case ignored. A problem only counts next to its
+ * subject in the same sentence and not right after a negation. A text about the source or platform
+ * account is never the couple's. The first matching rule wins; any other
+ * non-blank text is a generic bank refusal.
  */
-const sourceAccount = /\borigem\b/;
-/** `problem` within three words after `subject`, so loose mentions do not count. */
-function near(subject: string, problem: string): RegExp {
-  return new RegExp(`\\b(?:${subject})\\b(?:\\W+\\w+){0,3}?\\W+(?:${problem})`);
+const gap = "[^\\w.;:!?]+";
+const negated = "(?<!\\bnao (?:esta |e |foi |se encontra |encontra-se ))";
+/**
+ * `problem` near `subject` in one sentence: up to five words after it, or,
+ * unless `before` is "never", up to two words before it; with "leading" the
+ * problem must then open the sentence ("Encerrada a conta").
+ */
+function near(
+  subject: string,
+  problem: string,
+  before: "anywhere" | "leading" | "never",
+): RegExp {
+  const s = `\\b(?:${subject})\\b`;
+  const p = `${negated}\\b(?:${problem})`;
+  const after = `${s}(?:${gap}\\w+){0,5}?${gap}${p}`;
+  if (before === "never") return new RegExp(after);
+  const lead = before === "leading" ? "(?:^|[.;:!?]\\s*)" : "";
+  return new RegExp(`${after}|${lead}${p}\\w*(?:${gap}\\w+){0,2}?${gap}${s}`);
 }
+const sourceAccount =
+  /\b(?:contas?|agencias?)\s+(?:(?:de|do|da)\s+)?(?:origem|recebedor|remetente|pagador|pagar\s?me)\b|\bsource account\b/;
 const account = "contas?|agencias?|account";
 const closedAccount = near(
   account,
-  "encerrad|inativ|bloquead|cancelad|closed|blocked|inactive",
+  "encerrad|inativ|bloquead|cancelad|nao (?:esta )?ativ|closed|blocked|inactive",
+  "leading",
 );
-const notClosed = /\bnao (?:esta|e|foi) (?:encerrad|inativ|bloquead|cancelad)/;
-const divergence =
-  /\b(?:diverg|diferente|nao confere|nao corresponde|nao pertence)/;
-const holder = /\b(?:cpf|cnpj|documento|titular|titularidade)\b/;
-const invalidHolder = near(
+const mismatch =
+  "diverg|diferente|nao confere|nao corresponde|nao pertence|incorret|invalid|nao e valid";
+const holderMismatch = near(
   "cpf|cnpj|documento|titular|titularidade",
-  "incorret|invalid",
+  mismatch,
+  "anywhere",
 );
-const payee = /\bfavorecido\b/;
-const destination = /\b(?:contas?|agencias?|dados bancarios|account)\b/;
-const invalidDestination =
-  /\b(?:incorret|invalid|inexistent|nao encontrad|nao localizad|errad|diverg|nao aceita|nao permite|not found)/;
+const invalidAccount = near(
+  `${account}|dados bancarios`,
+  "incorret|invalid|inexistent|nao encontrad|nao localizad|errad|diverg|nao e valid|not found",
+  "leading",
+);
+const refusedAccountType = near(account, "nao aceita", "never");
+const payeeMismatch = near("favorecido", mismatch, "leading");
 
 /**
  * Classifies Pagar.me's free-text `bank_response`. The text is provider
@@ -62,15 +82,11 @@ export function classifyPagarmeBankResponse(
     .normalize("NFD")
     .replace(/\p{M}/gu, "");
   if (sourceAccount.test(text)) return "BANK_REJECTED";
-  if (closedAccount.test(text) && !notClosed.test(text))
-    return "DESTINATION_ACCOUNT_CLOSED";
-  if (
-    ((holder.test(text) || payee.test(text)) && divergence.test(text)) ||
-    invalidHolder.test(text)
-  )
-    return "DESTINATION_HOLDER_MISMATCH";
-  if (destination.test(text) && invalidDestination.test(text))
+  if (closedAccount.test(text)) return "DESTINATION_ACCOUNT_CLOSED";
+  if (holderMismatch.test(text)) return "DESTINATION_HOLDER_MISMATCH";
+  if (invalidAccount.test(text) || refusedAccountType.test(text))
     return "DESTINATION_ACCOUNT_INVALID";
+  if (payeeMismatch.test(text)) return "DESTINATION_HOLDER_MISMATCH";
   return "BANK_REJECTED";
 }
 

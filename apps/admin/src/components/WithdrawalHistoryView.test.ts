@@ -117,9 +117,10 @@ describe("withdrawal history view", () => {
     ["AWAITING_AUTHORIZATION", "Aguardando autorização"],
     ["PROCESSING", "Em processamento"],
     ["COMPLETED", "Concluído pelo provedor"],
-    ["FAILED", "Falha informada"],
+    // Ended or unconfirmed: the badge names it and the details explain it.
+    ["FAILED", "Não concluído"],
     ["CANCELLED", "Cancelado"],
-    ["UNKNOWN", "Resultado em verificação"],
+    ["UNKNOWN", "Em verificação"],
   ] as const)("shows the observed %s state as %s", (state, label) => {
     const html = render({
       status: "ready",
@@ -181,49 +182,71 @@ describe("withdrawal history view", () => {
   it.each([
     [
       "FAILED",
-      "BANK_REJECTED",
-      "O banco recusou a transferência.",
-      "O valor voltou para o saldo disponível.",
-    ],
-    [
-      "FAILED",
       "PROVIDER_FAILED",
       "A Pagar.me não concluiu a transferência.",
-      "O valor voltou para o saldo disponível.",
+      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. O valor voltou para o saldo disponível.",
     ],
     [
       "CANCELLED",
       "PROVIDER_CANCELLED",
-      "A transferência foi cancelada antes de chegar ao banco.",
-      "O valor voltou para o saldo disponível.",
-    ],
-    [
-      "FAILED",
-      "PROVIDER_BALANCE_UNAVAILABLE",
-      "A Pagar.me ainda não liberou esse valor para saque.",
-      "Nada foi debitado do seu saldo.",
+      "A transferência foi cancelada.",
+      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. O valor voltou para o saldo disponível.",
     ],
     [
       "FAILED",
       "PROVIDER_REJECTED",
       "A Pagar.me recusou o pedido de transferência.",
-      "Nada foi debitado do seu saldo.",
+      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Nada foi debitado do seu saldo.",
     ],
   ] as const)(
     "tells the couple %s/%s is on our side",
-    (state, failureReason, summary, balance) => {
+    (state, failureReason, summary, detail) => {
       const html = render({
         status: "ready",
         withdrawals: [{ ...withdrawal, state, failureReason }],
       });
 
       expect(html).toContain(summary);
-      expect(html).toContain(
-        `Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. ${balance}`,
-      );
+      expect(html).toContain(detail);
       expect(html).not.toContain("Corrigir conta bancária");
     },
   );
+
+  it("does not claim a generic bank refusal is unrelated to the couple's data", () => {
+    const html = render({
+      status: "ready",
+      withdrawals: [
+        { ...withdrawal, state: "FAILED", failureReason: "BANK_REJECTED" },
+      ],
+    });
+
+    expect(html).toContain("O banco recusou a transferência.");
+    expect(html).toContain(
+      "O banco não informou o motivo; vamos verificar com a Pagar.me. O valor voltou para o saldo disponível.",
+    );
+    expect(html).not.toContain("não nos seus dados");
+  });
+
+  it("tells the couple an unreleased balance is a matter of time", () => {
+    const html = render({
+      status: "ready",
+      withdrawals: [
+        {
+          ...withdrawal,
+          state: "FAILED",
+          failureReason: "PROVIDER_BALANCE_UNAVAILABLE",
+        },
+      ],
+    });
+
+    expect(html).toContain(
+      "A Pagar.me ainda não liberou esse valor para saque.",
+    );
+    expect(html).toContain(
+      "Não houve problema nos seus dados. Nada foi debitado do seu saldo. Tente de novo mais tarde.",
+    );
+    expect(html).not.toContain("Problema do nosso lado");
+  });
 
   it("tells the couple a withdrawal never sent can be requested again", () => {
     const html = render({
@@ -247,7 +270,8 @@ describe("withdrawal history view", () => {
       withdrawals: [{ ...withdrawal, state: "FAILED" }],
     });
 
-    expect(html).toContain("Falha informada");
+    expect(html).toContain("Não concluído");
+    expect(html).not.toContain("Falha informada");
     expect(html).toContain("O valor voltou para o saldo disponível.");
     expect(html).not.toContain("recusou");
     expect(html).not.toContain("vamos verificar");
@@ -262,6 +286,8 @@ describe("withdrawal history view", () => {
     expect(html).toContain(
       "Estamos confirmando o resultado da transferência. O valor fica reservado até lá.",
     );
+    // The badge already says it is being checked.
+    expect(html).not.toContain("Resultado em verificação");
   });
 
   it("shows BRL amount, fee, net, São Paulo date and hides private identifiers", () => {
