@@ -9,6 +9,14 @@ import { sql } from "drizzle-orm";
 export type FinancialOperatorAlertKind =
   (typeof financialOperatorAlertKinds)[number];
 
+/**
+ * Reference prefix of the alert for a withdrawal the destination bank
+ * refused. It is stored as WITHDRAWAL_UNRESOLVED (the kind check has no
+ * bank-refusal kind) and listed to operators as WITHDRAWAL_BANK_REJECTED.
+ */
+export const WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX =
+  "withdrawal-bank-rejected:";
+
 export interface FinancialOperatorAlertInput {
   kind: FinancialOperatorAlertKind;
   severity: "warning" | "critical";

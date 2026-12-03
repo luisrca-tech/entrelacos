@@ -8,7 +8,10 @@ import {
 import type { DatabaseConnection } from "@entrelacos/database";
 import { sql } from "drizzle-orm";
 import type { ApiOptions } from "./app";
-import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
+import {
+  insertFinancialOperatorAlert,
+  WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX,
+} from "./financialOperatorAlertRepository";
 import {
   type FinancialAccountBinding,
   FinancialOverviewServiceError,
@@ -638,6 +641,26 @@ export function createWithdrawalComposition(
         details: { reason, withdrawalId: c.withdrawalId },
       });
     },
+    // The alert kind check has no bank-refusal kind, so it reuses
+    // WITHDRAWAL_UNRESOLVED under its own reference prefix: one open alert per
+    // withdrawal, apart from any unresolved alert it may already have.
+    async onBankRejected(original, bankReason) {
+      const c = original.correlation;
+      await insertFinancialOperatorAlert(db, {
+        kind: "WITHDRAWAL_UNRESOLVED",
+        severity: "warning",
+        environment: c.environment,
+        siteId: c.siteId,
+        accountId: c.accountId,
+        paymentReference: `${WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX}${c.operationId}`,
+        details: {
+          reason: "BANK_REJECTED",
+          bankReason,
+          withdrawalId: c.withdrawalId,
+          amountCents: c.amountCents,
+        },
+      });
+    },
   });
   let loop: ReturnType<typeof createGiftPaymentWorkerLoop> | undefined;
   const execution = createWithdrawalExecutionService({
@@ -682,6 +705,26 @@ export function createWithdrawalComposition(
         : custody.loadCompletionProofInTransaction
     )(tx, body.original, body.fence, reference);
   }
+  async function loadFailureReason(
+    tx: ReceivingTransaction,
+    withdrawalId: string,
+    reference: string,
+  ) {
+    const selected = await tx.execute(
+      sql`SELECT payload FROM withdrawal_provider_observation WHERE id=${reference} AND environment=${mode} AND payload->'original'->'correlation'->>'withdrawalId'=${withdrawalId} LIMIT 2`,
+    );
+    if (selected.rows.length !== 1) return null;
+    const body = one<{
+      payload: { original: OriginalWithdrawal; fence: DispatchFence };
+    }>(selected).payload;
+    if (!body?.original || !body?.fence) return null;
+    return custody.loadFailureReasonInTransaction(
+      tx,
+      body.original,
+      body.fence,
+      reference,
+    );
+  }
   async function decorateIntent(
     intent: WithdrawalIntent,
   ): Promise<WithdrawalIntent> {
@@ -701,10 +744,23 @@ export function createWithdrawalComposition(
         )
       )
         return intent;
+      const decorated = {
+        ...intent,
+        feeSemantics: row.snapshot.feeQuote.feeSemantics,
+      };
       // The settlement comes from a Pagar.me custody proof. A previous
       // provider's withdrawal keeps its stored amounts, read-only, without it.
-      if (intent.state !== "COMPLETED" || row.provider !== "PAGARME")
-        return { ...intent, feeSemantics: row.snapshot.feeQuote.feeSemantics };
+      if (row.provider !== "PAGARME") return decorated;
+      if (intent.state === "FAILED") {
+        // Only the classified reason leaves custody, never the bank's text.
+        // A failure without a verifiable bank reason keeps the generic state.
+        const failureReason =
+          typeof row.reference === "string"
+            ? await loadFailureReason(tx, intent.id, row.reference)
+            : null;
+        return failureReason ? { ...decorated, failureReason } : decorated;
+      }
+      if (intent.state !== "COMPLETED") return decorated;
       const proof = await loadProof(tx, intent.id, row.reference);
       if (
         proof?.outcome !== "COMPLETED" ||

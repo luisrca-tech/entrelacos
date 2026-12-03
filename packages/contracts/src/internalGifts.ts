@@ -883,6 +883,19 @@ export const withdrawalStateSchema = z.enum([
   "CANCELLED",
   "UNKNOWN",
 ]);
+/**
+ * Why the destination bank refused a failed withdrawal, classified from the
+ * provider's answer. The provider's own text is never exposed.
+ * - DESTINATION_ACCOUNT_INVALID: the destination branch or account is wrong.
+ * - BANK_REJECTED: any other refusal by the bank.
+ */
+export const withdrawalFailureReasonSchema = z.enum([
+  "DESTINATION_ACCOUNT_INVALID",
+  "BANK_REJECTED",
+]);
+export type WithdrawalFailureReason = z.infer<
+  typeof withdrawalFailureReasonSchema
+>;
 export const withdrawalReservationInputSchema = z
   .object({
     requestId: id,
@@ -913,6 +926,8 @@ export const withdrawalIntentSchema = z
     currency: z.literal("BRL"),
     destinationVersion: z.number().int().positive(),
     state: withdrawalStateSchema,
+    // Only on a FAILED withdrawal the bank refused; absent on older rows.
+    failureReason: withdrawalFailureReasonSchema.optional(),
     createdAt: instant,
     updatedAt: instant,
     mode: receivingModeSchema,
@@ -921,6 +936,7 @@ export const withdrawalIntentSchema = z
   .refine(
     (value) =>
       value.netCents + value.feeCents === value.amountCents &&
+      (value.failureReason === undefined || value.state === "FAILED") &&
       (value.feeSemantics !== "MAXIMUM_WITH_MINIMUM_NET" ||
         value.mode === "live") &&
       (!value.settlement ||

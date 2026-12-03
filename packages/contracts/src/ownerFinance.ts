@@ -11,6 +11,12 @@ export const ownerFinanceAlertKinds = [
   "PAYMENT_RESTRICTION",
   "UNROUTABLE_PLATFORM_EVENT",
   "SPLIT_SETUP_FAILED",
+  "GIFT_REFUNDED",
+  "GIFT_CHARGEBACK",
+  "ORDER_MISMATCH",
+  "WITHDRAWAL_UNRESOLVED",
+  // Stored as WITHDRAWAL_UNRESOLVED; told apart by its reference prefix.
+  "WITHDRAWAL_BANK_REJECTED",
 ] as const;
 
 /**

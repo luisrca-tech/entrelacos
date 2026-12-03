@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { WithdrawalFailureReason } from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import {
   financialOperation,
@@ -16,6 +17,7 @@ import {
   type PagarmeWithdrawal,
   pagarmeWithdrawalStatuses,
   pagarmeWithdrawalTransferCents,
+  readPagarmeBankResponse,
 } from "./pagarmeRecipientClient";
 import type { ReceivingTransaction } from "./receivingRepository";
 import {
@@ -107,6 +109,41 @@ function isDefinitiveRejection(error: PagarmeRejectedError): boolean {
   return insufficientBalance.test(message);
 }
 
+/**
+ * A transfer the destination bank refused names the branch or the account
+ * (live, 2026-12-03: "A agência ou conta do destino estão incorretas. Por
+ * favor, confira os dados e tente novamente").
+ */
+const destinationAccount = /\b(?:agencia|conta)\b/;
+const destinationProblem = /\b(?:incorret|invalid|inexistent|encerrad)/;
+
+/**
+ * Classifies Pagar.me's free-text `bank_response`. The text itself is
+ * provider evidence only: it is never trusted beyond this classification nor
+ * shown to the couple.
+ */
+export function classifyPagarmeBankResponse(
+  bankResponse: string | undefined,
+): WithdrawalFailureReason | null {
+  if (typeof bankResponse !== "string" || !bankResponse.trim()) return null;
+  const text = bankResponse
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+  return destinationAccount.test(text) && destinationProblem.test(text)
+    ? "DESTINATION_ACCOUNT_INVALID"
+    : "BANK_REJECTED";
+}
+
+/** The bank's reason for a failed transfer; null for any other observation. */
+function bankFailureReason(
+  withdrawal: PagarmeWithdrawal,
+): WithdrawalFailureReason | null {
+  return withdrawal.status === "failed"
+    ? classifyPagarmeBankResponse(withdrawal.bankResponse)
+    : null;
+}
+
 /** One key per withdrawal operation; every retry of it reuses the key. */
 export function pagarmeWithdrawalIdempotencyKey(
   correlation: Pick<WithdrawalCorrelation, "operationId">,
@@ -193,7 +230,9 @@ export function capturePagarmeWithdrawal(
     w.amountCents !== pagarmeWithdrawalTransferCents(c.amountCents) ||
     w.amountCents !== c.netCents ||
     !(pagarmeWithdrawalStatuses as readonly string[]).includes(w.status) ||
-    typeof w.updatedAt !== "string"
+    typeof w.updatedAt !== "string" ||
+    (w.bankResponse !== undefined &&
+      readPagarmeBankResponse(w.bankResponse) !== w.bankResponse)
   )
     unavailable();
   const observedAt = withdrawalInstant(input.observedAt);
@@ -216,6 +255,7 @@ export function capturePagarmeWithdrawal(
       amountCents: w.amountCents,
       status: w.status,
       updatedAt,
+      ...(w.bankResponse === undefined ? {} : { bankResponse: w.bankResponse }),
     },
   };
 }
@@ -247,6 +287,15 @@ export interface PagarmeWithdrawalAdapterOptions {
   onUnresolved?(
     original: OriginalWithdrawal,
     reason: "NO_PROVIDER_MATCH" | "AMBIGUOUS_PROVIDER_MATCH",
+  ): Promise<void>;
+  /**
+   * Opens an operator alert for a transfer the destination bank refused. It
+   * runs after the observation is recorded and before the failure is
+   * returned, so a failed write keeps the hold and the next lookup retries.
+   */
+  onBankRejected?(
+    original: OriginalWithdrawal,
+    reason: WithdrawalFailureReason,
   ): Promise<void>;
 }
 
@@ -319,6 +368,9 @@ export function createPagarmeWithdrawalAdapter(
       fence,
     };
     const status = observation.withdrawal.status;
+    const bankReason = bankFailureReason(observation.withdrawal);
+    if (bankReason !== null && options.onBankRejected)
+      await options.onBankRejected(original, bankReason);
     if (status === "failed" || status === "canceled")
       return {
         ...identity,
@@ -565,6 +617,16 @@ export function createPagarmeWithdrawalCustody(
     fence: DispatchFence,
     reference: string,
   ): Promise<WithdrawalCompletionProof | null>;
+  /**
+   * The bank's classified reason recorded in a failed observation; null when
+   * the observation did not fail, has no bank response or does not verify.
+   */
+  loadFailureReasonInTransaction(
+    tx: ReceivingTransaction,
+    original: OriginalWithdrawal,
+    fence: DispatchFence,
+    reference: string,
+  ): Promise<WithdrawalFailureReason | null>;
 } {
   const { mode, applicationEnvironment, now } = options;
   async function read(
@@ -712,6 +774,25 @@ export function createPagarmeWithdrawalCustody(
           observedAt: stored.observation.observedAt,
           recordedAt: withdrawalInstant(stored.row.recordedAt),
         };
+      } catch {
+        return null;
+      }
+    },
+    async loadFailureReasonInTransaction(
+      tx,
+      originalInput,
+      fenceInput,
+      reference,
+    ) {
+      try {
+        const { original, fence } = inputs(
+          mode,
+          applicationEnvironment,
+          originalInput,
+          fenceInput,
+        );
+        const stored = await read(tx, original, fence, reference);
+        return stored ? bankFailureReason(stored.observation.withdrawal) : null;
       } catch {
         return null;
       }

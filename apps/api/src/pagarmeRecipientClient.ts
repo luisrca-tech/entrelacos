@@ -137,6 +137,31 @@ export interface PagarmeWithdrawal {
   readonly amountCents: number;
   readonly status: string;
   readonly updatedAt: string;
+  /**
+   * The destination bank's answer (`bank_response`), as bounded plain text.
+   * Absent when Pagar.me sent none. Only classified, never shown to couples.
+   */
+  readonly bankResponse?: string;
+}
+
+/** Longest `bank_response` kept, in characters; the rest is cut off. */
+export const PAGARME_BANK_RESPONSE_MAX_LENGTH = 240;
+
+/**
+ * Pagar.me's free-text `bank_response`, reduced to one line of plain text:
+ * control characters become spaces, whitespace collapses and the text is cut
+ * at the limit. Anything but a non-blank string is dropped, so an unexpected
+ * shape never refuses the transfer itself.
+ */
+export function readPagarmeBankResponse(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const plain = value
+    .normalize("NFC")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!plain) return undefined;
+  return [...plain].slice(0, PAGARME_BANK_RESPONSE_MAX_LENGTH).join("").trim();
 }
 
 export interface PagarmePayable {
@@ -484,6 +509,7 @@ function readTransfer(value: unknown): ReadTransfer {
   const sources = [raw.source_id, raw.recipient_id]
     .filter((id) => id !== undefined)
     .map(readPagarmeRecipientId);
+  const bank = readPagarmeBankResponse(raw.bank_response);
   return {
     withdrawal: Object.freeze({
       id: withdrawalId(raw.id),
@@ -495,6 +521,7 @@ function readTransfer(value: unknown): ReadTransfer {
           raw.date_created ??
           raw.created_at,
       ),
+      ...(bank === undefined ? {} : { bankResponse: bank }),
     }),
     sources,
   };
