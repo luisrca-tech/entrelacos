@@ -520,6 +520,40 @@ describe("receiving bank account change", () => {
     });
   });
 
+  it("sends support a recipient the client refused before the PATCH", async () => {
+    const repo = repository();
+    const { value } = service(repo, {
+      updateDefaultBankAccount: vi.fn(async () => {
+        // e.g. the current account sits under another document.
+        throw new PagarmeBankAccountNotSentError(new TypeError("invalid"));
+      }),
+    });
+    await expect(value.change(actor, input)).rejects.toMatchObject({
+      status: 502,
+      code: "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR",
+    });
+    expect(repo.attempts).toEqual([
+      expect.objectContaining({ outcome: "PLATFORM_ERROR" }),
+    ]);
+  });
+
+  it("does not attribute to the holder an account of another bank with the same last digits", async () => {
+    const repo = repository();
+    const { value } = service(repo, {
+      updateDefaultBankAccount: vi.fn(async () => {
+        throw new PagarmeUnknownOutcomeError("timeout");
+      }),
+      getRecipient: vi.fn(async () => movedRecipient),
+    });
+    await value.change(actor, { ...input, bank: "336" });
+    expect(repo.records).toEqual([
+      expect.objectContaining({
+        source: "PROVIDER_RECONCILE",
+        actorUserId: null,
+      }),
+    ]);
+  });
+
   it("confirms by reading again when the local write refuses after Pagar.me accepted", async () => {
     const repo = repository();
     const lock = repo.port.changeInLock;

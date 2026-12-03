@@ -44,6 +44,8 @@ type Props = FinancialReauthenticationScope & {
   now?: () => number;
   /** Replaces the default explanation of what the confirmation is for. */
   hint?: string;
+  /** Hides the password input once confirmed: the caller's action is next. */
+  collapseWhenVerified?: boolean;
   /** Told whether a fresh proof is ready, so the caller enables its action. */
   onVerifiedChange?: (verified: boolean) => void;
 };
@@ -151,6 +153,7 @@ function FinancialReauthenticationRuntime(props: Props) {
       feedback={props.feedback}
       dialog={props.dialog}
       hint={props.hint}
+      collapseWhenVerified={props.collapseWhenVerified}
       now={props.now?.()}
       passwordRef={passwordRef}
       onSubmit={(event) => {
@@ -246,6 +249,7 @@ export function FinancialReauthenticationView({
   feedback,
   dialog,
   hint,
+  collapseWhenVerified = false,
 }: {
   scope: FinancialReauthenticationScope;
   state: FinancialReauthenticationState;
@@ -256,6 +260,7 @@ export function FinancialReauthenticationView({
   feedback?: "toast";
   dialog?: boolean;
   hint?: string;
+  collapseWhenVerified?: boolean;
 }) {
   const id = useId();
   const allowed = financialReauthenticationScopeKey(scope) !== null;
@@ -356,40 +361,43 @@ export function FinancialReauthenticationView({
             )}
           </p>
         )}
-      {!restricted && (
-        <form
-          method="post"
-          action={`/api/v1/sites/${encodeURIComponent(scope.siteId)}/financial-reauthentication`}
-          onSubmit={onSubmit}
-          className="grid gap-4"
-        >
-          <div className="grid gap-2">
-            <label
-              htmlFor={`${id}-password`}
-              className="text-sm font-semibold text-admin-text"
-            >
-              Senha atual
-            </label>
-            <PasswordInput
-              ref={passwordRef}
-              id={`${id}-password`}
-              name="password"
-              autoComplete="current-password"
-              required
-              disabled={disabled}
-              aria-describedby={`${id}-hint`}
-            />
-          </div>
-          <AdminButton
-            tone="primary"
-            type="submit"
-            disabled={disabled}
-            className="w-fit"
+      {!restricted &&
+        !(collapseWhenVerified && current.status === "verified") && (
+          <form
+            method="post"
+            action={`/api/v1/sites/${encodeURIComponent(scope.siteId)}/financial-reauthentication`}
+            onSubmit={onSubmit}
+            className="grid gap-4"
           >
-            {current.status === "loading" ? "Confirmando…" : "Confirmar senha"}
-          </AdminButton>
-        </form>
-      )}
+            <div className="grid gap-2">
+              <label
+                htmlFor={`${id}-password`}
+                className="text-sm font-semibold text-admin-text"
+              >
+                Senha atual
+              </label>
+              <PasswordInput
+                ref={passwordRef}
+                id={`${id}-password`}
+                name="password"
+                autoComplete="current-password"
+                required
+                disabled={disabled}
+                aria-describedby={`${id}-hint`}
+              />
+            </div>
+            <AdminButton
+              tone="primary"
+              type="submit"
+              disabled={disabled}
+              className="w-fit"
+            >
+              {current.status === "loading"
+                ? "Confirmando…"
+                : "Confirmar senha"}
+            </AdminButton>
+          </form>
+        )}
     </section>
   );
 }

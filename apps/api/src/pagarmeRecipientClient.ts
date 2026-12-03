@@ -1121,7 +1121,12 @@ function bankAccountChangeFields(change: PagarmeDefaultBankAccountChange) {
       ? { branch_check_digit: digits(change.branchCheckDigit, /^\d$/) }
       : {}),
     account_number: digits(change.accountNumber, /^\d{1,13}$/),
-    account_check_digit: digits(change.accountCheckDigit, /^[0-9Xx]{1,2}$/),
+    // A letter digit (X) is sent as 0, as the bank rules ask it to be typed:
+    // the masks the verification and the withdrawals read stay digits only.
+    account_check_digit: digits(
+      change.accountCheckDigit,
+      /^[0-9Xx]{1,2}$/,
+    ).replace(/[Xx]/g, "0"),
     type: change.type,
   };
 }

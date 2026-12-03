@@ -52,11 +52,10 @@ type Step = "idle" | "form" | "review" | "sending";
 type Notice =
   | { kind: "changed"; text: string }
   | { kind: "confirming"; text: string }
+  /** A manual check still shows the previous account: editing is free. */
+  | { kind: "unconfirmed"; text: string }
   | BankAccountChangeProblem;
-type Sent = {
-  account: ReceivingBankAccountChangeAccount;
-  versionBefore: number | null;
-};
+type Sent = { account: ReceivingBankAccountChangeAccount };
 type Pending = {
   account: ReceivingBankAccountChangeAccount;
   confirmBankCheckDigit: boolean;
@@ -240,17 +239,21 @@ export function ReceivingBankAccount({
   }
   // An unknown outcome is settled by reading the account again: the read
   // reconciles with Pagar.me. The change is never sent twice.
-  async function verify(sent: Sent) {
+  // `manual`: the holder asked to check again. If the account read back is
+  // still the previous one, the change is not repeated for them, but they may
+  // send it again.
+  async function verify(sent: Sent, manual = false) {
     setNotice({ kind: "confirming", text: verifyingText });
     try {
       const fresh = await load();
       setView(fresh);
-      // Proven only by a new destination version holding the sent account.
-      if (
-        (fresh.destinationVersion ?? 0) > (sent.versionBefore ?? 0) &&
-        changedTo(fresh.account, sent.account)
-      )
+      if (changedTo(fresh.account, sent.account))
         setNotice({ kind: "changed", text: changedText(fresh) });
+      else if (manual)
+        setNotice({
+          kind: "unconfirmed",
+          text: "A Pagar.me ainda mostra a conta anterior. Se a nova conta não aparecer em alguns minutos, você pode enviar a troca de novo.",
+        });
     } catch {
       // Still unknown: the notice keeps saying so.
     }
@@ -269,10 +272,7 @@ export function ReceivingBankAccount({
     }
     setStep("sending");
     setNotice(null);
-    const sent: Sent = {
-      account: pending.account,
-      versionBefore: view?.destinationVersion ?? null,
-    };
+    const sent: Sent = { account: pending.account };
     try {
       const result = receivingBankAccountChangeResultSchema.parse(
         await request(path, {
@@ -402,19 +402,23 @@ export function ReceivingBankAccount({
             className={`grid gap-2 rounded-xl px-4 py-3 text-sm leading-[1.5] ${
               notice.kind === "changed"
                 ? "bg-admin-success-subtle text-admin-success-text"
-                : notice.kind === "confirming" || notice.kind === "unknown"
+                : notice.kind === "confirming" ||
+                    notice.kind === "unknown" ||
+                    notice.kind === "unconfirmed"
                   ? "bg-admin-pending-subtle text-admin-pending-text"
                   : "bg-admin-danger-subtle text-admin-danger-text"
             }`}
           >
             <p className="m-0">{notice.text}</p>
-            {(notice.kind === "confirming" || notice.kind === "unknown") &&
+            {(notice.kind === "confirming" ||
+              notice.kind === "unknown" ||
+              notice.kind === "unconfirmed") &&
               lastSent && (
                 <AdminButton
                   type="button"
                   tone="secondary"
                   className="w-fit"
-                  onClick={() => void verify(lastSent)}
+                  onClick={() => void verify(lastSent, true)}
                 >
                   Verificar de novo
                 </AdminButton>
@@ -476,25 +480,27 @@ export function ReceivingBankAccount({
               aria-label="Nova conta bancária"
               className="grid gap-4"
             >
-              <p className="m-0 text-sm font-bold text-admin-text">
-                Nova conta
-              </p>
-              <div className="grid gap-1 rounded-xl bg-admin-subtle px-4 py-3 text-sm">
-                <p className="m-0 font-bold text-admin-text">
-                  A conta precisa estar no seu CPF
+              <div className="grid gap-2">
+                <p className="m-0 text-sm font-bold text-admin-text">
+                  Nova conta
                 </p>
-                <p className="m-0 text-admin-text-secondary">
-                  {holderName}
-                  {holderName && view.recipient?.maskedDocument && " · "}
-                  {view.recipient?.maskedDocument && (
-                    <span className="font-mono">
-                      {view.recipient.maskedDocument}
-                    </span>
-                  )}
-                </p>
-                <p className="m-0 text-admin-text-secondary">
-                  A Pagar.me recusa contas de outra pessoa.
-                </p>
+                <div className="grid gap-1 rounded-xl bg-admin-subtle px-4 py-3 text-sm">
+                  <p className="m-0 font-bold text-admin-text">
+                    A conta precisa estar no seu CPF
+                  </p>
+                  <p className="m-0 text-admin-text-secondary">
+                    {holderName}
+                    {holderName && view.recipient?.maskedDocument && " · "}
+                    {view.recipient?.maskedDocument && (
+                      <span className="font-mono">
+                        {view.recipient.maskedDocument}
+                      </span>
+                    )}
+                  </p>
+                  <p className="m-0 text-admin-text-secondary">
+                    A Pagar.me recusa contas de outra pessoa.
+                  </p>
+                </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <BankAccountFields
@@ -536,6 +542,7 @@ export function ReceivingBankAccount({
                 request={request as never}
                 now={now}
                 hint="A troca só é enviada à Pagar.me depois da senha."
+                collapseWhenVerified
                 onVerifiedChange={setProofReady}
                 ref={authentication}
               />
@@ -545,11 +552,22 @@ export function ReceivingBankAccount({
                 Trocando a conta…
               </p>
             )}
+            {!busy && !proofReady && (
+              <p
+                id={`${id}-proof-needed`}
+                className="m-0 text-sm text-admin-text-secondary"
+              >
+                Confirme a senha acima para liberar a troca.
+              </p>
+            )}
             <div className="flex flex-wrap gap-3">
               <AdminButton
                 type="button"
                 tone="primary"
                 disabled={busy || !proofReady}
+                aria-describedby={
+                  !busy && !proofReady ? `${id}-proof-needed` : undefined
+                }
                 onClick={() => void confirm()}
               >
                 {busy ? "Trocando a conta…" : "Confirmar troca"}

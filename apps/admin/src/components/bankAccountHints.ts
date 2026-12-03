@@ -36,7 +36,7 @@ export function bankAccountHints(bank: string) {
           : "Até 13 números, sem o dígito.";
   const checkDigit =
     format.accountCheckDigit === "any"
-      ? "Número ou X."
+      ? "Número. Se for X, digite 0."
       : letter
         ? `Número. Se for ${letter}, digite 0.`
         : "Número.";

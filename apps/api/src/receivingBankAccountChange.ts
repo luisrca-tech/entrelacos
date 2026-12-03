@@ -302,7 +302,11 @@ export function createReceivingBankAccountChangeService(
   async function reconcile(
     state: ReceivingBankAccountState,
     profile: PagarmeRecipientProfile,
-    attribution: { actorUserId: string; maskedAccount: string } | null,
+    attribution: {
+      actorUserId: string;
+      maskedAccount: string;
+      bankCode: string;
+    } | null,
   ): Promise<ReceivingBankAccountState | null> {
     // Legacy or simulated destinations are not Pagar.me recipient accounts.
     if (
@@ -340,6 +344,7 @@ export function createReceivingBankAccountChangeService(
           : null,
       },
       attribution &&
+        profile.bankAccount?.bank === attribution.bankCode &&
         destinationMask(attribution.maskedAccount) ===
           destinationMask(bank.maskedAccount)
         ? { actorUserId: attribution.actorUserId }
@@ -381,6 +386,7 @@ export function createReceivingBankAccountChangeService(
         (await reconcile(state, profile, {
           actorUserId: actor.userId,
           maskedAccount: pagarmeMaskedBankAccount(account),
+          bankCode: account.bank,
         }));
       if (converged)
         return {
@@ -498,22 +504,37 @@ export function createReceivingBankAccountChangeService(
             });
           throw error;
         }
-        if (
+        // Refused before the PATCH for a reason retrying cannot fix: the
+        // platform's access to the recipient (401/403/404) or a recipient the
+        // client cannot use (its current account under another document, an
+        // unreadable answer). Only support solves it.
+        const platformCause =
           error instanceof PagarmeBankAccountNotSentError &&
-          error.cause instanceof PagarmeRejectedError &&
-          PLATFORM_REJECTIONS.has(error.cause.status)
-        ) {
+          ((error.cause instanceof PagarmeRejectedError &&
+            PLATFORM_REJECTIONS.has(error.cause.status)) ||
+            error.cause instanceof TypeError)
+            ? error.cause
+            : null;
+        if (platformCause) {
+          const status =
+            platformCause instanceof PagarmeRejectedError
+              ? platformCause.status
+              : null;
           emit({
             level: "error",
             event: "receiving.bank_account_change.failed",
             siteId: actor.siteId,
             result: "platform_error",
-            status: error.cause.status,
+            ...(status === null
+              ? { errorCode: errorCode(platformCause) }
+              : { status }),
           });
           await audit({
             ...attempt,
             outcome: "PLATFORM_ERROR",
-            providerStatus: error.cause.status,
+            ...(status === null
+              ? { errorCode: errorCode(platformCause) }
+              : { providerStatus: status }),
           });
           throw new ReceivingBankAccountChangeError(
             502,

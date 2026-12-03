@@ -108,6 +108,23 @@ describe("Pagar.me default bank account update", () => {
     });
   });
 
+  it("sends a letter account check digit as 0, so every mask stays digits only", async () => {
+    const fetch = respond(
+      [200, fixture("recipient-active")],
+      [200, fixture("recipient-bank-account-updated")],
+    );
+    const client = createPagarmeRecipientBankAccountClient({
+      secretKey,
+      fetch,
+    });
+    await client.updateDefaultBankAccount(
+      recipientId,
+      { ...change, accountCheckDigit: "x" },
+      "recipient-bank-account:change-3",
+    );
+    expect(call(fetch, 1).body.bank_account.account_check_digit).toBe("0");
+  });
+
   it("sends the branch check digit only when there is one", async () => {
     const fetch = respond(
       [200, fixture("recipient-active")],

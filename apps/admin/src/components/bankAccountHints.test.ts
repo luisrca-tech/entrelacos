@@ -28,7 +28,7 @@ describe("bank account hints", () => {
     expect(bankAccountHints("")).toEqual({
       branch: "Até 4 números. Se tiver dígito, use hífen: 1234-5.",
       account: "Até 13 números, sem o dígito.",
-      checkDigit: "Número ou X.",
+      checkDigit: "Número. Se for X, digite 0.",
     });
   });
 

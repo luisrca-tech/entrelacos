@@ -393,8 +393,9 @@ export function createReceivingSetupHttpRouter(
     const result = receivingBankAccountChangeResultSchema.parse(
       await options.receivingBankAccount.change(actor, input.data.bankAccount),
     );
+    // Not a "nothing changed" code: the change may already be stored.
     if (result.outcome === "CHANGED" && result.bankAccount.siteId !== siteId)
-      return problem(503, "BANK_ACCOUNT_CHANGE_UNAVAILABLE");
+      return problem(500, "INTERNAL_ERROR");
     return context.json(result, result.outcome === "CHANGED" ? 200 : 202, {
       "Cache-Control": "no-store",
     });

@@ -184,6 +184,14 @@ describe("bank account change form", () => {
     expect(changedTo(null, sent)).toBe(false);
     // A change of branch alone is not seen in the masked number.
     expect(changedTo({ ...account, branch: "4321" }, sent)).toBe(false);
+    expect(changedTo({ ...account, type: "savings" }, sent)).toBe(false);
+    // A letter digit is sent, and so read back, as 0.
+    expect(
+      changedTo(
+        { ...account, maskedNumber: "•••• 45-0" },
+        { ...sent, accountCheckDigit: "X" },
+      ),
+    ).toBe(true);
     expect(
       changedTo(
         { ...account, maskedNumber: "•••• 07-1" },

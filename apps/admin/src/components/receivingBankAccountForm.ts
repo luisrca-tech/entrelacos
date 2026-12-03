@@ -101,12 +101,15 @@ export function changedTo(
   const branch = sent.branchCheckDigit
     ? `${sent.branchNumber}-${sent.branchCheckDigit}`
     : sent.branchNumber;
+  // A letter digit is sent to Pagar.me as 0, so it is read back as 0.
+  const digit = sent.accountCheckDigit.replace(/[Xx]/g, "0");
   return (
     !!account &&
     account.bankCode === sent.bank &&
     account.branch === branch &&
+    account.type === sent.type &&
     account.maskedNumber ===
-      `•••• ${sent.accountNumber.padStart(2, "0").slice(-2)}-${sent.accountCheckDigit}`
+      `•••• ${sent.accountNumber.padStart(2, "0").slice(-2)}-${digit}`
   );
 }
 

@@ -451,6 +451,32 @@ describe("receiving settings bank account", () => {
     expect(button("Editar conta bancária").disabled).toBe(true);
   });
 
+  it("lets the holder try again once a new check still shows the previous account", async () => {
+    await render(current, async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await openAndFill();
+    await send();
+    await vi.waitFor(() => expect(button("Verificar de novo")).toBeTruthy());
+    await act(async () => button("Verificar de novo").click());
+    await vi.waitFor(() =>
+      expect(text()).toContain("A Pagar.me ainda mostra a conta anterior."),
+    );
+    expect(button("Editar conta bancária").disabled).toBe(false);
+  });
+
+  it("hides the password input once confirmed, leaving one action", async () => {
+    await render(current);
+    await openAndFill();
+    expect(text()).toContain("Confirme a senha acima para liberar a troca.");
+    await confirmPassword();
+    expect(container.querySelector('input[name="password"]')).toBeNull();
+    expect(button("Confirmar troca").disabled).toBe(false);
+    expect(text()).not.toContain(
+      "Confirme a senha acima para liberar a troca.",
+    );
+  });
+
   it("explains a platform error without blaming the typed data", async () => {
     await render(current, async () => {
       throw new ApiError(502, "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR");

@@ -819,7 +819,7 @@ const accountCheckDigitField: DetailFieldSpec = {
   placeholder: "0",
   maxLength: 1,
   pattern: "[0-9Xx]",
-  title: "O dígito da conta: 1 número ou X (se for letra, digite 0).",
+  title: "O dígito da conta: 1 número; se for X, digite 0.",
 };
 
 const holderNameField: DetailFieldSpec = {
