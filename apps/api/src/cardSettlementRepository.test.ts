@@ -695,6 +695,21 @@ describe("card settlement fee read failures and retries", () => {
     ]);
   });
 
+  it("never measures a charge that was not anticipated", async () => {
+    const { processor, payables, writes } = harness(
+      { state: "NOT_ANTICIPATED", attempts: 3 },
+      [[coupleRead({ status: "paid" })]],
+      { platformRecipientId: platform, at: paidAt },
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "RELEASED",
+      fees: null,
+      feeRead: null,
+    });
+    expect(payables.listPayables).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a missing platform recipient once per process", async () => {
     const { processor, observeFees, advance } = harness(
       {},

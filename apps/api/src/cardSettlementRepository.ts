@@ -689,6 +689,7 @@ export function createCardSettlementProcessor(
     const skipped: Measurement = { kind: "skipped", events: [] };
     if (
       claim.feesObserved ||
+      claim.state === "NOT_ANTICIPATED" ||
       (result.kind !== "ANTICIPATED" && result.kind !== "RELEASED")
     )
       return skipped;
