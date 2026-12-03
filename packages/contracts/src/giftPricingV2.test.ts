@@ -20,22 +20,25 @@ import {
  *   Pix:  G = ceil(10255 / (1 − 1.09%))           = 10369, C = V = 10000
  *   Card: G = ceil(10299 / (1 − CET[n]))
  *         C = ceil(V / (1 − ANT[n])), ANT[n] = 2.72% · (15n + 13) / 30
- *   n | CET    | G     | ANT        | C
- *   1 | 5.11%  | 10854 | 2.538667%  | 10261
- *   2 | 8.17%  | 11216 | 3.898667%  | 10406
- *   3 | 9.47%  | 11377 | 5.258667%  | 10556
- *   4 | 10.77% | 11543 | 6.618667%  | 10709
- *   5 | 12.07% | 11713 | 7.978667%  | 10868
- *   6 | 13.38% | 11890 | 9.338667%  | 11031
+ *   Then the per-installment rounding guard (`modelCardSettlementNets`)
+ *   raises C until the couple nets V with each anticipation fee rounded up,
+ *   and G until the platform keeps the commission (closed form → guarded):
+ *   n | CET    | G             | ANT        | C
+ *   1 | 5.11%  | 10854 → 10855 | 2.538667%  | 10261
+ *   2 | 8.17%  | 11216         | 3.898667%  | 10406 → 10407
+ *   3 | 9.47%  | 11377         | 5.258667%  | 10556
+ *   4 | 10.77% | 11543         | 6.618667%  | 10709 → 10711
+ *   5 | 12.07% | 11713         | 7.978667%  | 10868 → 10870
+ *   6 | 13.38% | 11890         | 9.338667%  | 11031 → 11033
  */
 const hundredReais: ["PIX" | "CREDIT_CARD", number, number, number][] = [
   ["PIX", 1, 10369, 10000],
-  ["CREDIT_CARD", 1, 10854, 10261],
-  ["CREDIT_CARD", 2, 11216, 10406],
+  ["CREDIT_CARD", 1, 10855, 10261],
+  ["CREDIT_CARD", 2, 11216, 10407],
   ["CREDIT_CARD", 3, 11377, 10556],
-  ["CREDIT_CARD", 4, 11543, 10709],
-  ["CREDIT_CARD", 5, 11713, 10868],
-  ["CREDIT_CARD", 6, 11890, 11031],
+  ["CREDIT_CARD", 4, 11543, 10711],
+  ["CREDIT_CARD", 5, 11713, 10870],
+  ["CREDIT_CARD", 6, 11890, 11033],
 ];
 
 const cardCounts = [1, 2, 3, 4, 5, 6] as const;
@@ -57,7 +60,7 @@ function ceilBasisPoints(amount: number, basisPoints: number) {
 describe("Pagar.me tariff table", () => {
   it("encodes the proposal numbers", () => {
     expect(GIFT_PLATFORM_TARIFFS).toMatchObject({
-      version: "pagarme-proposal-2026-11",
+      version: "pagarme-proposal-2026-12-settlement-days",
       commissionBasisPoints: 200,
       pix: { mdrBasisPoints: 109, fixedCents: 55 },
       card: {
@@ -132,7 +135,8 @@ describe("gift pricing V2 on Pagar.me", () => {
           GIFT_PLATFORM_TARIFFS.card.fixedCents -
           nominal;
         expect(platformNet).toBeGreaterThanOrEqual(commission);
-        expect(quote.platformNetCents).toBe(platformNet);
+        // Modeled worst-case net with fees rounded per installment.
+        expect(quote.platformNetCents).toBeGreaterThanOrEqual(commission);
         expect(coupleNetCoversGift(nominal, quote.coupleSplitCents, n)).toBe(
           true,
         );

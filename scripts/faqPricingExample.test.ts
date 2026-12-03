@@ -18,7 +18,8 @@ describe("public R$100 illustration (Pagar.me V2 pricing)", () => {
 
   it.each([
     ["PIX", 1, 10369],
-    ["CREDIT_CARD", 1, 10854],
+    // Closed form 10854; the per-installment rounding guard adds 1 cent.
+    ["CREDIT_CARD", 1, 10855],
     ["CREDIT_CARD", 6, 11890],
   ] as const)(
     "matches checkout pricing and preserves cents for %s in %i payments",

@@ -22,7 +22,14 @@ export type CouplesSplitMode = "charge_total" | "per_installment";
  * Pix is never anticipated.
  */
 export const GIFT_PLATFORM_TARIFFS = {
-  version: "pagarme-proposal-2026-11",
+  /**
+   * Card prices follow the real settlement days of the quote day (see
+   * `getGiftV2AnticipationSchedule`); the tariff numbers are unchanged.
+   * The settlement calendar is frozen with this version: a calendar change
+   * requires a new version, and this one must keep reading with the old
+   * calendar (`settlementCalendar.golden.test.ts`).
+   */
+  version: "pagarme-proposal-2026-12-settlement-days",
   commissionBasisPoints: GIFT_COMMISSION_BASIS_POINTS,
   pix: { mdrBasisPoints: 109, fixedCents: PIX_FIXED_CENTS },
   card: {
@@ -44,6 +51,15 @@ export const GIFT_PLATFORM_TARIFFS = {
   maxInstallments: 6,
   couplesSplitMode: "charge_total" as CouplesSplitMode,
 } as const;
+
+/**
+ * Earlier versions with the same tariff numbers, priced on the reference
+ * schedule (30·i − 2 days per installment). Snapshots frozen under them are
+ * still read with that schedule.
+ */
+export const LEGACY_TARIFF_VERSIONS: readonly string[] = [
+  "pagarme-proposal-2026-11",
+];
 
 export type GiftTariffTier = "pix" | "card1" | "card2to6";
 export type CardInstallmentCount = 1 | 2 | 3 | 4 | 5 | 6;

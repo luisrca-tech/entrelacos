@@ -5,6 +5,7 @@ import {
   buildGiftV2Settlement,
   type GiftQuoteReceivingContext,
   type GiftQuoteSnapshot,
+  giftQuotePricedOn,
 } from "./giftQuotes";
 
 export interface PagarmeQuoteFixtureInput {
@@ -31,7 +32,14 @@ export function pagarmeQuoteSnapshot(
   const title = input.title ?? "Jantar no Porto";
   const policy = platformTariffPolicy(input.method);
   const amounts = quoteGiftPurchaseAmounts(
-    { nominalCents, method: input.method, policy },
+    {
+      nominalCents,
+      method: input.method,
+      policy,
+      pricedOn: giftQuotePricedOn({
+        expiresAt: input.expiresAt.toISOString(),
+      }),
+    },
     input.method === "CREDIT_CARD" ? (input.installments ?? 1) : undefined,
   );
   const quote: GiftQuote = {

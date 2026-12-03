@@ -1200,6 +1200,40 @@ describe("card release and anticipation checks on PostgreSQL", () => {
     expect(await settlementOf(fixture.siteId)).toHaveLength(1);
   });
 
+  it("dates a swept check on the bank holiday calendar: a capture on 2026-12-30 is released on 2027-01-05", async () => {
+    await parkCheckQueues();
+    const card = await creditedCard();
+    const { fixture, app, payment } = card;
+    await app.close();
+    // As if the check was never written: the sweep must date it.
+    await database()
+      .delete(giftCardSettlement)
+      .where(eq(giftCardSettlement.paymentId, payment.id));
+    // Wednesday 2026-12-30 at 12:00 in São Paulo; 31/12 and 01/01 are closed.
+    await database()
+      .update(giftPaymentRecord)
+      .set({ observedAt: new Date("2026-12-30T15:00:00.000Z") })
+      .where(eq(giftPaymentRecord.id, payment.id));
+    const now = new Date("2026-12-30T16:00:00.000Z");
+    expect(
+      await sweepMissingCardSettlements(database(), {
+        environment: "sandbox",
+        now,
+      }),
+    ).toBe(1);
+    const [row] = await settlementOf(fixture.siteId);
+    expect(row).toMatchObject({
+      expectedReleaseOn: "2027-01-05",
+      nextCheckAt: new Date("2027-01-05T13:00:00.000Z"),
+    });
+    expect(
+      await sweepMissingCardSettlements(database(), {
+        environment: "sandbox",
+        now,
+      }),
+    ).toBe(0);
+  });
+
   it("sweeps only credited Pagar.me card payments, never Pix, refunded or other providers", async () => {
     await parkCheckQueues();
     const kept = await creditedCard();

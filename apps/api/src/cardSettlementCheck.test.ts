@@ -4,6 +4,7 @@ import {
   type CardSettlementSnapshot,
   cardSettlementErrorDelayMs,
   classifyCardSettlement,
+  expectedCardReleaseOn,
   firstCardSettlementCheckAt,
 } from "./cardSettlementCheck";
 
@@ -38,6 +39,11 @@ function payable(
 }
 
 describe("card settlement classification", () => {
+  it("expects a capture on 2026-12-23 to be released on 2026-12-28 (25/12 is a holiday)", () => {
+    expect(expectedCardReleaseOn(new Date("2026-12-23T15:00:00.000Z"))).toBe(
+      "2026-12-28",
+    );
+  });
   it("schedules the first check at 10:00 in São Paulo on the expected release date", () => {
     expect(firstCardSettlementCheckAt("2026-12-03").toISOString()).toBe(
       "2026-12-03T13:00:00.000Z",

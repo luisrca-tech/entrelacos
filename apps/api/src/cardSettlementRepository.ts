@@ -76,14 +76,10 @@ export async function sweepMissingCardSettlements(
   executor: Executor,
   options: { environment: Environment; now: Date },
 ): Promise<number> {
-  const result = await executor.execute(sql`WITH missing AS (
-      SELECT p.id, p.site_id, p.account_id, p.environment, p.provider_payment_reference,
-        p.split_provider_reference, p.observed_at,
-        (SELECT d::date FROM generate_series(
-            ((p.observed_at AT TIME ZONE 'America/Sao_Paulo')::date + 1)::timestamp,
-            ((p.observed_at AT TIME ZONE 'America/Sao_Paulo')::date + 7)::timestamp,
-            interval '1 day') AS d
-          WHERE extract(isodow FROM d) < 6 ORDER BY d OFFSET 1 LIMIT 1) AS expected_release_on
+  const missing =
+    await executor.execute(sql`SELECT p.id, p.site_id AS "siteId", p.account_id AS "accountId",
+        p.environment, p.provider_payment_reference AS "chargeReference",
+        p.split_provider_reference AS "recipientReference", p.observed_at AS "observedAt"
       FROM gift_payment_record p
       JOIN gift_order o ON o.site_id = p.site_id AND o.account_id = p.account_id
         AND o.environment = p.environment AND o.id = p.order_id
@@ -99,14 +95,27 @@ export async function sweepMissingCardSettlements(
         AND NOT EXISTS (SELECT 1 FROM ${giftCardSettlement} s WHERE s.payment_id = p.id)
         AND EXISTS (SELECT 1 FROM financial_ledger_entry l
           WHERE l.site_id = p.site_id AND l.account_id = p.account_id AND l.environment = p.environment
-            AND l.payment_id = p.id AND l.kind = 'GIFT_RECEIVED' AND l.direction = 'CREDIT'))
-    INSERT INTO ${giftCardSettlement} (id, site_id, account_id, environment, payment_id, charge_reference,
-      recipient_reference, captured_at, expected_release_on, next_check_at)
-    SELECT gen_random_uuid()::text, m.site_id, m.account_id, m.environment, m.id, m.provider_payment_reference,
-      m.split_provider_reference, m.observed_at, m.expected_release_on,
-      GREATEST(${options.now.toISOString()}::timestamptz,
-        (m.expected_release_on + time '10:00') AT TIME ZONE 'America/Sao_Paulo')
-    FROM missing m
+            AND l.payment_id = p.id AND l.kind = 'GIFT_RECEIVED' AND l.direction = 'CREDIT')`);
+  if (!missing.rows.length) return 0;
+  // The release date follows the same bank holiday calendar as a check
+  // written with the credit (`expectedCardReleaseOn`), not SQL weekdays.
+  const rows = missing.rows.map((row) => {
+    const capturedAt = date(row.observedAt) as Date;
+    const expectedReleaseOn = expectedCardReleaseOn(capturedAt);
+    const firstCheckAt = firstCardSettlementCheckAt(expectedReleaseOn);
+    const nextCheckAt =
+      firstCheckAt.getTime() > options.now.getTime()
+        ? firstCheckAt
+        : options.now;
+    return sql`(${randomUUID()}, ${String(row.siteId)}, ${String(row.accountId)}, ${String(row.environment)}::financial_environment,
+      ${String(row.id)}, ${String(row.chargeReference)}, ${String(row.recipientReference)},
+      ${capturedAt.toISOString()}::timestamptz, ${expectedReleaseOn}::date, ${nextCheckAt.toISOString()}::timestamptz)`;
+  });
+  // ON CONFLICT keeps the sweep idempotent against a concurrent credit.
+  const result =
+    await executor.execute(sql`INSERT INTO ${giftCardSettlement} (id, site_id, account_id, environment,
+      payment_id, charge_reference, recipient_reference, captured_at, expected_release_on, next_check_at)
+    VALUES ${sql.join(rows, sql`, `)}
     ON CONFLICT (payment_id) DO NOTHING RETURNING id`);
   return result.rows.length;
 }

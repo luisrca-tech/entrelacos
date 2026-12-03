@@ -1,5 +1,10 @@
-import { GIFT_PLATFORM_TARIFFS, type GiftQuote } from "@entrelacos/contracts";
+import {
+  GIFT_PLATFORM_TARIFFS,
+  type GiftQuote,
+  quoteGiftV2,
+} from "@entrelacos/contracts";
 import { describe, expect, it } from "vitest";
+import { saoPauloCivilDate } from "./businessCalendar";
 import {
   GiftMoneyServiceError,
   giftV2RecipientSplitCents,
@@ -16,9 +21,15 @@ function v2Quote(
   nominalCents: number,
   method: GiftQuote["method"],
   installmentCount?: number,
+  expiresAt = "2026-11-13T12:05:00.000Z",
 ): GiftQuote {
   const amounts = quoteGiftPurchaseAmounts(
-    { nominalCents, method, policy: platformTariffPolicy(method) },
+    {
+      nominalCents,
+      method,
+      policy: platformTariffPolicy(method),
+      pricedOn: saoPauloCivilDate(new Date(expiresAt)),
+    },
     installmentCount,
   );
   return {
@@ -29,7 +40,7 @@ function v2Quote(
     method,
     currency: "BRL",
     commissionBasisPoints: 200,
-    expiresAt: "2026-11-13T12:05:00.000Z",
+    expiresAt,
     mode: "sandbox",
     settlementVersion: "PLATFORM_ACCOUNT_SPLIT_V2",
     ...amounts,
@@ -45,7 +56,12 @@ describe("V2 platform tariff pricing", () => {
     "prices %i %s x%s to %i cents",
     (nominal, method, count, total) => {
       const amounts = quoteGiftPurchaseAmounts(
-        { nominalCents: nominal, method, policy: platformTariffPolicy(method) },
+        {
+          nominalCents: nominal,
+          method,
+          policy: platformTariffPolicy(method),
+          pricedOn: "2026-11-13",
+        },
         count,
       );
       expect(amounts.totalCents).toBe(total);
@@ -100,6 +116,58 @@ describe("V2 platform tariff pricing", () => {
       ).toThrow(GiftMoneyServiceError);
   });
 
+  it("re-reads a legacy 6x snapshot with the closed form it was frozen with, without the rounding guard", () => {
+    // pagarme-proposal-2026-11, R$ 100 in 6x: G = 11890, C = 11031.
+    const amounts = quoteGiftPurchaseAmounts(
+      {
+        nominalCents: 10000,
+        method: "CREDIT_CARD",
+        policy: {
+          ...platformTariffPolicy("CREDIT_CARD"),
+          version: "pagarme-proposal-2026-11",
+        },
+      },
+      6,
+    );
+    expect(amounts).toMatchObject({
+      totalCents: 11890,
+      anticipationCents: 1031,
+    });
+    const quote = {
+      ...v2Quote(10000, "CREDIT_CARD", 6),
+      ...amounts,
+    } as GiftQuote;
+    const settlement = {
+      version: "PLATFORM_ACCOUNT_SPLIT_V2" as const,
+      tariffVersion: "pagarme-proposal-2026-11",
+      tier: "card2to6" as const,
+      anticipationCents: 1031,
+      recipientSplitCents: [1666, 1666, 1666, 1666, 1666, 1670],
+      coupleSplitCents: 11031,
+    };
+    expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+  });
+
+  it("re-reads a legacy tariff version on the reference schedule, ignoring the quote day", () => {
+    const amounts = quoteGiftPurchaseAmounts(
+      {
+        nominalCents: 1000,
+        method: "CREDIT_CARD",
+        policy: {
+          ...platformTariffPolicy("CREDIT_CARD"),
+          version: "pagarme-proposal-2026-11",
+        },
+        pricedOn: "2026-12-01",
+      },
+      1,
+    );
+    expect(amounts).toMatchObject({
+      totalCents: 1180,
+      anticipationCents: 27,
+      policyVersion: "pagarme-proposal-2026-11",
+    });
+  });
+
   it("lists card options with surcharges relative to one installment", () => {
     const card = quoteGiftPurchaseAmounts({
       nominalCents: 10000,
@@ -130,8 +198,9 @@ describe("V2 settlement snapshot", () => {
       version: "PLATFORM_ACCOUNT_SPLIT_V2",
       tariffVersion: GIFT_PLATFORM_TARIFFS.version,
       tier: "card2to6",
-      // C = ceil(30000 / (1 − 2.72% · 58/30)) = 31666
-      coupleSplitCents: 31666,
+      // Closed form C = ceil(30000 / (1 − 2.72% · 58/30)) = 31666; the
+      // per-installment rounding guard adds 2 cents.
+      coupleSplitCents: 31668,
     });
     expect(settlement.recipientSplitCents).toHaveLength(3);
     expect(settlement.recipientSplitCents.reduce((a, b) => a + b, 0)).toBe(
@@ -146,7 +215,8 @@ describe("V2 settlement snapshot", () => {
   it("round-trips a matching settlement and rejects tampered ones", () => {
     const quote = v2Quote(10000, "CREDIT_CARD", 6);
     const settlement = buildGiftV2Settlement(quote);
-    expect(settlement.coupleSplitCents).toBe(11031);
+    // Closed form 11031 plus 2 cents of per-installment rounding guard.
+    expect(settlement.coupleSplitCents).toBe(11033);
     expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
     expect(() => readGiftV2Settlement(quote, undefined)).toThrow();
     const split = [...settlement.recipientSplitCents];
@@ -195,5 +265,98 @@ describe("V2 settlement snapshot", () => {
     expect(readGiftV2Settlement(v1, undefined)).toBeUndefined();
     expect(() => readGiftV2Settlement(v1, settlement)).toThrow();
     expect(isPlatformAccountSplit({ quote: v1 })).toBe(false);
+  });
+
+  it.each([
+    [800, 2],
+    [1231, 3],
+    [1650, 4],
+    [2055, 5],
+    [2447, 6],
+  ])(
+    "settles %i cents in %ix at the minimum installment on 2026-12-01, offered only on the real schedule",
+    (nominal, count) => {
+      const quote = v2Quote(
+        nominal,
+        "CREDIT_CARD",
+        count,
+        "2026-12-01T15:05:00.000Z",
+      );
+      const settlement = buildGiftV2Settlement(quote);
+      expect(settlement.recipientSplitCents).toHaveLength(count);
+      expect(settlement.recipientSplitCents.reduce((a, b) => a + b, 0)).toBe(
+        nominal,
+      );
+      expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+    },
+  );
+
+  it("records the priced-on day, the anticipation date and the days of the real schedule", () => {
+    const settlement = buildGiftV2Settlement(v2Quote(30000, "CREDIT_CARD", 3));
+    // Friday 2026-11-13: anticipated on Tuesday 17/11, every installment floored.
+    expect(settlement).toMatchObject({
+      pricedOn: "2026-11-13",
+      anticipatedOn: "2026-11-17",
+      anticipationDays: [28, 58, 88],
+    });
+  });
+
+  it("prices and settles R$ 10 in 1x quoted on 2026-12-01 at C = 1030 and G = 1184", () => {
+    const quote = v2Quote(1000, "CREDIT_CARD", 1, "2026-12-01T15:05:00.000Z");
+    expect(quote.totalCents).toBe(1184);
+    const settlement = buildGiftV2Settlement(quote);
+    expect(settlement).toMatchObject({
+      tariffVersion: "pagarme-proposal-2026-12-settlement-days",
+      pricedOn: "2026-12-01",
+      anticipatedOn: "2026-12-03",
+      anticipationDays: [32],
+      coupleSplitCents: 1030,
+      anticipationCents: 30,
+      recipientSplitCents: [1000],
+    });
+    expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+  });
+
+  it("rejects a tampered priced-on day or schedule on a current snapshot", () => {
+    const quote = v2Quote(1000, "CREDIT_CARD", 1, "2026-12-01T15:05:00.000Z");
+    const settlement = buildGiftV2Settlement(quote);
+    for (const tampered of [
+      { ...settlement, pricedOn: "2026-12-02" },
+      { ...settlement, pricedOn: "2027-01-15" },
+      { ...settlement, anticipatedOn: "2026-12-04" },
+      { ...settlement, anticipationDays: [31] },
+      { ...settlement, pricedOn: undefined },
+    ])
+      expect(() =>
+        readGiftV2Settlement(quote, tampered as typeof settlement),
+      ).toThrow();
+  });
+
+  it("reads a legacy snapshot with the reference schedule and without the new fields", () => {
+    const legacy = quoteGiftV2(1000, "CREDIT_CARD", 1);
+    const quote = {
+      ...v2Quote(1000, "CREDIT_CARD", 1, "2026-12-01T15:05:00.000Z"),
+      policyVersion: "pagarme-proposal-2026-11",
+      totalCents: legacy.totalCents,
+      anticipationCents: legacy.anticipationCents,
+    } as GiftQuote;
+    const settlement = {
+      version: "PLATFORM_ACCOUNT_SPLIT_V2" as const,
+      tariffVersion: "pagarme-proposal-2026-11",
+      tier: "card1" as const,
+      anticipationCents: 27,
+      recipientSplitCents: [1000],
+      coupleSplitCents: 1027,
+    };
+    expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+    expect(() =>
+      readGiftV2Settlement(quote, { ...settlement, coupleSplitCents: 1030 }),
+    ).toThrow();
+    expect(() =>
+      readGiftV2Settlement(
+        { ...quote, policyVersion: "pagarme-unknown" } as GiftQuote,
+        { ...settlement, tariffVersion: "pagarme-unknown" },
+      ),
+    ).toThrow();
   });
 });
