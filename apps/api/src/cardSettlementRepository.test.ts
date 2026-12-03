@@ -607,8 +607,9 @@ describe("card settlement fee read failures and retries", () => {
       state: "RELEASED",
       nextCheckAt: null,
       fees: null,
+      // A normal check does not spend the retry budget.
       feeRead: {
-        attempts: 1,
+        attempts: 0,
         retryAt: new Date("2026-12-04T00:00:00.000Z"),
       },
     });
@@ -621,7 +622,7 @@ describe("card settlement fee read failures and retries", () => {
         paymentId: "payment-1",
         errorCode: "PROVIDER_READ_UNAVAILABLE",
         result: "retry_scheduled",
-        count: 1,
+        count: 0,
       },
     ]);
     advance(new Date("2026-12-04T00:00:00.000Z"));
@@ -657,7 +658,7 @@ describe("card settlement fee read failures and retries", () => {
     }
     expect(feeWrites.at(-1)).toMatchObject({
       fees: null,
-      feeRead: { attempts: 4, retryAt: null },
+      feeRead: { attempts: 3, retryAt: null },
     });
     const events = failedEvents(observeFees.mock.calls) as unknown as {
       result: string;
@@ -688,7 +689,7 @@ describe("card settlement fee read failures and retries", () => {
     expect(writes[0]).toMatchObject({
       state: "ANTICIPATED",
       fees: null,
-      feeRead: { attempts: 1 },
+      feeRead: { attempts: 0 },
     });
     expect(failedEvents(observeFees.mock.calls)).toEqual([
       expect.objectContaining({ errorCode: "PAYABLES_INCOMPLETE" }),
@@ -783,7 +784,7 @@ describe("card settlement fee read failures and retries", () => {
       lastErrorCode: null,
       errorSince: null,
       fees: null,
-      feeRead: { attempts: 1 },
+      feeRead: { attempts: 0 },
     });
     expect(observeFees).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -791,6 +792,44 @@ describe("card settlement fee read failures and retries", () => {
         result: "retry_scheduled",
       }),
     );
+  });
+
+  it("spends the retry budget on retry reads only, not on normal checks", async () => {
+    // Platform read fails on the ANTICIPATED read and on the RELEASED read.
+    const { processor, writes, observeFees, advance } = harness(
+      {},
+      [[coupleRead()], [], [coupleRead({ status: "paid" })], []],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    advance(paidAt);
+    await processor.nextDueAt();
+    await processor.processNext();
+    expect(writes.map((write) => write.feeRead?.attempts)).toEqual([0, 0]);
+    expect(writes[1]).toMatchObject({
+      state: "RELEASED",
+      feeRead: { retryAt: new Date("2026-12-04T00:00:00.000Z") },
+    });
+    expect(
+      failedEvents(observeFees.mock.calls).map(
+        (event) => (event as unknown as { result: string }).result,
+      ),
+    ).toEqual(["retry_scheduled", "retry_scheduled"]);
+  });
+
+  it("reports exhaustion once: a later normal check failure stays quiet", async () => {
+    const { processor, writes, observeFees } = harness(
+      { feeReadAttempts: 3 },
+      [[coupleRead()], []],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      fees: null,
+      feeRead: null,
+    });
+    expect(failedEvents(observeFees.mock.calls)).toEqual([]);
   });
 
   it("does not alert when the platform anticipation matches the model", async () => {

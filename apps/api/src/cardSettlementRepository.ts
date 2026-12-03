@@ -269,7 +269,7 @@ export interface CardSettlementClaim {
   predictedAnticipationDays: number[] | null;
   /** The fees were already recorded: they are measured only once. */
   feesObserved: boolean;
-  /** Failed fee reads so far (`fee_read_attempts`). */
+  /** Failed measurement-only retries so far (`fee_read_attempts`). */
   feeReadAttempts: number;
   /** False when claimed only for a measurement-only fee retry. */
   checkDue: boolean;
@@ -312,7 +312,7 @@ export type CardSettlementFeeEvent =
       errorCode: CardSettlementFeeReadFailure | "PLATFORM_RECIPIENT_UNSET";
       /** `retry_scheduled`, `exhausted`, or `disabled` (no platform id). */
       result: "retry_scheduled" | "exhausted" | "disabled";
-      /** Failed reads so far. */
+      /** Retry reads already spent (normal checks spend none). */
       count?: number;
     }
   | {
@@ -821,11 +821,16 @@ export function createCardSettlementProcessor(
     }
   }
 
-  /** The fee write of a measurement and its events (a failure reports). */
+  /**
+   * The fee write of a measurement and its events. Only measurement-only
+   * retries (`fromRetry`) spend the retry budget; a normal check that fails
+   * schedules a retry while budget remains and stays quiet once it is spent.
+   */
   function feeOutcome(
     claim: CardSettlementClaim,
     measurement: Measurement,
     now: Date,
+    fromRetry: boolean,
   ): CardSettlementFeeWrite & { events: CardSettlementFeeEvent[] } {
     if (measurement.kind === "measured")
       return {
@@ -835,8 +840,10 @@ export function createCardSettlementProcessor(
       };
     if (measurement.kind === "skipped")
       return { fees: null, feeRead: null, events: measurement.events };
-    const attempts = claim.feeReadAttempts + 1;
-    const retry = attempts <= CARD_SETTLEMENT_FEE_READ_RETRIES;
+    if (!fromRetry && claim.feeReadAttempts >= CARD_SETTLEMENT_FEE_READ_RETRIES)
+      return { fees: null, feeRead: null, events: [] };
+    const attempts = claim.feeReadAttempts + (fromRetry ? 1 : 0);
+    const retry = attempts < CARD_SETTLEMENT_FEE_READ_RETRIES;
     return {
       fees: null,
       feeRead: {
@@ -898,6 +905,7 @@ export function createCardSettlementProcessor(
       claim,
       measurement,
       options.now(),
+      true,
     );
     // A skipped retry has nothing left to measure: clear it, or the row
     // stays due and is claimed again on every cycle.
@@ -944,6 +952,7 @@ export function createCardSettlementProcessor(
             claim,
             await safeMeasureFees(claim, result),
             options.now(),
+            false,
           );
           write = { ...write, ...fees };
           feeEvents = events;

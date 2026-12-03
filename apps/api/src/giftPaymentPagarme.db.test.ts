@@ -1379,7 +1379,7 @@ describe("card release and anticipation checks on PostgreSQL", () => {
       state: "RELEASED",
       nextCheckAt: null,
       feesObservedAt: null,
-      feeReadAttempts: 2,
+      feeReadAttempts: 0,
     });
     expect(released.feeRetryAt).toBeInstanceOf(Date);
     const coupleCents =
@@ -1986,7 +1986,7 @@ describe("card fee measurement retries on PostgreSQL", () => {
     expect(await h.run(h.state.clock)).toEqual({ kind: "OBSERVED" });
     expect(await h.row()).toMatchObject({
       state: "ANTICIPATED",
-      feeReadAttempts: 1,
+      feeReadAttempts: 0,
     });
     // The payable moves 10 days out: two late reads, then the denial.
     h.state.couple.paymentOn = civilDaysAfter(expectedReleaseOn, 10);
