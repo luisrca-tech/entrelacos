@@ -34,7 +34,11 @@ The first `ANTICIPATED` or `RELEASED` read of a charge, when the amounts are fin
 | `predicted_anticipation_days` | `days_i` frozen with the quote (null for a legacy quote: 30·i − 2) |
 | `fees_observed_at` | When they were recorded |
 
-`anticipation_fee_cents` stays the couple's anticipation. A failed or unrecognized platform read records nothing and never changes the state; the next valid read of the charge (the `RELEASED` confirmation) measures again. `NOT_ANTICIPATED` charges have no anticipation to measure.
+`anticipation_fee_cents` stays the couple's anticipation, and the couple net subtracts it only when the couple payables total `V + A` (a payable already net of the anticipation totals `V`). The platform fees are recorded only when its payables add up to its whole split (`G − C`). A failed, unrecognized or incomplete platform read records nothing, never changes the release state and emits `card_settlement_fee_read_failed` (code and attempt); a measurement-only read follows 3 h later, up to 3 retries (`fee_read_attempts`, `fee_retry_at`), even after `RELEASED`. An unset `PAGARME_PLATFORM_RECIPIENT_ID` is reported once per process with `PLATFORM_RECIPIENT_UNSET`. `NOT_ANTICIPATED` charges have no anticipation to measure and are never measured.
+
+`card_settlement_platform_anticipation_above_model` warns when the platform's measured anticipation fee exceeds the modelled one (pricing takes it on the MDR-net base, as the CET table does), with both values in cents.
+
+Deploy order: apply migration `0035_card_settlement_fees.sql` before the API, because the new check reads the new columns.
 
 Two structured warnings carry only the payment id, the shortfall in cents and the anticipation days implied by the couple's `anticipation_fee` against the days priced with the quote:
 
