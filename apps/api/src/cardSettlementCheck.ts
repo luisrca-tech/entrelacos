@@ -181,9 +181,15 @@ export function classifyCardSettlement(
     installments,
     anticipationFeeCents,
     coupleFeeCents,
+    // A gross payable (V + A) still carries the anticipation fee; one
+    // already net of it (V) must not lose it twice.
     coupleNetCents: Math.max(
       0,
-      totalCents - coupleFeeCents - anticipationFeeCents,
+      totalCents -
+        coupleFeeCents -
+        (totalCents === snapshot.recipientNetCents + snapshot.anticipationCents
+          ? anticipationFeeCents
+          : 0),
     ),
     latestPaymentOn,
   };

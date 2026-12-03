@@ -329,6 +329,33 @@ describe("card settlement fees", () => {
     ).toEqual({ coupleShortfallCents: 3, platformShortfallCents: null });
   });
 
+  it("subtracts the anticipation fee only from a gross payable (V + A), never from one already net (V)", () => {
+    // Priced on the real schedule: C = 1030 carries A = 30.
+    const priced = { ...snapshot, anticipationCents: 30 };
+    expect(
+      classifyCardSettlement(
+        priced,
+        [payable({ amountCents: 1_030, anticipationFeeCents: 30 })],
+        now,
+      ),
+    ).toMatchObject({ coupleNetCents: 1_000 });
+    const net = classifyCardSettlement(
+      priced,
+      [payable({ amountCents: 1_000, anticipationFeeCents: 30 })],
+      now,
+    );
+    expect(net).toMatchObject({ coupleNetCents: 1_000 });
+    if (net.kind === "UNRECOGNIZED") throw new Error("unrecognized");
+    expect(
+      cardSettlementShortfalls({
+        coupleNetCents: net.coupleNetCents,
+        nominalCents: 1_000,
+        platform: null,
+        commissionCents: 20,
+      }).coupleShortfallCents,
+    ).toBe(0);
+  });
+
   it("subtracts the processing fee too from the couple net", () => {
     const result = classifyCardSettlement(
       snapshot,
