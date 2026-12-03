@@ -14,6 +14,23 @@ function forbiddenValue(label: string): string {
 }
 
 describe("safe observability", () => {
+  it("keeps the modelled and measured cents of a platform anticipation alert", () => {
+    expect(
+      sanitizeObservabilityEvent({
+        event: "card_settlement_platform_anticipation_above_model",
+        modelledCents: 4,
+        measuredCents: 6,
+      }),
+    ).toEqual({
+      event: "card_settlement_platform_anticipation_above_model",
+      modelledCents: 4,
+      measuredCents: 6,
+    });
+    expect(
+      sanitizeObservabilityEvent({ modelledCents: -1, measuredCents: "6" }),
+    ).toEqual({});
+  });
+
   it("keeps card settlement shortfall fields: an opaque payment id, cents and day lists", () => {
     expect(
       sanitizeObservabilityEvent({

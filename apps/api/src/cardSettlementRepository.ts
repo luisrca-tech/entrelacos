@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { modelCardSettlementNets } from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import {
   giftCardSettlement,
@@ -313,6 +314,16 @@ export type CardSettlementFeeEvent =
       result: "retry_scheduled" | "exhausted" | "disabled";
       /** Failed reads so far. */
       count?: number;
+    }
+  | {
+      level: "warn";
+      event: "card_settlement_platform_anticipation_above_model";
+      operation: "processNext";
+      siteId: string;
+      paymentId: string;
+      modelledCents: number;
+      measuredCents: number;
+      predictedAnticipationDays: number[];
     };
 
 export type CardSettlementFeeReadFailure =
@@ -764,6 +775,21 @@ export function createCardSettlementProcessor(
     ] as const)
       if (shortfallCents)
         events.push({ ...base, event, shortfallCents, ...days });
+    if (claim.grossCents !== null) {
+      const modelledCents = modelCardSettlementNets(
+        claim.grossCents,
+        coupleSplitCents,
+        predictedAnticipationDays,
+      ).platformAnticipationCents;
+      if (platform.anticipationFeeCents > modelledCents)
+        events.push({
+          ...base,
+          event: "card_settlement_platform_anticipation_above_model",
+          modelledCents,
+          measuredCents: platform.anticipationFeeCents,
+          predictedAnticipationDays,
+        });
+    }
     return {
       kind: "measured",
       fees: {

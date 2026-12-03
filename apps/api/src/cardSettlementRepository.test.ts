@@ -732,4 +732,39 @@ describe("card settlement fee read failures and retries", () => {
       },
     ]);
   });
+
+  it("alerts when the platform anticipation measured exceeds the modelled one", async () => {
+    const { processor, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead({ anticipationFeeCents: 6 })]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    // Modelled: round((153 − 31) · 2.72% · 32/30) = round(3.54) = 4.
+    expect(observeFees).toHaveBeenCalledWith({
+      level: "warn",
+      event: "card_settlement_platform_anticipation_above_model",
+      operation: "processNext",
+      siteId: "site-1",
+      paymentId: "payment-1",
+      modelledCents: 4,
+      measuredCents: 6,
+      predictedAnticipationDays: [32],
+    });
+  });
+
+  it("does not alert when the platform anticipation matches the model", async () => {
+    const { processor, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(
+      observeFees.mock.calls.some(
+        ([event]) =>
+          event.event === "card_settlement_platform_anticipation_above_model",
+      ),
+    ).toBe(false);
+  });
 });

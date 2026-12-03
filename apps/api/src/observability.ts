@@ -33,6 +33,8 @@ export interface ObservabilityEvent {
   shortfallCents?: number;
   anticipationDays?: number[];
   predictedAnticipationDays?: number[];
+  modelledCents?: number;
+  measuredCents?: number;
 }
 
 export type ObservabilitySink = (event: ObservabilityEvent) => void;
@@ -75,6 +77,8 @@ const ALLOWED_FIELDS = [
   "shortfallCents",
   "anticipationDays",
   "predictedAnticipationDays",
+  "modelledCents",
+  "measuredCents",
 ] as const satisfies readonly (keyof ObservabilityEvent)[];
 
 const TOKEN_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
@@ -183,7 +187,12 @@ function safeFieldValue(
   if (field === "providerFields") return providerFields(value);
   if (field === "anticipationDays" || field === "predictedAnticipationDays")
     return dayList(value);
-  if (field === "shortfallCents") return nonNegativeInteger(value);
+  if (
+    field === "shortfallCents" ||
+    field === "modelledCents" ||
+    field === "measuredCents"
+  )
+    return nonNegativeInteger(value);
   if (field === "paymentId") return boundedUuid(value) ?? boundedToken(value);
   if (field === "providerMessage")
     return redactProviderText(value, PROVIDER_MESSAGE_LIMIT) || undefined;
