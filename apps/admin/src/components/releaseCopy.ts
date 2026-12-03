@@ -25,9 +25,6 @@ export const releaseCopy = {
   pendingStep: "depois da liberação",
   releasedSoFar: (amount: string) => `${amount} já liberado`,
   toReleaseAmount: (amount: string) => `A liberar ${amount}`,
-  sameDate: (date: string) => `previsto até${nbsp}${date}`,
-  nextRelease: (amount: string, date: string) =>
-    `próxima liberação ${amount}${nbsp}em${nbsp}${date}`,
   seeDates: "ver datas",
   // A card Pagar.me did not anticipate in time (stored NOT_ANTICIPATED).
   anticipation: {

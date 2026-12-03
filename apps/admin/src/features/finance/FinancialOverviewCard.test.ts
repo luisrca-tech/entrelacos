@@ -211,7 +211,7 @@ describe("financial overview card", () => {
     expect(html).toContain("bg-admin-success/40");
   });
 
-  it("shows what is still to be released once, as a number line with its date", () => {
+  it("shows what is still to be released once, as an amount with no date", () => {
     const card = {
       ...overview,
       nominalReceivedCents: 1180,
@@ -226,9 +226,14 @@ describe("financial overview card", () => {
       synchronizedAt: "2026-12-02T12:00:00.000Z",
       availability: "CURRENT" as const,
     };
-    const text = render({ overview: card }).replace(/<[^>]+>/g, "");
-    expect(text).toContain("A liberar R$\u00a011,80 · previsto até\u00a003/12");
-    expect(text.match(/previsto até/g)).toHaveLength(1);
+    const html = render({
+      overview: card,
+      datesLink: createElement("a", { href: "/payments" }, "ver datas"),
+    });
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain("A liberar R$\u00a011,80");
+    expect(text).not.toMatch(/previsto até|próxima liberação|03\/12/);
+    expect(html).toContain('<a href="/payments">ver datas</a>');
     expect(text).not.toMatch(/Mais R\$|aguardando liberação|cerca de 2 dias/);
     const released = render({
       overview: {
@@ -245,9 +250,14 @@ describe("financial overview card", () => {
     }).replace(/<[^>]+>/g, "");
     expect(undated).toContain("A liberar R$\u00a05,00");
     expect(undated).not.toContain("previsto até");
+    const undatedWithLink = render({
+      overview: { ...overview, awaitingReleaseCents: 500 },
+      datesLink: createElement("a", { href: "/payments" }, "ver datas"),
+    });
+    expect(undatedWithLink).not.toContain("ver datas");
   });
 
-  it("states only the next release and links to each gift's date when dates differ", () => {
+  it("states no date for the total and links to each gift's date when dates differ", () => {
     const html = render({
       overview: {
         ...overview,
@@ -266,11 +276,9 @@ describe("financial overview card", () => {
       datesLink: createElement("a", { href: "/payments" }, "ver datas"),
     });
     const text = html.replace(/<[^>]+>/g, "");
-    expect(text).toContain(
-      "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80\u00a0em\u00a003/12",
-    );
+    expect(text).toContain("A liberar R$\u00a031,80");
     expect(html).toContain('<a href="/payments">ver datas</a>');
-    expect(text).not.toContain("previsto até");
+    expect(text).not.toMatch(/previsto até|próxima liberação|03\/12/);
   });
 
   it("points to the gifts whose anticipation is pending, only when there are any", () => {

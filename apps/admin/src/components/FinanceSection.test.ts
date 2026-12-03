@@ -361,10 +361,9 @@ describe("withdrawal settlement read invalidation", () => {
       });
       await f.render({ sessionEpoch: 8 });
       await vi.waitFor(() =>
-        expect(f.node.textContent).toContain(
-          "A liberar R$\u00a011,80 · previsto até\u00a003/12",
-        ),
+        expect(f.node.textContent).toContain("A liberar R$\u00a011,80"),
       );
+      expect(f.node.textContent).not.toMatch(/previsto até|03\/12/);
       expect(f.node.textContent).not.toMatch(
         /Dos pagamentos confirmados|Você recebe 100%/,
       );
@@ -399,10 +398,9 @@ describe("withdrawal settlement read invalidation", () => {
           createElement("a", { href: `/${target}` }, label),
       });
       await vi.waitFor(() =>
-        expect(f.node.textContent).toContain(
-          "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80\u00a0em\u00a003/12",
-        ),
+        expect(f.node.textContent).toContain("A liberar R$\u00a031,80"),
       );
+      expect(f.node.textContent).not.toMatch(/próxima liberação|03\/12/);
       expect(
         [...f.node.querySelectorAll("a")].some(
           (link) =>

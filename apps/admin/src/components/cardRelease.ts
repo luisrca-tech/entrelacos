@@ -174,28 +174,12 @@ export function toReleaseCents(overview: FinancialOverview): number {
   return financialFlow(overview).toReleaseCents;
 }
 
-/** The secondary hint under a to-release figure, without the amount. */
-export function toReleaseHint(
-  overview: FinancialOverview,
-  today: string,
-): string | null {
-  const cents = toReleaseCents(overview);
-  const next = overview.nextRelease;
-  if (cents <= 0 || !next || next.date < today) return null;
-  const date = formatCivilDate(next.date, today);
-  return overview.allPendingSameDate
-    ? releaseCopy.sameDate(date)
-    : releaseCopy.nextRelease(
-        formatCents(Math.min(next.amountCents, cents)),
-        date,
-      );
-}
-
 /**
- * The balance line: "A liberar R$ Y · previsto até DD/MM" when every pending
- * amount shares one date, "A liberar R$ Y · próxima liberação R$ Z em DD/MM"
- * (with a link to each gift's date) when dates differ, the amount alone when
- * no date is known; null when nothing is pending.
+ * The balance line: "A liberar R$ Y" and nothing else. The amount can add up
+ * several payments, each with its own release date (card installments may be
+ * months apart), so no single date is stated for it; when any release date is
+ * known the line links to the gift list, where each gift shows its own date.
+ * Null when nothing is pending.
  */
 export function toReleaseLine(
   overview: FinancialOverview,
@@ -203,10 +187,9 @@ export function toReleaseLine(
 ): { text: string; showDates: boolean } | null {
   const cents = toReleaseCents(overview);
   if (cents <= 0) return null;
-  const amount = releaseCopy.toReleaseAmount(formatCents(cents));
-  const hint = toReleaseHint(overview, today);
+  const next = overview.nextRelease;
   return {
-    text: hint ? `${amount} · ${hint}` : amount,
-    showDates: hint !== null && !overview.allPendingSameDate,
+    text: releaseCopy.toReleaseAmount(formatCents(cents)),
+    showDates: next ? next.date >= today : false,
   };
 }
