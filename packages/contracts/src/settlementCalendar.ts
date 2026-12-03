@@ -6,6 +6,12 @@
  * banking (Febraban) calendar, with Ash Wednesday as a settlement day and
  * 31 December closed (no banking hours). Municipal holidays are not modelled;
  * the settlement check keeps a one-day tolerance for them.
+ *
+ * Frozen per tariff version: stored card settlements are re-validated by
+ * recomputing their schedule with this calendar (`readGiftV2Settlement`
+ * requires exact equality). Any calendar change needs a new card
+ * `tariffVersion`, and the old version must keep reading with the old
+ * calendar. `settlementCalendar.golden.test.ts` pins the current one.
  */
 
 const civilDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;

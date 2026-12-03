@@ -25,6 +25,9 @@ export const GIFT_PLATFORM_TARIFFS = {
   /**
    * Card prices follow the real settlement days of the quote day (see
    * `getGiftV2AnticipationSchedule`); the tariff numbers are unchanged.
+   * The settlement calendar is frozen with this version: a calendar change
+   * requires a new version, and this one must keep reading with the old
+   * calendar (`settlementCalendar.golden.test.ts`).
    */
   version: "pagarme-proposal-2026-12-settlement-days",
   commissionBasisPoints: GIFT_COMMISSION_BASIS_POINTS,
