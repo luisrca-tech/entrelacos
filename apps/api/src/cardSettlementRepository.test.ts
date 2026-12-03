@@ -678,6 +678,23 @@ describe("card settlement fee read failures and retries", () => {
     expect(payables.listPayables).toHaveBeenCalledTimes(8);
   });
 
+  it("treats platform payables that do not add up to G − C as incomplete", async () => {
+    const { writes, processor, observeFees } = harness(
+      {},
+      [[coupleRead()], [platformRead({ amountCents: 100 })]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      fees: null,
+      feeRead: { attempts: 1 },
+    });
+    expect(failedEvents(observeFees.mock.calls)).toEqual([
+      expect.objectContaining({ errorCode: "PAYABLES_INCOMPLETE" }),
+    ]);
+  });
+
   it("reports a missing platform recipient once per process", async () => {
     const { processor, observeFees, advance } = harness(
       {},

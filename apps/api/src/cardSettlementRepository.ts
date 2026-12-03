@@ -729,6 +729,14 @@ export function createCardSettlementProcessor(
       };
     }
     if (!platform) return { kind: "failed", reason: "PAYABLES_UNRECOGNIZED" };
+    const coupleSplitCents = claim.recipientNetCents + claim.anticipationCents;
+    // Partial payables would read as a false shortfall: the platform
+    // payables must add up to its whole split, G − C.
+    if (
+      claim.grossCents !== null &&
+      platform.amountCents !== claim.grossCents - coupleSplitCents
+    )
+      return { kind: "failed", reason: "PAYABLES_INCOMPLETE" };
     const shortfalls = cardSettlementShortfalls({
       coupleNetCents: result.coupleNetCents,
       nominalCents: claim.recipientNetCents,
