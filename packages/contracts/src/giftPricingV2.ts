@@ -7,6 +7,7 @@ import {
   getGiftCardCetBasisPoints,
   getGiftTariff,
   getGiftTariffTier,
+  LEGACY_TARIFF_VERSIONS,
 } from "./giftTariffs";
 import {
   addCivilDays,
@@ -57,7 +58,10 @@ export interface GiftV2Quote {
   coupleSplitCents: number;
   /** Couple net per installment after anticipation; sums to the nominal. */
   recipientSplitCents: number[];
-  /** Conservative platform net: G − rate·G − fixed − V (≥ commission). */
+  /**
+   * Platform net. Card: the modeled worst-case net with fees rounded per
+   * installment (≥ commission). Pix: G − ceil(rate·G) − fixed − V.
+   */
   platformNetCents: number;
   /** True when the option can be offered to a guest. */
   offered: boolean;
@@ -99,22 +103,125 @@ export function getGiftV2AnticipationSchedule(
   return { pricedOn, anticipatedOn, dueOn, anticipationDays };
 }
 
+/** Effective `days_i`: the schedule's, or the reference 30·i − 2. */
+function anticipationDaysOf(
+  installmentCount: number,
+  schedule: GiftV2Schedule | undefined,
+): readonly number[] {
+  return schedule
+    ? getGiftV2AnticipationSchedule(schedule.pricedOn, installmentCount)
+        .anticipationDays
+    : Array.from({ length: installmentCount }, (_, index) =>
+        referenceAnticipationDays(index + 1),
+      );
+}
+
 /** Σdays_i on the schedule and its excess over the reference Σ(30·i − 2). */
 function anticipationDayTotals(
   installmentCount: number,
   schedule: GiftV2Schedule | undefined,
 ) {
   let reference = 0n;
-  for (let installment = 1; installment <= installmentCount; installment++)
-    reference += BigInt(referenceAnticipationDays(installment));
-  if (!schedule) return { days: reference, extraDays: 0n };
   let days = 0n;
-  for (const day of getGiftV2AnticipationSchedule(
-    schedule.pricedOn,
+  for (const [index, day] of anticipationDaysOf(
     installmentCount,
-  ).anticipationDays)
+    schedule,
+  ).entries()) {
+    reference += BigInt(referenceAnticipationDays(index + 1));
     days += BigInt(day);
+  }
   return { days, extraDays: days - reference };
+}
+
+/** n integer installments with the remainder on the first or the last. */
+function splitInstallments(
+  totalCents: number,
+  installmentCount: number,
+  remainderOnFirst: boolean,
+): bigint[] {
+  const base = Math.floor(totalCents / installmentCount);
+  const remainder = totalCents - base * installmentCount;
+  const remainderIndex = remainderOnFirst ? 0 : installmentCount - 1;
+  return Array.from({ length: installmentCount }, (_, index) =>
+    BigInt(index === remainderIndex ? base + remainder : base),
+  );
+}
+
+function halfUpDiv(numerator: bigint, denominator: bigint): bigint {
+  return (2n * numerator + denominator) / (2n * denominator);
+}
+
+/**
+ * Worst-case nets of a card charge as Pagar.me settles it per installment,
+ * over both remainder conventions (first or last installment), since the
+ * one Pagar.me uses is unknown:
+ * - couple: C − Σ ceil(c_i · m · days_i / 30) (anticipation fee rounded up,
+ *   which also covers half-up rounding);
+ * - platform: Σ p_i − Σ mdr_i − Σ round((p_i − mdr_i) · m · days_i / 30)
+ *   − fixed, with p_i = g_i − c_i and mdr_i = round(g_i · MDR[n]), half-up
+ *   as the real 1x charge of 2026-12-01 settled (154 − 31 − 4 − 99 = 20).
+ *   The platform anticipation is taken net of the MDR, as the CET table
+ *   prices it (CET[n] ≈ MDR + anticipation · (1 − MDR)); to confirm with
+ *   the measured payables.
+ * `g_i` and `c_i` split G and C the same way.
+ */
+export function modelCardSettlementNets(
+  totalCents: number,
+  coupleSplitCents: number,
+  anticipationDays: readonly number[],
+): { coupleNetCents: number; platformNetCents: number } {
+  const count = anticipationDays.length;
+  assertCardInstallmentCount(count);
+  const m = BigInt(GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints);
+  const mdr = BigInt(
+    getGiftTariff(getGiftTariffTier("CREDIT_CARD", count)).mdrBasisPoints,
+  );
+  let coupleNet: bigint | undefined;
+  let platformNet: bigint | undefined;
+  for (const remainderOnFirst of [true, false]) {
+    const couple = splitInstallments(coupleSplitCents, count, remainderOnFirst);
+    const total = splitInstallments(totalCents, count, remainderOnFirst);
+    let coupleCents = BigInt(coupleSplitCents);
+    let platformCents = BigInt(
+      totalCents - coupleSplitCents - GIFT_PLATFORM_TARIFFS.card.fixedCents,
+    );
+    for (let index = 0; index < count; index++) {
+      const days = BigInt(anticipationDays[index]);
+      coupleCents -= ceilDiv(couple[index] * m * days, 300_000n);
+      const mdrCents = halfUpDiv(total[index] * mdr, BASIS);
+      const anticipated = total[index] - couple[index] - mdrCents;
+      platformCents -= mdrCents;
+      if (anticipated > 0n)
+        platformCents -= halfUpDiv(anticipated * m * days, 300_000n);
+    }
+    if (coupleNet === undefined || coupleCents < coupleNet)
+      coupleNet = coupleCents;
+    if (platformNet === undefined || platformCents < platformNet)
+      platformNet = platformCents;
+  }
+  return {
+    coupleNetCents: Number(coupleNet),
+    platformNetCents: Number(platformNet),
+  };
+}
+
+/**
+ * True for a legacy tariff version: priced on the reference schedule with
+ * the closed form only (no rounding guard), as its snapshots were frozen.
+ */
+function isLegacyTariff(tariffVersion: string): boolean {
+  if (LEGACY_TARIFF_VERSIONS.includes(tariffVersion)) return true;
+  if (tariffVersion !== GIFT_PLATFORM_TARIFFS.version)
+    throw new RangeError("Unknown gift tariff version");
+  return false;
+}
+
+/**
+ * Cents the total guard may add on top of the closed form: a few cents of
+ * per-installment rounding plus 1 bp of the total for the rounded CET table.
+ */
+function totalGuardLimit(installmentCount: number, closedForm: number) {
+  return installmentCount + 5 + Math.ceil(closedForm / 10_000);
 }
 
 function assertCents(value: number, label: string) {
@@ -194,39 +301,68 @@ function fixedCents(method: GiftV2PaymentMethod) {
 }
 
 /**
- * Guest total G = ceil((V + comm + fixed) / (1 − rate)), where rate is the
- * Pix MDR or the card CET for the installment count plus Δ (see
- * `grossUpRate`) on the real settlement schedule.
+ * Guest total G. Closed form: G = ceil((V + comm + fixed) / (1 − rate)),
+ * where rate is the Pix MDR or the card CET for the installment count plus Δ
+ * (see `grossUpRate`) on the real settlement schedule. Card rounding guard:
+ * G then rises cent by cent until the modeled worst-case platform net, with
+ * the guarded C and fees rounded per installment, keeps the commission
+ * (`modelCardSettlementNets`). G follows C.
  */
 export function getGiftV2TotalCents(
   nominalCents: number,
   method: GiftV2PaymentMethod,
   installmentCount: number,
   schedule?: GiftV2Schedule,
+  tariffVersion: string = GIFT_PLATFORM_TARIFFS.version,
 ): number {
   assertCents(nominalCents, "Gift amount");
   assertInstallmentCount(method, installmentCount);
-  const base = BigInt(
-    nominalCents + getGiftCommissionCents(nominalCents) + fixedCents(method),
-  );
+  const legacy = isLegacyTariff(tariffVersion);
+  if (legacy) schedule = undefined;
+  const commissionCents = getGiftCommissionCents(nominalCents);
+  const base = BigInt(nominalCents + commissionCents + fixedCents(method));
   const { rate, denominator } = grossUpRate(method, installmentCount, schedule);
-  return toCents(ceilDiv(base * denominator, denominator - rate));
+  const closedForm = toCents(ceilDiv(base * denominator, denominator - rate));
+  if (method === "PIX" || legacy) return closedForm;
+  const coupleSplitCents = getGiftV2CoupleSplitCents(
+    nominalCents,
+    method,
+    installmentCount,
+    schedule,
+  );
+  const days = anticipationDaysOf(installmentCount, schedule);
+  for (
+    let total = Math.max(closedForm, coupleSplitCents);
+    total <= closedForm + totalGuardLimit(installmentCount, closedForm);
+    total++
+  )
+    if (
+      modelCardSettlementNets(total, coupleSplitCents, days).platformNetCents >=
+      commissionCents
+    )
+      return toCents(BigInt(total));
+  throw new RangeError("Gift V2 total exceeds the rounding guard");
 }
 
 /**
- * Couple split C. Pix is never anticipated, so C = V. On card,
+ * Couple split C. Pix is never anticipated, so C = V. On card, closed form
  * C = ceil(V / (1 − ANT[n])) with ANT[n] = m · Σdays_i / (30·n): installment
- * i is anticipated from its due date to D+2. Without a schedule,
- * days_i = 30·i − 2.
+ * i is anticipated from its due date to D+2 (without a schedule,
+ * days_i = 30·i − 2). Rounding guard: C then rises cent by cent until the
+ * couple nets V with each installment's anticipation fee rounded up, under
+ * either remainder convention (`modelCardSettlementNets`).
  */
 export function getGiftV2CoupleSplitCents(
   nominalCents: number,
   method: GiftV2PaymentMethod,
   installmentCount: number,
   schedule?: GiftV2Schedule,
+  tariffVersion: string = GIFT_PLATFORM_TARIFFS.version,
 ): number {
   assertCents(nominalCents, "Gift amount");
   assertInstallmentCount(method, installmentCount);
+  const legacy = isLegacyTariff(tariffVersion);
+  if (legacy) schedule = undefined;
   if (method === "PIX") return nominalCents;
   const n = BigInt(installmentCount);
   const { days } = anticipationDayTotals(installmentCount, schedule);
@@ -234,9 +370,22 @@ export function getGiftV2CoupleSplitCents(
   const denominator = BASIS * 30n * n;
   const anticipation =
     BigInt(GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints) * days;
-  return toCents(
+  const closedForm = toCents(
     ceilDiv(BigInt(nominalCents) * denominator, denominator - anticipation),
   );
+  if (legacy) return closedForm;
+  const perInstallmentDays = anticipationDaysOf(installmentCount, schedule);
+  for (
+    let couple = closedForm;
+    couple <= closedForm + installmentCount + 5;
+    couple++
+  )
+    if (
+      modelCardSettlementNets(couple, couple, perInstallmentDays)
+        .coupleNetCents >= nominalCents
+    )
+      return toCents(BigInt(couple));
+  throw new RangeError("Gift V2 couple split exceeds the rounding guard");
 }
 
 /**
@@ -260,25 +409,31 @@ export function couplesSplitAmountCents(
  * Prices a gift. Card prices follow the settlement schedule of `pricedOn`
  * when given; without it they use the reference schedule (30·i − 2 days),
  * the minimum card price shown on previews. Pix ignores the schedule.
+ * `tariffVersion` re-prices a frozen quote: legacy versions use the closed
+ * form on the reference schedule, without the rounding guard.
  */
 export function quoteGiftV2(
   nominalCents: number,
   method: GiftV2PaymentMethod,
   installmentCount: number,
   schedule?: GiftV2Schedule,
+  tariffVersion: string = GIFT_PLATFORM_TARIFFS.version,
 ): GiftV2Quote {
-  const cardSchedule = method === "PIX" ? undefined : schedule;
+  const legacy = isLegacyTariff(tariffVersion);
+  const cardSchedule = method === "PIX" || legacy ? undefined : schedule;
   const totalCents = getGiftV2TotalCents(
     nominalCents,
     method,
     installmentCount,
     cardSchedule,
+    tariffVersion,
   );
   const coupleSplitCents = getGiftV2CoupleSplitCents(
     nominalCents,
     method,
     installmentCount,
     cardSchedule,
+    tariffVersion,
   );
   const commissionCents = getGiftCommissionCents(nominalCents);
   const anticipationCents = coupleSplitCents - nominalCents;
@@ -286,16 +441,24 @@ export function quoteGiftV2(
     totalCents - nominalCents - commissionCents - anticipationCents;
   if (processingCents < 0)
     throw new RangeError("Gift V2 quote produced negative processing");
-  const { rate, denominator } = grossUpRate(
-    method,
-    installmentCount,
-    cardSchedule,
-  );
-  const platformNetCents =
-    totalCents -
-    toCents(ceilDiv(BigInt(totalCents) * rate, denominator)) -
-    fixedCents(method) -
-    nominalCents;
+  let platformNetCents: number;
+  if (method === "PIX" || legacy) {
+    const { rate, denominator } = grossUpRate(
+      method,
+      installmentCount,
+      undefined,
+    );
+    platformNetCents =
+      totalCents -
+      toCents(ceilDiv(BigInt(totalCents) * rate, denominator)) -
+      fixedCents(method) -
+      nominalCents;
+  } else
+    platformNetCents = modelCardSettlementNets(
+      totalCents,
+      coupleSplitCents,
+      anticipationDaysOf(installmentCount, cardSchedule),
+    ).platformNetCents;
   const offered =
     nominalCents > 0 &&
     (installmentCount === 1 ||
@@ -305,7 +468,7 @@ export function quoteGiftV2(
     method,
     installmentCount,
     tier: getGiftTariffTier(method, installmentCount),
-    tariffVersion: GIFT_PLATFORM_TARIFFS.version,
+    tariffVersion,
     nominalCents,
     commissionCents,
     processingCents,
@@ -323,14 +486,22 @@ export function quoteGiftV2(
 export function listGiftV2Options(
   nominalCents: number,
   schedule?: GiftV2Schedule,
+  tariffVersion: string = GIFT_PLATFORM_TARIFFS.version,
 ): {
   pix: GiftV2Quote;
   card: GiftV2Quote[];
 } {
-  const pix = quoteGiftV2(nominalCents, "PIX", 1);
+  const pix = quoteGiftV2(nominalCents, "PIX", 1, undefined, tariffVersion);
   const card = Array.from(
     { length: GIFT_PLATFORM_TARIFFS.maxInstallments },
-    (_, index) => quoteGiftV2(nominalCents, "CREDIT_CARD", index + 1, schedule),
+    (_, index) =>
+      quoteGiftV2(
+        nominalCents,
+        "CREDIT_CARD",
+        index + 1,
+        schedule,
+        tariffVersion,
+      ),
   ).filter((quote) => quote.offered);
   return { pix, card };
 }

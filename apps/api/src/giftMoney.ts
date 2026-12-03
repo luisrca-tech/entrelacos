@@ -310,12 +310,15 @@ function quoteGiftV2PurchaseAmounts(
     feeAllocation: "BUYER_GROSS_UP" as const,
   });
   if (input.method === "PIX")
-    return fromQuote(quoteGiftV2(nominalResult.data, "PIX", 1));
+    return fromQuote(
+      quoteGiftV2(nominalResult.data, "PIX", 1, undefined, policy.version),
+    );
   let card: GiftV2Quote[];
   try {
     card = listGiftV2Options(
       nominalResult.data,
       pricedOn === undefined ? undefined : { pricedOn },
+      policy.version,
     ).card;
   } catch (error) {
     if (error instanceof RangeError) return quoteInvalid();
@@ -365,7 +368,10 @@ export function platformTariffPolicy(
  * reference schedule.
  */
 export function giftV2CoupleSplitCents(
-  quote: Pick<GiftQuote, "nominalCents" | "method" | "installmentCount">,
+  quote: Pick<
+    GiftQuote,
+    "nominalCents" | "method" | "installmentCount" | "policyVersion"
+  >,
   schedule?: GiftV2Schedule,
 ): number {
   const v2 = quoteGiftV2(
@@ -373,6 +379,7 @@ export function giftV2CoupleSplitCents(
     quote.method,
     quote.installmentCount ?? 1,
     schedule,
+    quote.policyVersion,
   );
   if (!v2.offered) return policyUnavailable();
   return v2.coupleSplitCents;
@@ -380,12 +387,17 @@ export function giftV2CoupleSplitCents(
 
 /** Frozen per-installment couple net for a V2 quote (sums to the nominal). */
 export function giftV2RecipientSplitCents(
-  quote: Pick<GiftQuote, "nominalCents" | "method" | "installmentCount">,
+  quote: Pick<
+    GiftQuote,
+    "nominalCents" | "method" | "installmentCount" | "policyVersion"
+  >,
 ): number[] {
   const v2 = quoteGiftV2(
     quote.nominalCents,
     quote.method,
     quote.installmentCount ?? 1,
+    undefined,
+    quote.policyVersion,
   );
   if (!v2.offered) return policyUnavailable();
   return v2.recipientSplitCents;

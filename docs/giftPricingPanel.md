@@ -19,7 +19,8 @@ The quote is frozen when the guest opens the payment. With `V` = gift value in c
 - Card in `n` installments: `G = ceil((V + comm + 99) / (1 − CET[n] − Δ))`, where `CET[n]` is the D+2 effective cost for `n` (MDR, automatic anticipation and chargeback guarantee) calibrated on the reference schedule, and `Δ = (1 − MDR[n]) × m × (Σdays_i − Σ(30·i − 2)) / (30·n)` adds only the extra anticipation days (`m` = 2.72% monthly anticipation rate).
 - Pix: `G = ceil((V + comm + PIX_FIXED_CENTS) / (1 − Pix MDR))`. No schedule, no change.
 - Couple split amount: card `C = ceil(V / (1 − m × Σdays_i / (30·n)))`; Pix `C = V` (Pix is never anticipated).
-- Everything is computed in `bigint` with the exact denominator `10000 × 10000 × 30 × n`, so with the reference schedule (`days_i = 30·i − 2`, `Δ = 0`) the values are identical to the 2026-11 policy.
+- Everything is computed in `bigint` with the exact denominator `10000 × 10000 × 30 × n`, so with the reference schedule (`days_i = 30·i − 2`, `Δ = 0`) the closed form equals the 2026-11 policy.
+- Rounding guard (`modelCardSettlementNets`): Pagar.me rounds fees per installment, so the closed form can leave the couple 1–2 cents short on 3x–6x. Starting from the closed form, `C` rises cent by cent until the couple nets at least `V` with each installment's anticipation fee rounded up, and then `G` rises until the platform keeps at least `comm` with its MDR and anticipation (taken net of the MDR, as the CET table prices it) rounded half-up per installment, minus the 99 fixed. Both remainder conventions (remainder on the first or on the last installment) are checked because the one Pagar.me uses is unknown. The guard adds at most 5 cents to `C` and 10 cents to `G` over every day of 2026–2027 (worst relative case: R$ 10.37 in 6x, +6 cents, 0.45%). Legacy snapshots (`pagarme-proposal-2026-11`) are re-read with the closed form only.
 
 Settlement days come from `packages/contracts/src/settlementCalendar.ts`: Monday to Friday outside the national bank holidays (01/01, 21/04, 01/05, 07/09, 12/10, 02/11, 15/11, 20/11, 25/12, plus 31/12 without banking hours, Carnival Monday and Tuesday, Good Friday and Corpus Christi from Easter by the Meeus algorithm). Ash Wednesday counts as a settlement day. The API's `addSaoPauloBusinessDays` (card release date) uses the same calendar.
 
@@ -32,7 +33,7 @@ Worked examples (R$ 10, `V = 1000`, unless noted):
 | 2026-12-02 | 2026-12-04 | 2027-01-01 → 2027-01-04 | 31 | 1029 | 1183 |
 | 2027-01-07 | 2027-01-11 | 2027-02-06 → 2027-02-10 (Carnival) | 30 | 1028 | 1182 |
 | 2027-01-15 | 2027-01-19 | 2027-02-14 → 2027-02-15 | 27 → 28 | 1027 | 1180 |
-| R$ 120 in 6x, 2026-12-01 | 2026-12-03 | … | 32, 60, 88, 118, 148, 179 | 13252 | 14262 |
+| R$ 120 in 6x, 2026-12-01 | 2026-12-03 | … | 32, 60, 88, 118, 148, 179 | 13256 (closed form 13252) | 14262 |
 
 ### Quote day and versions
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type GiftV2Quote,
   getGiftV2AnticipationSchedule,
   getGiftV2CoupleSplitCents,
   getGiftV2TotalCents,
@@ -61,7 +62,8 @@ const examples = [
     pricedOn: "2026-12-01",
     anticipatedOn: "2026-12-03",
     days: [32, 60, 88, 118, 148, 179],
-    couple: 13252,
+    // Closed form 13252; the per-installment rounding guard adds 4 cents.
+    couple: 13256,
     total: 14262,
   },
 ] as const;
@@ -154,6 +156,66 @@ describe("card pricing on the real settlement schedule", () => {
   });
 });
 
+/** n integer installments with the remainder on the first or the last. */
+function splitInstallments(
+  total: number,
+  count: number,
+  remainderOn: "first" | "last",
+): number[] {
+  const base = Math.floor(total / count);
+  const remainder = total - base * count;
+  return Array.from({ length: count }, (_, index) =>
+    index === (remainderOn === "first" ? 0 : count - 1)
+      ? base + remainder
+      : base,
+  );
+}
+
+function ceilDivision(numerator: bigint, denominator: bigint): bigint {
+  return (numerator + denominator - 1n) / denominator;
+}
+
+function halfUpDivision(numerator: bigint, denominator: bigint): bigint {
+  return (2n * numerator + denominator) / (2n * denominator);
+}
+
+/**
+ * Independent model of the Pagar.me settlement: couple anticipation fee per
+ * installment rounded up; platform MDR and anticipation (net of the MDR)
+ * per installment rounded half-up; card fixed fee off the payables.
+ */
+function modeledNets(
+  total: number,
+  couple: number,
+  anticipationDays: readonly number[],
+): [string, { couple: number; platform: number }][] {
+  const m = BigInt(GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints);
+  const count = anticipationDays.length;
+  const { mdrBasisPoints, fixedCents } = GIFT_PLATFORM_TARIFFS.card;
+  const mdr = BigInt(count === 1 ? mdrBasisPoints[1] : mdrBasisPoints["2to6"]);
+  return (["first", "last"] as const).map((remainderOn) => {
+    const coupleParts = splitInstallments(couple, count, remainderOn);
+    const totalParts = splitInstallments(total, count, remainderOn);
+    let coupleNet = BigInt(couple);
+    let platformNet = BigInt(total - couple - fixedCents);
+    for (let index = 0; index < count; index++) {
+      const days = BigInt(anticipationDays[index]);
+      const c = BigInt(coupleParts[index]);
+      const g = BigInt(totalParts[index]);
+      coupleNet -= ceilDivision(c * m * days, 300_000n);
+      const mdrCents = halfUpDivision(g * mdr, 10_000n);
+      platformNet -= mdrCents;
+      // The platform anticipation is charged net of the MDR.
+      if (g - c - mdrCents > 0n)
+        platformNet -= halfUpDivision((g - c - mdrCents) * m * days, 300_000n);
+    }
+    return [
+      `remainder on ${remainderOn}`,
+      { couple: Number(coupleNet), platform: Number(platformNet) },
+    ];
+  });
+}
+
 /** Deterministic amounts between R$ 5 and R$ 5,000 (LCG plus the edges). */
 function sampleAmounts(count: number): number[] {
   const amounts = [500, 501, 999, 1000, 1037, 4999, 12_345, 499_999, 500_000];
@@ -179,56 +241,51 @@ describe("settlement schedule properties (2026 and 2027, 1x–6x)", () => {
     expect(days).toHaveLength(730);
   });
 
-  it("nets the couple at least the nominal and never prices below the reference", () => {
-    const m = BigInt(GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints);
+  it("nets the couple at least the nominal and the platform its commission, with per-installment fee rounding", () => {
     const violations: string[] = [];
     let checked = 0;
     for (let count = 1; count <= 6; count++) {
-      // Half-up rounding of each installment's deduction can exceed its
-      // exact share by < 0.5 cent, so the rounded net may fall short by at
-      // most floor((n − 1) / 2) cents; today's reference pricing has the
-      // same bound (0 for 1x and 2x, 1 for 3x–4x, 2 for 5x–6x).
-      const roundingSlack = BigInt(Math.floor((count - 1) / 2));
-      const denominator = BigInt(count) * 300_000n;
+      const reference = Array.from(
+        { length: count },
+        (_, index) => 30 * (index + 1) - 2,
+      );
       for (const nominal of amounts) {
-        const reference = quoteGiftV2(nominal, "CREDIT_CARD", count);
-        for (const pricedOn of days) {
-          const { anticipationDays } = getGiftV2AnticipationSchedule(
-            pricedOn,
-            count,
+        const legacy = quoteGiftV2(nominal, "CREDIT_CARD", count);
+        const cases: [string, readonly number[], GiftV2Quote][] = [
+          [`${nominal} ${count}x reference`, reference, legacy],
+        ];
+        for (const pricedOn of days)
+          cases.push([
+            `${nominal} ${count}x ${pricedOn}`,
+            getGiftV2AnticipationSchedule(pricedOn, count).anticipationDays,
+            quoteGiftV2(nominal, "CREDIT_CARD", count, { pricedOn }),
+          ]);
+        for (const [label, anticipationDays, quote] of cases) {
+          const nets = modeledNets(
+            quote.totalCents,
+            quote.coupleSplitCents,
+            anticipationDays,
           );
-          const quote = quoteGiftV2(nominal, "CREDIT_CARD", count, {
-            pricedOn,
-          });
-          const couple = BigInt(quote.coupleSplitCents);
-          const label = `${nominal} ${count}x ${pricedOn}`;
-          // Exact: C · (1 − m · Σdays_i / (30·n)) ≥ V.
-          let exactDeduction = 0n;
-          for (const day of anticipationDays)
-            exactDeduction += couple * m * BigInt(day);
+          for (const [convention, net] of nets) {
+            if (net.couple < nominal)
+              violations.push(
+                `${label} ${convention}: couple ${net.couple} < ${nominal}`,
+              );
+            if (net.platform < quote.commissionCents)
+              violations.push(
+                `${label} ${convention}: platform ${net.platform} < ${quote.commissionCents}`,
+              );
+          }
           if (
-            couple * denominator - exactDeduction <
-            BigInt(nominal) * denominator
-          )
-            violations.push(`${label}: exact net below nominal`);
-          // Rounded: V − slack ≤ C − Σ round((C/n) · m · days_i / 30).
-          let rounded = 0n;
-          for (const day of anticipationDays)
-            rounded +=
-              (2n * couple * m * BigInt(day) + denominator) /
-              (2n * denominator);
-          if (couple - rounded < BigInt(nominal) - roundingSlack)
-            violations.push(`${label}: rounded net below the bound`);
-          if (
-            quote.totalCents < reference.totalCents ||
-            quote.coupleSplitCents < reference.coupleSplitCents
+            quote.totalCents < legacy.totalCents ||
+            quote.coupleSplitCents < legacy.coupleSplitCents
           )
             violations.push(`${label}: priced below the reference`);
           checked++;
         }
       }
     }
-    expect(violations).toEqual([]);
-    expect(checked).toBe(6 * amounts.length * 730);
+    expect(violations.slice(0, 20)).toEqual([]);
+    expect(checked).toBe(6 * amounts.length * 731);
   }, 60_000);
 });

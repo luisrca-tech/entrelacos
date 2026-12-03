@@ -116,6 +116,38 @@ describe("V2 platform tariff pricing", () => {
       ).toThrow(GiftMoneyServiceError);
   });
 
+  it("re-reads a legacy 6x snapshot with the closed form it was frozen with, without the rounding guard", () => {
+    // pagarme-proposal-2026-11, R$ 100 in 6x: G = 11890, C = 11031.
+    const amounts = quoteGiftPurchaseAmounts(
+      {
+        nominalCents: 10000,
+        method: "CREDIT_CARD",
+        policy: {
+          ...platformTariffPolicy("CREDIT_CARD"),
+          version: "pagarme-proposal-2026-11",
+        },
+      },
+      6,
+    );
+    expect(amounts).toMatchObject({
+      totalCents: 11890,
+      anticipationCents: 1031,
+    });
+    const quote = {
+      ...v2Quote(10000, "CREDIT_CARD", 6),
+      ...amounts,
+    } as GiftQuote;
+    const settlement = {
+      version: "PLATFORM_ACCOUNT_SPLIT_V2" as const,
+      tariffVersion: "pagarme-proposal-2026-11",
+      tier: "card2to6" as const,
+      anticipationCents: 1031,
+      recipientSplitCents: [1666, 1666, 1666, 1666, 1666, 1670],
+      coupleSplitCents: 11031,
+    };
+    expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+  });
+
   it("re-reads a legacy tariff version on the reference schedule, ignoring the quote day", () => {
     const amounts = quoteGiftPurchaseAmounts(
       {
@@ -166,8 +198,9 @@ describe("V2 settlement snapshot", () => {
       version: "PLATFORM_ACCOUNT_SPLIT_V2",
       tariffVersion: GIFT_PLATFORM_TARIFFS.version,
       tier: "card2to6",
-      // C = ceil(30000 / (1 − 2.72% · 58/30)) = 31666
-      coupleSplitCents: 31666,
+      // Closed form C = ceil(30000 / (1 − 2.72% · 58/30)) = 31666; the
+      // per-installment rounding guard adds 2 cents.
+      coupleSplitCents: 31668,
     });
     expect(settlement.recipientSplitCents).toHaveLength(3);
     expect(settlement.recipientSplitCents.reduce((a, b) => a + b, 0)).toBe(
@@ -182,7 +215,8 @@ describe("V2 settlement snapshot", () => {
   it("round-trips a matching settlement and rejects tampered ones", () => {
     const quote = v2Quote(10000, "CREDIT_CARD", 6);
     const settlement = buildGiftV2Settlement(quote);
-    expect(settlement.coupleSplitCents).toBe(11031);
+    // Closed form 11031 plus 2 cents of per-installment rounding guard.
+    expect(settlement.coupleSplitCents).toBe(11033);
     expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
     expect(() => readGiftV2Settlement(quote, undefined)).toThrow();
     const split = [...settlement.recipientSplitCents];

@@ -630,17 +630,18 @@ function cardOrderV2(v: Awaited<ReturnType<typeof fixture>>) {
     pricing: Record<string, unknown>;
   };
   const legacyVersion = "pagarme-proposal-2026-11";
-  const amounts = {
-    ...quoteGiftPurchaseAmounts(
-      {
-        nominalCents: 10000,
-        method: "CREDIT_CARD",
-        policy: platformTariffPolicy("CREDIT_CARD"),
+  // Priced as the legacy version froze it: closed form, reference schedule.
+  const amounts = quoteGiftPurchaseAmounts(
+    {
+      nominalCents: 10000,
+      method: "CREDIT_CARD",
+      policy: {
+        ...platformTariffPolicy("CREDIT_CARD"),
+        version: legacyVersion,
       },
-      6,
-    ),
-    policyVersion: legacyVersion,
-  };
+    },
+    6,
+  );
   Object.assign(snapshot.quote, amounts, {
     method: "CREDIT_CARD",
     settlementVersion: "PLATFORM_ACCOUNT_SPLIT_V2",
