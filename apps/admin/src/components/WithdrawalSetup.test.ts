@@ -4146,10 +4146,16 @@ describe("actual React withdrawal DOM", () => {
           (status) => status.textContent,
         ),
       ).toContain(
-        "O banco recusou a transferência porque a agência ou a conta de destino está incorreta. O valor voltou para o saldo disponível.",
+        "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
       );
       expect(node.textContent).toContain(
-        "Confira os dados bancários e peça a correção ao suporte.",
+        "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível.",
+      );
+      const link = [...node.querySelectorAll("a")].find(
+        (anchor) => anchor.textContent === "Corrigir conta bancária",
+      );
+      expect(link?.getAttribute("href")).toBe(
+        "/sites/wedding-a/receiving/settings#bank-account",
       );
       expect(node.textContent).not.toContain("Saque não concluído.");
       expect(node.textContent).not.toContain("Retomar saque");

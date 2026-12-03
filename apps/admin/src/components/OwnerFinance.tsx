@@ -37,7 +37,7 @@ const alertKindLabels: Record<OwnerFinanceAlert["kind"], string> = {
   GIFT_CHARGEBACK: "Contestação de presente",
   ORDER_MISMATCH: "Pedido divergente",
   WITHDRAWAL_UNRESOLVED: "Saque sem confirmação",
-  WITHDRAWAL_BANK_REJECTED: "Saque recusado pelo banco",
+  WITHDRAWAL_FAILED: "Saque não concluído",
 };
 
 export const giftStatusLabels: Record<OwnerFinanceGiftStatus, string> = {

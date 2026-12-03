@@ -12,10 +12,9 @@ import {
   type ToneName,
 } from "./receivingUi";
 import {
-  bankRefusedLabel,
-  WithdrawalFailureAction,
-  withdrawalFailureSummary,
-} from "./WithdrawalFailureNotice";
+  WithdrawalResultDetail,
+  withdrawalResultCopy,
+} from "./WithdrawalResultNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
 import type { WithdrawalHistoryResult } from "./withdrawalHistory";
 import { parseWithdrawalHistory } from "./withdrawalHistory";
@@ -71,6 +70,7 @@ export function WithdrawalStateBadge({
 }
 
 function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
+  const result = withdrawalResultCopy(withdrawal);
   return (
     <li className="border-t border-admin-subtle px-6 py-4 [@media(max-width:760px)]:px-5">
       <details className="group">
@@ -103,12 +103,7 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
                 label,
                 currency.format(cents / 100),
               ]),
-              [
-                "Status",
-                withdrawal.failureReason
-                  ? bankRefusedLabel
-                  : stateLabels[withdrawal.state],
-              ],
+              ["Status", stateLabels[withdrawal.state]],
             ].map(([label, value]) => (
               <div key={label} className="flex justify-between gap-3">
                 <dt className="text-admin-text">{label}</dt>
@@ -126,6 +121,18 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
               {currency.format(withdrawal.amountCents / 100)}.
             </p>
           )}
+          {result?.summary && (
+            <p className="m-0 font-semibold text-admin-text">
+              {result.summary}
+            </p>
+          )}
+          {result && (
+            <WithdrawalResultDetail
+              copy={result}
+              siteId={withdrawal.siteId}
+              className="m-0 text-admin-text-secondary"
+            />
+          )}
           <p className="m-0 text-admin-text-secondary">
             Solicitado em{" "}
             <time dateTime={withdrawal.createdAt}>
@@ -141,22 +148,6 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
             <p className="m-0 text-admin-text-secondary">
               A conclusão informada pelo provedor não confirma o crédito na
               conta bancária.
-            </p>
-          )}
-          {withdrawal.state === "FAILED" && withdrawal.failureReason && (
-            <>
-              <p className="m-0 text-admin-text-secondary">
-                {withdrawalFailureSummary(withdrawal.failureReason)}
-              </p>
-              <WithdrawalFailureAction
-                reason={withdrawal.failureReason}
-                className="m-0 text-admin-text-secondary"
-              />
-            </>
-          )}
-          {withdrawal.state === "UNKNOWN" && (
-            <p className="m-0 text-admin-text-secondary">
-              O resultado segue em verificação e ainda não pode ser confirmado.
             </p>
           )}
         </div>

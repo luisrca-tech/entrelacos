@@ -129,7 +129,10 @@ describe("withdrawal history view", () => {
     expect(html).toContain(label);
   });
 
-  it("explains a bank refusal of the destination account and the returned balance", () => {
+  const bankAccountLink =
+    'href="/sites/wedding-a/receiving/settings#bank-account"';
+
+  it("tells the couple a wrong destination account is theirs to fix", () => {
     const html = render({
       status: "ready",
       withdrawals: [
@@ -142,42 +145,121 @@ describe("withdrawal history view", () => {
     });
 
     expect(html).toContain("Não concluído");
-    expect(html).toContain("Recusado pelo banco");
-    expect(html).not.toContain("Falha informada");
     expect(html).toContain(
-      "O banco recusou a transferência porque a agência ou a conta de destino está incorreta.",
+      "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
     );
-    expect(html).toContain("O valor voltou para o saldo disponível.");
-    expect(html).toContain("Confira os dados bancários e");
-    expect(html).toMatch(
-      /<a [^>]*href="https:\/\/wa\.me\/[^"]*"[^>]*>peça a correção ao suporte<\/a>/,
+    expect(html).toContain(
+      "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível.",
     );
+    expect(html).toContain(bankAccountLink);
+    expect(html).toContain("Corrigir conta bancária</a>");
+    expect(html).not.toContain("já fomos avisados");
   });
 
-  it("explains any other bank refusal without guessing its cause", () => {
+  it.each([
+    [
+      "DESTINATION_ACCOUNT_CLOSED",
+      "O banco recusou a transferência: a conta de destino está encerrada ou bloqueada.",
+    ],
+    [
+      "DESTINATION_HOLDER_MISMATCH",
+      "O banco recusou a transferência: a conta de destino não está no CPF ou CNPJ de quem recebe.",
+    ],
+  ] as const)("explains the couple's %s", (failureReason, summary) => {
+    const html = render({
+      status: "ready",
+      withdrawals: [{ ...withdrawal, state: "FAILED", failureReason }],
+    });
+
+    expect(html).toContain(summary);
+    expect(html).toContain("Precisa de ajuste nos seus dados bancários.");
+    expect(html).toContain(bankAccountLink);
+  });
+
+  it.each([
+    [
+      "FAILED",
+      "BANK_REJECTED",
+      "O banco recusou a transferência.",
+      "O valor voltou para o saldo disponível.",
+    ],
+    [
+      "FAILED",
+      "PROVIDER_FAILED",
+      "A Pagar.me não concluiu a transferência.",
+      "O valor voltou para o saldo disponível.",
+    ],
+    [
+      "CANCELLED",
+      "PROVIDER_CANCELLED",
+      "A transferência foi cancelada antes de chegar ao banco.",
+      "O valor voltou para o saldo disponível.",
+    ],
+    [
+      "FAILED",
+      "PROVIDER_BALANCE_UNAVAILABLE",
+      "A Pagar.me ainda não liberou esse valor para saque.",
+      "Nada foi debitado do seu saldo.",
+    ],
+    [
+      "FAILED",
+      "PROVIDER_REJECTED",
+      "A Pagar.me recusou o pedido de transferência.",
+      "Nada foi debitado do seu saldo.",
+    ],
+  ] as const)(
+    "tells the couple %s/%s is on our side",
+    (state, failureReason, summary, balance) => {
+      const html = render({
+        status: "ready",
+        withdrawals: [{ ...withdrawal, state, failureReason }],
+      });
+
+      expect(html).toContain(summary);
+      expect(html).toContain(
+        `Problema do nosso lado ou do provedor — já fomos avisados. ${balance}`,
+      );
+      expect(html).not.toContain("Corrigir conta bancária");
+    },
+  );
+
+  it("tells the couple a withdrawal never sent can be requested again", () => {
     const html = render({
       status: "ready",
       withdrawals: [
-        { ...withdrawal, state: "FAILED", failureReason: "BANK_REJECTED" },
+        { ...withdrawal, state: "FAILED", failureReason: "NOT_SENT" },
       ],
     });
 
-    expect(html).toContain("Recusado pelo banco");
-    expect(html).toContain("O banco recusou a transferência.");
-    expect(html).toContain("O valor voltou para o saldo disponível.");
-    expect(html).not.toContain("agência");
-    expect(html).toContain("fale com o suporte</a>");
+    expect(html).toContain("O saque não foi enviado.");
+    expect(html).toContain(
+      "Não houve problema nos seus dados; você pode solicitar de novo. Nada foi debitado do seu saldo.",
+    );
+    expect(html).not.toContain("já fomos avisados");
+    expect(html).not.toContain("Corrigir conta bancária");
   });
 
-  it("keeps the generic failure when the provider gave no bank reason", () => {
+  it("says the amount is back for a failure recorded without a reason", () => {
     const html = render({
       status: "ready",
       withdrawals: [{ ...withdrawal, state: "FAILED" }],
     });
 
     expect(html).toContain("Falha informada");
+    expect(html).toContain("O valor voltou para o saldo disponível.");
     expect(html).not.toContain("recusou");
-    expect(html).not.toContain("saldo disponível");
+    expect(html).not.toContain("já fomos avisados");
+  });
+
+  it("tells the couple an unconfirmed result is being checked on our side", () => {
+    const html = render({
+      status: "ready",
+      withdrawals: [{ ...withdrawal, state: "UNKNOWN" }],
+    });
+
+    expect(html).toContain(
+      "Estamos confirmando com a Pagar.me. O valor fica reservado até lá, e o problema não está nos seus dados.",
+    );
   });
 
   it("shows BRL amount, fee, net, São Paulo date and hides private identifiers", () => {

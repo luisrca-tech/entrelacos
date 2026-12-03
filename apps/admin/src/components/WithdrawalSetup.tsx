@@ -34,9 +34,9 @@ import {
   ToneBadge,
 } from "./receivingUi";
 import {
-  WithdrawalFailureAction,
-  withdrawalFailureSummary,
-} from "./WithdrawalFailureNotice";
+  WithdrawalResultDetail,
+  withdrawalResultCopy,
+} from "./WithdrawalResultNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
 import {
   compareWithdrawalContexts,
@@ -1930,6 +1930,7 @@ function WithdrawalSetupView({
   const withdrawal =
     state.acknowledgment ??
     (state.request?.state === "EXISTING" ? state.request.withdrawal : null);
+  const result = withdrawal ? withdrawalResultCopy(withdrawal) : null;
   const pendingRequests = state.discovery.requests.filter(
     isActionableWithdrawalRequest,
   );
@@ -2037,22 +2038,22 @@ function WithdrawalSetupView({
       )}
       {withdrawal && (
         <p role="status" className={body}>
-          {withdrawal.state === "UNKNOWN"
-            ? "Resultado em verificação. Consulte a solicitação original."
-            : withdrawal.state === "COMPLETED"
-              ? "Concluído pelo provedor."
-              : withdrawal.state === "FAILED"
-                ? withdrawal.failureReason
-                  ? withdrawalFailureSummary(withdrawal.failureReason)
-                  : "Saque não concluído."
-                : withdrawal.state === "CANCELLED"
-                  ? "Saque cancelado."
-                  : "Solicitação original registrada. Transferência em acompanhamento."}
+          {result?.summary ??
+            (withdrawal.state === "UNKNOWN"
+              ? "Resultado em verificação."
+              : withdrawal.state === "COMPLETED"
+                ? "Concluído pelo provedor."
+                : withdrawal.state === "FAILED"
+                  ? "Saque não concluído."
+                  : withdrawal.state === "CANCELLED"
+                    ? "Saque cancelado."
+                    : "Solicitação original registrada. Transferência em acompanhamento.")}
         </p>
       )}
-      {withdrawal?.state === "FAILED" && withdrawal.failureReason && (
-        <WithdrawalFailureAction
-          reason={withdrawal.failureReason}
+      {result && (
+        <WithdrawalResultDetail
+          copy={result}
+          siteId={scope.siteId}
           className={body}
         />
       )}
