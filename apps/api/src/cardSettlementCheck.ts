@@ -188,8 +188,9 @@ export function classifyCardSettlement(
     saoPauloInstant(nextUnpaidOn, PAID_CHECK_HOUR),
     now,
   );
-  // Holidays are not modelled: one business day past the expected date is
-  // still the anticipated term (D4), so it is never denied.
+  // National bank holidays are in the calendar; municipal ones are not, so
+  // one business day past the expected date is still the anticipated term
+  // (D4) and is never denied.
   if (
     latestPaymentOn <=
     addSaoPauloBusinessDays(snapshot.expectedReleaseOn, HOLIDAY_TOLERANCE_DAYS)
