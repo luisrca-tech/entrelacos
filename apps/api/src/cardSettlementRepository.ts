@@ -775,11 +775,13 @@ export function createCardSettlementProcessor(
     ] as const)
       if (shortfallCents)
         events.push({ ...base, event, shortfallCents, ...days });
-    if (claim.grossCents !== null) {
+    // Legacy orders carry no predicted days, and their 30·i − 2 reference is
+    // below the real days: the model would alert on almost every one.
+    if (claim.grossCents !== null && claim.predictedAnticipationDays !== null) {
       const modelledCents = modelCardSettlementNets(
         claim.grossCents,
         coupleSplitCents,
-        predictedAnticipationDays,
+        claim.predictedAnticipationDays,
       ).platformAnticipationCents;
       if (platform.anticipationFeeCents > modelledCents)
         events.push({

@@ -753,6 +753,22 @@ describe("card settlement fee read failures and retries", () => {
     });
   });
 
+  it("never alerts on a legacy order without predicted days (the 30·i − 2 reference is below the real days)", async () => {
+    // Reference model: round((153 − 31) · 2.72% · 28/30) = 3 < 4 measured.
+    const { processor, observeFees } = harness(
+      { predictedAnticipationDays: null },
+      [[coupleRead()], [platformRead()]],
+      { platformRecipientId: platform },
+    );
+    await processor.processNext();
+    expect(
+      observeFees.mock.calls.some(
+        ([event]) =>
+          event.event === "card_settlement_platform_anticipation_above_model",
+      ),
+    ).toBe(false);
+  });
+
   it("does not alert when the platform anticipation matches the model", async () => {
     const { processor, observeFees } = harness(
       {},
