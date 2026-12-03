@@ -131,9 +131,9 @@ export function BalanceFigure({
 }
 
 /**
- * "A liberar R$ Y · …" under a balance. When pending amounts have different
- * dates it states only the next release and links to the gift list, where
- * each gift shows its own date.
+ * "A liberar R$ Y" under a balance, with no date: the amount can add up
+ * several payments with different release dates. When any release date is
+ * known it links to the gift list, where each gift shows its own date.
  */
 export function ToReleaseLine({
   overview,

@@ -384,8 +384,8 @@ describe("to-release line", () => {
     };
     expect(toReleaseCents(value)).toBe(5000);
     expect(toReleaseLine(value, today)).toEqual({
-      text: "A liberar R$\u00a050,00 · previsto até\u00a020/12",
-      showDates: false,
+      text: "A liberar R$\u00a050,00",
+      showDates: true,
     });
     expect(
       financialFlow(value).segments.map(({ id, cents }) => [id, cents]),
@@ -398,7 +398,7 @@ describe("to-release line", () => {
     ]);
   });
 
-  it("states one date when every pending amount shares it", () => {
+  it("states no date for the total when every pending amount shares one, and links to each gift's date", () => {
     expect(
       toReleaseLine(
         {
@@ -410,12 +410,12 @@ describe("to-release line", () => {
         today,
       ),
     ).toEqual({
-      text: "A liberar R$\u00a011,80 · previsto até\u00a003/12",
-      showDates: false,
+      text: "A liberar R$\u00a011,80",
+      showDates: true,
     });
   });
 
-  it("states only the next release when pending amounts have different dates", () => {
+  it("states no date for the total when pending amounts have different dates, and links to each gift's date", () => {
     expect(
       toReleaseLine(
         {
@@ -429,9 +429,23 @@ describe("to-release line", () => {
         today,
       ),
     ).toEqual({
-      text: "A liberar R$\u00a031,80 · próxima liberação R$\u00a011,80\u00a0em\u00a004/01/2027",
+      text: "A liberar R$\u00a031,80",
       showDates: true,
     });
+  });
+
+  it("does not link to dates when the only known date is already past", () => {
+    expect(
+      toReleaseLine(
+        {
+          ...overview,
+          cardAwaitingReleaseCents: 1180,
+          nextRelease: { date: "2026-12-01", amountCents: 1180 },
+          allPendingSameDate: true,
+        },
+        today,
+      ),
+    ).toEqual({ text: "A liberar R$\u00a011,80", showDates: false });
   });
 
   it("shows only the amount when no date is known, and nothing at zero", () => {

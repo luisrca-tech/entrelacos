@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type {
+  FinancialOverview,
   GiftPurchaseHistoryDetailPage,
   GiftPurchaseHistoryPage,
   MeResponse,
@@ -17,6 +18,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { toReleaseLine } from "./cardRelease";
 import {
   GiftPaymentHistoryView,
   historySampleStatus,
@@ -468,45 +470,67 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toContain(
       "Disponível para saqueIndisponível",
     );
-    // Each gift carries its own release date in the list: no 4th card.
-    expect(f.node.querySelector("dl")?.textContent).not.toContain("A liberar");
-    expect(f.node.querySelectorAll("dl > div")).toHaveLength(3);
+    // The to-release card states the overview's figure, with no date.
+    expect(f.node.querySelectorAll("dl > div")).toHaveLength(4);
+    expect(f.node.querySelector("dl")?.textContent).toMatch(
+      /A liberarR\$\s526,00$/,
+    );
   });
-  it("shows what can be withdrawn without a to-release card, even with card money held", async () => {
+  it("keeps the to-release card pending until the overview arrives", async () => {
+    const f = await mounted();
+    expect(f.node.querySelector("dl")?.textContent).toContain(
+      "A liberarIndisponível",
+    );
+    await f.render({
+      ...f.props,
+      totals: { loading: true, overview: null },
+    } as typeof f.props);
+    expect(f.node.querySelector("dl")?.textContent).toContain(
+      "A liberarConsultando…",
+    );
+  });
+  it("shows the overview's to-release total as a 4th card with no date, even with card money held", async () => {
+    const overview: FinancialOverview = {
+      siteId: access.siteId,
+      currency: "BRL",
+      nominalReceivedCents: 1180,
+      netReceivedCents: 1180,
+      processingCents: 0,
+      commissionCents: 0,
+      awaitingReleaseCents: 0,
+      cardAwaitingReleaseCents: 1180,
+      nextRelease: { date: "2026-12-03", amountCents: 1180 },
+      allPendingSameDate: true,
+      availableCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      synchronizedAt: "2026-12-02T12:00:00.000Z",
+      availability: "CURRENT",
+      mode: "sandbox",
+    };
     const f = await mounted();
     await f.render({
       ...f.props,
-      totals: {
-        loading: false,
-        overview: {
-          siteId: access.siteId,
-          currency: "BRL",
-          nominalReceivedCents: 1180,
-          netReceivedCents: 1180,
-          processingCents: 0,
-          commissionCents: 0,
-          awaitingReleaseCents: 0,
-          cardAwaitingReleaseCents: 1180,
-          nextRelease: { date: "2026-12-03", amountCents: 1180 },
-          allPendingSameDate: true,
-          availableCents: 0,
-          pendingCommitmentsCents: 0,
-          withdrawnCents: 0,
-          refundedCents: 0,
-          synchronizedAt: "2026-12-02T12:00:00.000Z",
-          availability: "CURRENT",
-          mode: "sandbox",
-        },
-      },
+      totals: { loading: false, overview },
     } as typeof f.props);
     expect(document.body.textContent).toMatch(/Disponível para saqueR\$\s0,00/);
+    const cards = [...f.node.querySelectorAll("dl > div")].map(
+      (card) => card.textContent,
+    );
+    expect(cards).toHaveLength(4);
+    // The same figure as the "A liberar" line on the overview.
+    expect(cards[3]).toBe("A liberarR$\u00a011,80");
+    expect(toReleaseLine(overview, "2026-12-02")?.text).toBe(
+      cards[3]?.replace("A liberar", "A liberar "),
+    );
     const totals = f.node.querySelector("dl")?.textContent ?? "";
-    expect(totals).toContain("Pago pelos convidados");
-    expect(totals).not.toContain("A liberar");
-    expect(totals).not.toContain("previsto até");
-    expect(totals).not.toContain("próxima liberação");
+    expect(totals).not.toMatch(/previsto|próxima|até|03\/12/);
+    expect(
+      f.node.querySelector("dl > div:last-child dd")?.className,
+    ).not.toContain("success");
   });
-  it("shows no to-release figure when nothing is pending and drops the quote footer", async () => {
+  it("shows a zero to-release card when nothing is pending and drops the quote footer", async () => {
     const f = await mounted();
     await f.render({
       ...f.props,
@@ -533,7 +557,10 @@ describe("mounted gift history", () => {
     expect(document.body.textContent).toMatch(
       /Disponível para saqueR\$\s11,80/,
     );
-    expect(document.body.textContent).not.toContain("A liberar");
+    expect([...f.node.querySelectorAll("dl > div")].at(-1)?.textContent).toBe(
+      "A liberarR$\u00a00,00",
+    );
+    expect(document.body.textContent?.match(/A liberar/g)).toHaveLength(1);
     expect(document.body.textContent).not.toContain(
       "Valores conforme a cotação do momento da compra",
     );
