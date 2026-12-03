@@ -2020,6 +2020,45 @@ describe("card fee measurement retries on PostgreSQL", () => {
     expect(h.listPayables).toHaveBeenCalledTimes(reads);
   });
 
+  it("stops claiming a row for fee retries once the retry budget is spent, with one exhausted event", async () => {
+    await parkCheckQueues();
+    const h = await feeRetryHarness({ platform: true });
+    // Paid on the first read: RELEASED, and the platform read fails.
+    h.state.couple.status = "paid";
+    await h.run(h.state.clock);
+    expect(await h.row()).toMatchObject({
+      state: "RELEASED",
+      nextCheckAt: null,
+      feeReadAttempts: 0,
+    });
+    for (let retry = 1; retry <= 3; retry++) {
+      const { feeRetryAt } = await h.row();
+      expect(feeRetryAt).toBeInstanceOf(Date);
+      expect(await h.run(feeRetryAt as Date)).toEqual({ kind: "OBSERVED" });
+      expect((await h.row()).feeReadAttempts).toBe(retry);
+    }
+    const exhausted = await h.row();
+    expect(exhausted).toMatchObject({
+      state: "RELEASED",
+      feeRetryAt: null,
+      feesObservedAt: null,
+    });
+    const results = h.events
+      .filter((event) => event.event === "card_settlement_fee_read_failed")
+      .map((event) => ("result" in event ? event.result : null));
+    expect(results).toEqual([
+      "retry_scheduled",
+      "retry_scheduled",
+      "retry_scheduled",
+      "exhausted",
+    ]);
+    const reads = h.listPayables.mock.calls.length;
+    expect(
+      await h.run(new Date(h.state.clock.getTime() + 24 * 3_600_000)),
+    ).toEqual({ kind: "IDLE" });
+    expect(h.listPayables).toHaveBeenCalledTimes(reads);
+  });
+
   it("clears a pending fee retry when the platform recipient is no longer configured", async () => {
     await parkCheckQueues();
     const h = await feeRetryHarness({ platform: true });
