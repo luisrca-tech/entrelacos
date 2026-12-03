@@ -8,38 +8,36 @@ import {
 describe("bank account hints", () => {
   it("describes each bank's format under the inputs", () => {
     expect(bankAccountHints("001")).toEqual({
-      branch:
-        "Agência: 4 números + dígito, como 1234-5. Se o dígito for X, digite 0.",
-      account: "Conta: até 8 números, sem o dígito.",
-      checkDigit: "1 número ou X.",
+      branch: "4 números + dígito, como 1234-5. Se o dígito for X, digite 0.",
+      account: "Até 8 números, sem o dígito.",
+      checkDigit: "Número. Se for X, digite 0.",
     });
     expect(bankAccountHints("237")).toMatchObject({
-      branch:
-        "Agência: 4 números + dígito, como 1234-5. Se o dígito for P, digite 0.",
-      account: "Conta: até 7 números, sem o dígito.",
-      checkDigit: "1 número. Se for P, digite 0.",
+      branch: "4 números + dígito, como 1234-5. Se o dígito for P, digite 0.",
+      account: "Até 7 números, sem o dígito.",
+      checkDigit: "Número. Se for P, digite 0.",
     });
     expect(bankAccountHints("341")).toMatchObject({
-      branch: "Agência: 4 números, sem dígito.",
-      account: "Conta: 5 números, sem o dígito.",
+      branch: "4 números, sem dígito.",
+      account: "5 números, sem o dígito.",
     });
-    expect(bankAccountHints("260").branch).toBe("Agência: no Nubank é 0001.");
+    expect(bankAccountHints("260").branch).toBe("No Nubank é 0001.");
     expect(bankAccountHints("104").account).toBe(
-      "Conta: operação (3 números) + conta (8 números), ou a conta nova de 12 números.",
+      "Operação (3 números) + conta (8 números), ou a conta nova de 12 números.",
     );
     expect(bankAccountHints("")).toEqual({
-      branch: "Agência: até 4 números. Se tiver dígito, use hífen: 1234-5.",
-      account: "Conta: até 13 números, sem o dígito.",
-      checkDigit: "1 número ou X.",
+      branch: "Até 4 números. Se tiver dígito, use hífen: 1234-5.",
+      account: "Até 13 números, sem o dígito.",
+      checkDigit: "Número ou X.",
     });
   });
 
   it("explains a refused Itaú digit pointing at the agency too", () => {
     expect(bankRuleMessage("ACCOUNT_CHECK_DIGIT", "341")).toBe(
-      "Dígito: não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco.",
+      "O dígito da conta não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco.",
     );
     expect(bankRuleMessage("ACCOUNT_CHECK_DIGIT", "001")).toBe(
-      "Dígito: não confere com o número da conta. Confira no app do banco.",
+      "O dígito da conta não confere com o número. Confira no app do banco.",
     );
     expect(bankRuleMessage("ACCOUNT_CHECK_DIGIT_UNCONFIRMED", "260")).toBe(
       "O dígito não confere com o padrão do Nubank. Confira no app: Perfil › Dados da conta.",

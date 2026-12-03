@@ -14,6 +14,7 @@ import {
   type FormEvent,
   type Ref,
   useCallback,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -43,6 +44,8 @@ type Props = FinancialReauthenticationScope & {
   now?: () => number;
   /** Replaces the default explanation of what the confirmation is for. */
   hint?: string;
+  /** Told whether a fresh proof is ready, so the caller enables its action. */
+  onVerifiedChange?: (verified: boolean) => void;
 };
 
 export function mountFinancialReauthenticationController(
@@ -119,6 +122,11 @@ function FinancialReauthenticationRuntime(props: Props) {
       dispose();
     };
   }, [scope, updateState, props.guard, props.request, props.now, generation]);
+  const { onVerifiedChange } = props;
+  const verified = state.status === "verified";
+  useEffect(() => {
+    onVerifiedChange?.(verified);
+  }, [onVerifiedChange, verified]);
   useImperativeHandle(
     props.ref,
     () => ({ consumeProof: () => controller.current?.consumeProof() ?? null }),

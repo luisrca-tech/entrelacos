@@ -83,7 +83,7 @@ describe("bank account change form", () => {
     ).toEqual({
       errors: {
         accountCheckDigit:
-          "Dígito: não confere com o número da conta. Confira no app do banco.",
+          "O dígito da conta não confere com o número. Confira no app do banco.",
       },
     });
   });
@@ -182,6 +182,14 @@ describe("bank account change form", () => {
       false,
     );
     expect(changedTo(null, sent)).toBe(false);
+    // A change of branch alone is not seen in the masked number.
+    expect(changedTo({ ...account, branch: "4321" }, sent)).toBe(false);
+    expect(
+      changedTo(
+        { ...account, maskedNumber: "•••• 07-1" },
+        { ...sent, accountNumber: "7" },
+      ),
+    ).toBe(true);
   });
 
   it.each([
@@ -206,6 +214,24 @@ describe("bank account change form", () => {
     const problem = bankAccountChangeProblem(cause);
     expect(problem.kind).toBe(kind);
     expect(problem.text).toContain(text);
+  });
+
+  it("asks to sign in again when the session expired, with nothing sent", () => {
+    const problem = bankAccountChangeProblem(new ApiError(401, "UNAUTHORIZED"));
+    expect(problem.kind).toBe("auth");
+    expect(problem.text).toContain("sessão expirou");
+  });
+
+  it("says nothing changed for any other refusal the API answered", () => {
+    for (const cause of [
+      new ApiError(403, "FORBIDDEN"),
+      new ApiError(503, "REAUTHENTICATION_UNAVAILABLE"),
+      new ApiError(409, "RECEIVING_ACCOUNT_REQUIRED"),
+    ]) {
+      const problem = bankAccountChangeProblem(cause);
+      expect(problem.kind).toBe("unavailable");
+      expect(problem.text).toContain("Nada foi alterado");
+    }
   });
 
   it("does not claim nothing changed when the answer never arrived", () => {
@@ -275,7 +301,7 @@ describe("bank account change form", () => {
       kind: "rejected",
       fieldErrors: {
         accountCheckDigit:
-          "Dígito: não confere com o número da conta. Confira no app do banco.",
+          "O dígito da conta não confere com o número. Confira no app do banco.",
       },
     });
   });

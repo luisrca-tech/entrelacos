@@ -98,11 +98,15 @@ export function changedTo(
   account: ReceivingBankAccountView["account"],
   sent: ReceivingBankAccountChangeAccount,
 ): boolean {
+  const branch = sent.branchCheckDigit
+    ? `${sent.branchNumber}-${sent.branchCheckDigit}`
+    : sent.branchNumber;
   return (
     !!account &&
     account.bankCode === sent.bank &&
+    account.branch === branch &&
     account.maskedNumber ===
-      `•••• ${sent.accountNumber.slice(-2)}-${sent.accountCheckDigit}`
+      `•••• ${sent.accountNumber.padStart(2, "0").slice(-2)}-${sent.accountCheckDigit}`
   );
 }
 
@@ -187,7 +191,19 @@ export function bankAccountChangeProblem(
       kind: "holder",
       text: "Só o titular do recebimento pode trocar a conta bancária.",
     };
-  if (code === "BANK_ACCOUNT_CHANGE_UNAVAILABLE")
+  if (cause instanceof ApiError && cause.status === 401)
+    return {
+      kind: "auth",
+      text: "Sua sessão expirou. Entre novamente para trocar a conta. Nada foi alterado.",
+    };
+  // Any other refusal the API answered came before the change: a 4xx, or a
+  // 503 named for a step that runs before Pagar.me is called.
+  if (
+    cause instanceof ApiError &&
+    (cause.status < 500 ||
+      code === "BANK_ACCOUNT_CHANGE_UNAVAILABLE" ||
+      code === "REAUTHENTICATION_UNAVAILABLE")
+  )
     return {
       kind: "unavailable",
       text: "Não foi possível trocar a conta agora. Nada foi alterado; tente de novo em alguns minutos.",

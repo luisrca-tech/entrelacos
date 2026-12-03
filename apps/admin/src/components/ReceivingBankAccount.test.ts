@@ -266,6 +266,7 @@ describe("receiving settings bank account", () => {
       expect(field(name)).toBeTruthy();
     expect(container.querySelector('[name="holderName"]')).toBeNull();
     expect(container.querySelector('[name="cpf"]')).toBeNull();
+    expect(text()).toContain("Nova conta");
     expect(text()).toContain("A conta precisa estar no seu CPF");
     expect(text()).toContain("***.456.789-**");
     expect(text()).toContain("FIXTURE HOLDER");
@@ -275,8 +276,8 @@ describe("receiving settings bank account", () => {
     await render(current);
     await act(async () => button("Editar conta bancária").click());
     await act(async () => type(field("bank"), "341"));
-    expect(text()).toContain("Agência: 4 números, sem dígito.");
-    expect(text()).toContain("Conta: 5 números, sem o dígito.");
+    expect(text()).toContain("4 números, sem dígito.");
+    expect(text()).toContain("5 números, sem o dígito.");
   });
 
   it("refuses a Banco do Brasil digit that does not match, before any review", async () => {
@@ -290,7 +291,7 @@ describe("receiving settings bank account", () => {
       type(field("accountCheckDigit"), "7");
     });
     expect(text()).toContain(
-      "Dígito: não confere com o número da conta. Confira no app do banco.",
+      "O dígito da conta não confere com o número. Confira no app do banco.",
     );
     await act(async () => button("Revisar troca").click());
     expect(field("accountCheckDigit").getAttribute("aria-invalid")).toBe(
@@ -313,6 +314,15 @@ describe("receiving settings bank account", () => {
     await act(async () => {
       (field("confirmBankCheckDigit") as HTMLInputElement).click();
     });
+    // A check is for the digit it was given: another digit asks again.
+    await act(async () => type(field("accountCheckDigit"), "2"));
+    expect((field("confirmBankCheckDigit") as HTMLInputElement).checked).toBe(
+      false,
+    );
+    await act(async () => type(field("accountCheckDigit"), "1"));
+    await act(async () => {
+      (field("confirmBankCheckDigit") as HTMLInputElement).click();
+    });
     await act(async () => button("Revisar troca").click());
     expect(text()).toContain(
       "Banco Nubank (260), agência 0001, conta 5216125, dígito 1. Confira no app do seu banco.",
@@ -330,8 +340,8 @@ describe("receiving settings bank account", () => {
       "Banco Nubank (260), agência 0001, conta 5216125, dígito 0. Confira no app do seu banco.",
     );
     expect(button("Voltar")).toBeTruthy();
-    await act(async () => button("Confirmar troca").click());
-    expect(text()).toContain("Confirme sua senha antes de trocar a conta.");
+    // One action at a time: the change waits for the password.
+    expect(button("Confirmar troca").disabled).toBe(true);
     expect(changes()).toEqual([]);
 
     await send();
@@ -437,6 +447,8 @@ describe("receiving settings bank account", () => {
     );
     expect(text()).not.toContain("Nada foi alterado");
     expect(button("Verificar de novo")).toBeTruthy();
+    // Sending again could repeat a change Pagar.me may already hold.
+    expect(button("Editar conta bancária").disabled).toBe(true);
   });
 
   it("explains a platform error without blaming the typed data", async () => {

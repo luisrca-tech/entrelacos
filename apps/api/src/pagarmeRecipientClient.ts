@@ -1141,6 +1141,18 @@ function recipientBankHolder(recipient: Record<string, unknown>) {
   };
 }
 
+/**
+ * The default bank account change failed before the PATCH was sent (invalid
+ * input, the recipient read or its holder check): Pagar.me holds no change.
+ * `cause` is the original error.
+ */
+export class PagarmeBankAccountNotSentError extends Error {
+  constructor(cause: unknown) {
+    super("Pagar.me default bank account change was not sent", { cause });
+    this.name = "PagarmeBankAccountNotSentError";
+  }
+}
+
 export function createPagarmeRecipientBankAccountClient(
   options: PagarmeRecipientClientOptions,
 ): PagarmeRecipientBankAccountClient {
@@ -1148,17 +1160,27 @@ export function createPagarmeRecipientBankAccountClient(
     "http" in options ? options.http : createPagarmeHttpClient(options);
   return Object.freeze<PagarmeRecipientBankAccountClient>({
     async updateDefaultBankAccount(recipientId, change, idempotencyKey) {
-      const id = readPagarmeRecipientId(recipientId);
-      // The typed account is checked before any request.
-      const fields = bankAccountChangeFields(change);
-      const current = record(await http.request("GET", `/recipients/${id}`));
-      if (!recipientIdentities(current).has(id)) return invalid();
-      // `payment_mode` as in the official SDK
-      // (updateRecipientBankAccountRequest of pagarme-nodejs-sdk).
-      const body = {
-        bank_account: { ...recipientBankHolder(current), ...fields },
-        payment_mode: "bank_transfer",
+      // Everything before the PATCH: a failure here proves nothing was sent.
+      let id: string;
+      let body: {
+        bank_account: Record<string, unknown> & { holder_document: string };
+        payment_mode: "bank_transfer";
       };
+      try {
+        id = readPagarmeRecipientId(recipientId);
+        // The typed account is checked before any request.
+        const fields = bankAccountChangeFields(change);
+        const current = record(await http.request("GET", `/recipients/${id}`));
+        if (!recipientIdentities(current).has(id)) return invalid();
+        // `payment_mode` as in the official SDK
+        // (updateRecipientBankAccountRequest of pagarme-nodejs-sdk).
+        body = {
+          bank_account: { ...recipientBankHolder(current), ...fields },
+          payment_mode: "bank_transfer",
+        };
+      } catch (error) {
+        throw new PagarmeBankAccountNotSentError(error);
+      }
       const raw = await http.request(
         "PATCH",
         `/recipients/${id}/default-bank-account`,

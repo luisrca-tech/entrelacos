@@ -3,7 +3,10 @@ import {
   PagarmeRejectedError,
   PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
-import type { PagarmeRecipientProfile } from "./pagarmeRecipientClient";
+import {
+  PagarmeBankAccountNotSentError,
+  type PagarmeRecipientProfile,
+} from "./pagarmeRecipientClient";
 import {
   createReceivingBankAccountChangeService,
   type ProviderDefaultBankAccount,
@@ -483,6 +486,76 @@ describe("receiving bank account change", () => {
     ]);
   });
 
+  it("refuses, as unchanged, a change the client never sent", async () => {
+    const repo = repository();
+    const { value, getRecipient } = service(repo, {
+      updateDefaultBankAccount: vi.fn(async () => {
+        throw new PagarmeBankAccountNotSentError(
+          new PagarmeUnknownOutcomeError("timeout"),
+        );
+      }),
+    });
+    await expect(value.change(actor, input)).rejects.toMatchObject({
+      status: 503,
+      code: "BANK_ACCOUNT_CHANGE_UNAVAILABLE",
+    });
+    expect(getRecipient).not.toHaveBeenCalled();
+    expect(repo.attempts).toEqual([
+      expect.objectContaining({ outcome: "UNAVAILABLE" }),
+    ]);
+  });
+
+  it("names a platform refusal of the recipient read before the PATCH", async () => {
+    const repo = repository();
+    const { value } = service(repo, {
+      updateDefaultBankAccount: vi.fn(async () => {
+        throw new PagarmeBankAccountNotSentError(
+          new PagarmeRejectedError(404, null, null),
+        );
+      }),
+    });
+    await expect(value.change(actor, input)).rejects.toMatchObject({
+      status: 502,
+      code: "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR",
+    });
+  });
+
+  it("confirms by reading again when the local write refuses after Pagar.me accepted", async () => {
+    const repo = repository();
+    const lock = repo.port.changeInLock;
+    repo.port.changeInLock = vi.fn(async (siteId, userId, dispatch) =>
+      lock(siteId, userId, async (locked) => {
+        await dispatch(locked);
+        throw new ReceivingBankAccountChangeError(
+          503,
+          "BANK_ACCOUNT_CHANGE_UNAVAILABLE",
+        );
+      }),
+    );
+    const { value } = service(repo, {
+      getRecipient: vi.fn(async () => movedRecipient),
+    });
+    await expect(value.change(actor, input)).resolves.toMatchObject({
+      outcome: "CHANGED",
+    });
+  });
+
+  it("stores a letter check digit in a destination mask the withdrawals accept", async () => {
+    const repo = repository();
+    const lettered = { ...newAccount, maskedAccount: "Conta **** 678X" };
+    const { value } = service(repo, {
+      updateDefaultBankAccount: vi.fn(async () => ({
+        recipientId: "rp_fixtureRecipient01",
+        bankAccount: { ...lettered, holderDocument: "12345678909" },
+        bankAccountStatus: "active",
+      })),
+    });
+    await expect(value.change(actor, input)).resolves.toMatchObject({
+      outcome: "CHANGED",
+      bankAccount: { maskedAccount: "Conta **** 6780" },
+    });
+  });
+
   it("does not treat a failure before Pagar.me was called as an uncertain change", async () => {
     const repo = repository();
     repo.port.changeInLock = vi.fn(async () => {
@@ -551,6 +624,9 @@ describe("receiving bank account change", () => {
     await expect(value.read(actor)).resolves.toMatchObject({
       maskedAccount: "Conta **** 3456",
       destinationVersion: 1,
+      // Not the destination's account: hidden. The registration still shows.
+      account: null,
+      recipient: { maskedDocument: "***.456.789-**" },
     });
     expect(repo.records).toEqual([]);
     expect(observe).toHaveBeenCalledWith(

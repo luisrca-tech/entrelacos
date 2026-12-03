@@ -7,7 +7,7 @@ import {
 import { normalizeBankCode } from "./brazilianBanks";
 import { parseBranch } from "./receivingSetupForm";
 
-/** pt-BR hints under the agency, account and digit inputs, per bank. */
+/** pt-BR hints under the agency, account and digit inputs, per bank; the label above names the input. */
 export function bankAccountHints(bank: string) {
   const format = bankAccountFormat(bank);
   const letter =
@@ -18,29 +18,28 @@ export function bankAccountHints(bank: string) {
         : null;
   const branch =
     bank === "260"
-      ? "Agência: no Nubank é 0001."
+      ? "No Nubank é 0001."
       : format.branchCheckDigit === "required"
-        ? `Agência: 4 números + dígito, como 1234-5. Se o dígito for ${letter}, digite 0.`
+        ? `4 números + dígito, como 1234-5. Se o dígito for ${letter}, digite 0.`
         : format.branchCheckDigit === "none"
-          ? "Agência: 4 números, sem dígito."
+          ? "4 números, sem dígito."
           : format.branchDigits === 4
-            ? "Agência: 4 números. Se tiver dígito, use hífen: 1234-5."
-            : "Agência: até 4 números. Se tiver dígito, use hífen: 1234-5.";
+            ? "4 números. Se tiver dígito, use hífen: 1234-5."
+            : "Até 4 números. Se tiver dígito, use hífen: 1234-5.";
   const account =
     bank === "104"
-      ? "Conta: operação (3 números) + conta (8 números), ou a conta nova de 12 números."
+      ? "Operação (3 números) + conta (8 números), ou a conta nova de 12 números."
       : bank === "341"
-        ? "Conta: 5 números, sem o dígito."
+        ? "5 números, sem o dígito."
         : format.accountDigits !== null
-          ? `Conta: até ${format.accountDigits} números, sem o dígito.`
-          : "Conta: até 13 números, sem o dígito.";
+          ? `Até ${format.accountDigits} números, sem o dígito.`
+          : "Até 13 números, sem o dígito.";
   const checkDigit =
-    format.accountCheckDigit === "digit-or-x" ||
     format.accountCheckDigit === "any"
-      ? "1 número ou X."
-      : format.accountCheckDigit === "digit-or-p"
-        ? "1 número. Se for P, digite 0."
-        : "1 número.";
+      ? "Número ou X."
+      : letter
+        ? `Número. Se for ${letter}, digite 0.`
+        : "Número.";
   return { branch, account, checkDigit };
 }
 
@@ -65,8 +64,8 @@ export function bankRuleMessage(
         : `Conta: use até ${format.accountDigits ?? 13} números, sem o dígito.`;
     case "ACCOUNT_CHECK_DIGIT":
       return bank === "341"
-        ? "Dígito: não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco."
-        : "Dígito: não confere com o número da conta. Confira no app do banco.";
+        ? "O dígito da conta não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco."
+        : "O dígito da conta não confere com o número. Confira no app do banco.";
     case "ACCOUNT_CHECK_DIGIT_UNCONFIRMED":
       return "O dígito não confere com o padrão do Nubank. Confira no app: Perfil › Dados da conta.";
     case "ACCOUNT_CHECK_DIGIT_UNVERIFIED":

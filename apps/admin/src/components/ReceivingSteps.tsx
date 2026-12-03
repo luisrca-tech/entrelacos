@@ -819,7 +819,7 @@ const accountCheckDigitField: DetailFieldSpec = {
   placeholder: "0",
   maxLength: 1,
   pattern: "[0-9Xx]",
-  title: "O dígito da conta: 1 número ou X.",
+  title: "O dígito da conta: 1 número ou X (se for letra, digite 0).",
 };
 
 const holderNameField: DetailFieldSpec = {
@@ -1022,7 +1022,8 @@ export function BankAccountFields({
     onChange: (value: string) => void;
     reentry: boolean;
   };
-  bankHint?: string;
+  /** Under the bank select; null leaves it out. */
+  bankHint?: string | null;
 }) {
   const [bank, setBank] = useState("");
   const [bankCode, setBankCode] = useState("");
@@ -1072,7 +1073,12 @@ export function BankAccountFields({
           disabled={busy}
           aria-invalid={errors.bank ? true : undefined}
           aria-describedby={
-            errors.bank ? `${bankHintId} ${id}-bank-error` : bankHintId
+            [
+              bankHint ? bankHintId : null,
+              errors.bank ? `${id}-bank-error` : null,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
           onChange={(event) => setBank(event.currentTarget.value)}
           className={`${receivingField} ${invalidField}`}
@@ -1085,7 +1091,7 @@ export function BankAccountFields({
           ))}
           <option value={otherBankValue}>Outro banco</option>
         </select>
-        <FieldHint id={id} name="bank" hint={bankHint} />
+        <FieldHint id={id} name="bank" hint={bankHint ?? undefined} />
         <FieldError id={id} name="bank" error={errors.bank} />
         {reentry && <ReentryNote />}
         {otherBank && (
@@ -1118,7 +1124,7 @@ export function BankAccountFields({
       />
       <div
         data-reentry={marked}
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)_5.5rem] content-start gap-x-3 gap-y-1.5"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)_6.5rem] content-start gap-x-3 gap-y-1.5"
       >
         <FieldLabel id={id} field={accountNumberField} />
         <FieldLabel id={id} field={accountCheckDigitField} />
@@ -1173,6 +1179,8 @@ export function BankAccountFields({
               </p>
               <label className="flex cursor-pointer items-center gap-2 text-sm text-admin-text">
                 <input
+                  // A check is for the account and digit it was given.
+                  key={`${accountNumber}-${accountCheckDigit}`}
                   type="checkbox"
                   name="confirmBankCheckDigit"
                   disabled={busy}

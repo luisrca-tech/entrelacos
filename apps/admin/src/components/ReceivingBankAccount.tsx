@@ -16,7 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError, apiRequest } from "../lib/apiClient";
+import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
 import {
   FinancialReauthenticationForm,
@@ -53,6 +53,10 @@ type Notice =
   | { kind: "changed"; text: string }
   | { kind: "confirming"; text: string }
   | BankAccountChangeProblem;
+type Sent = {
+  account: ReceivingBankAccountChangeAccount;
+  versionBefore: number | null;
+};
 type Pending = {
   account: ReceivingBankAccountChangeAccount;
   confirmBankCheckDigit: boolean;
@@ -75,7 +79,11 @@ function changedText(view: ReceivingBankAccountView) {
   const target = view.account
     ? `${describeCurrentAccount(view.account).bank} ${view.account.maskedNumber}`
     : (view.maskedAccount ?? "a nova conta");
-  return `Conta trocada. Os próximos saques vão para ${target}.`;
+  return `Conta trocada. Os próximos saques vão para ${target}.${
+    view.bankState === "PENDING"
+      ? " A Pagar.me ainda está verificando a nova conta."
+      : ""
+  }`;
 }
 
 function prefersReducedMotion() {
@@ -112,9 +120,11 @@ export function ReceivingBankAccount({
   const [fieldErrors, setFieldErrors] = useState<BankAccountFieldErrors>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const [formKey, setFormKey] = useState(0);
-  // What the last send carried, to check an unknown outcome again.
-  const [lastSent, setLastSent] =
-    useState<ReceivingBankAccountChangeAccount | null>(null);
+  // What the last send carried, and the destination version before it, to
+  // check an unknown outcome again.
+  const [lastSent, setLastSent] = useState<Sent | null>(null);
+  // "Confirmar troca" waits for the password proof.
+  const [proofReady, setProofReady] = useState(false);
   const authentication = useRef<FinancialReauthenticationHandle | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const section = useRef<HTMLElement | null>(null);
@@ -159,7 +169,9 @@ export function ReceivingBankAccount({
 
   const mayEdit =
     !!view?.isHolder && access?.capabilities.configureReceiving === true;
-  const canChange = mayEdit && view?.changeBlock === null;
+  // While an outcome is unknown, a new change could repeat it.
+  const settling = notice?.kind === "confirming" || notice?.kind === "unknown";
+  const canChange = mayEdit && view?.changeBlock === null && !settling;
   const notify = useCallback(() => {
     for (const listener of listeners.current) listener();
   }, []);
@@ -228,12 +240,16 @@ export function ReceivingBankAccount({
   }
   // An unknown outcome is settled by reading the account again: the read
   // reconciles with Pagar.me. The change is never sent twice.
-  async function verify(sent: ReceivingBankAccountChangeAccount) {
+  async function verify(sent: Sent) {
     setNotice({ kind: "confirming", text: verifyingText });
     try {
       const fresh = await load();
       setView(fresh);
-      if (changedTo(fresh.account, sent))
+      // Proven only by a new destination version holding the sent account.
+      if (
+        (fresh.destinationVersion ?? 0) > (sent.versionBefore ?? 0) &&
+        changedTo(fresh.account, sent.account)
+      )
         setNotice({ kind: "changed", text: changedText(fresh) });
     } catch {
       // Still unknown: the notice keeps saying so.
@@ -243,6 +259,7 @@ export function ReceivingBankAccount({
     if (!pending) return;
     const reauthenticationToken =
       authentication.current?.consumeProof() ?? null;
+    setProofReady(false);
     if (!reauthenticationToken) {
       setNotice({
         kind: "auth",
@@ -252,13 +269,16 @@ export function ReceivingBankAccount({
     }
     setStep("sending");
     setNotice(null);
-    const sent = pending.account;
+    const sent: Sent = {
+      account: pending.account,
+      versionBefore: view?.destinationVersion ?? null,
+    };
     try {
       const result = receivingBankAccountChangeResultSchema.parse(
         await request(path, {
           method: "POST",
           body: {
-            bankAccount: sent,
+            bankAccount: sent.account,
             reauthenticationToken,
             confirmSameHolderDocument: true,
             ...(pending.confirmBankCheckDigit
@@ -276,7 +296,7 @@ export function ReceivingBankAccount({
         setNotice({ kind: "changed", text: changedText(result.bankAccount) });
       } else await verify(sent);
     } catch (cause) {
-      const problem = bankAccountChangeProblem(cause, sent.bank);
+      const problem = bankAccountChangeProblem(cause, sent.account.bank);
       if (problem.kind === "rejected") {
         setNotice(problem);
         setFieldErrors(problem.fieldErrors ?? {});
@@ -298,11 +318,6 @@ export function ReceivingBankAccount({
         if (problem.kind === "blocked" || problem.kind === "holder")
           load().then(setView, () => {});
       }
-      if (cause instanceof ApiError && cause.status === 401)
-        setNotice({
-          kind: "auth",
-          text: "Sua sessão expirou. Entre novamente para trocar a conta.",
-        });
     }
   }
   const sentence = pending ? bankAccountChangeSentence(pending.account) : null;
@@ -461,14 +476,24 @@ export function ReceivingBankAccount({
               aria-label="Nova conta bancária"
               className="grid gap-4"
             >
+              <p className="m-0 text-sm font-bold text-admin-text">
+                Nova conta
+              </p>
               <div className="grid gap-1 rounded-xl bg-admin-subtle px-4 py-3 text-sm">
                 <p className="m-0 font-bold text-admin-text">
                   A conta precisa estar no seu CPF
                 </p>
                 <p className="m-0 text-admin-text-secondary">
-                  {[holderName, view.recipient?.maskedDocument]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {holderName}
+                  {holderName && view.recipient?.maskedDocument && " · "}
+                  {view.recipient?.maskedDocument && (
+                    <span className="font-mono">
+                      {view.recipient.maskedDocument}
+                    </span>
+                  )}
+                </p>
+                <p className="m-0 text-admin-text-secondary">
+                  A Pagar.me recusa contas de outra pessoa.
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -476,7 +501,7 @@ export function ReceivingBankAccount({
                   id={`${id}-change`}
                   busy={busy}
                   errors={fieldErrors}
-                  bankHint="A Pagar.me recusa contas de outra pessoa."
+                  bankHint={null}
                 />
               </div>
               <div className="flex flex-wrap gap-3">
@@ -510,7 +535,8 @@ export function ReceivingBankAccount({
                 guard={guard}
                 request={request as never}
                 now={now}
-                hint="Confirme sua senha para trocar a conta que recebe os saques."
+                hint="A troca só é enviada à Pagar.me depois da senha."
+                onVerifiedChange={setProofReady}
                 ref={authentication}
               />
             )}
@@ -523,7 +549,7 @@ export function ReceivingBankAccount({
               <AdminButton
                 type="button"
                 tone="primary"
-                disabled={busy}
+                disabled={busy || !proofReady}
                 onClick={() => void confirm()}
               >
                 {busy ? "Trocando a conta…" : "Confirmar troca"}
@@ -611,12 +637,12 @@ function RecipientDetails({
               <span className="font-mono">{recipient.maskedDocument}</span>
             </Detail>
           )}
+          {recipient.email && <Detail label="E-mail">{recipient.email}</Detail>}
           {recipient.maskedPhone && (
             <Detail label="Celular">
               <span className="font-mono">{recipient.maskedPhone}</span>
             </Detail>
           )}
-          {recipient.email && <Detail label="E-mail">{recipient.email}</Detail>}
           {place && <Detail label="Cidade">{place}</Detail>}
         </dl>
       ) : (

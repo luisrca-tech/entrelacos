@@ -15,6 +15,7 @@ import {
   PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
 import {
+  PagarmeBankAccountNotSentError,
   type PagarmeRecipientBankAccountClient,
   type PagarmeRecipientProfile,
   pagarmeMaskedBankAccount,
@@ -172,6 +173,14 @@ function lastDigits(accountNumber: string): string {
   return accountNumber.padStart(2, "0").slice(-2);
 }
 
+/**
+ * `Conta **** 678X` → `Conta **** 6780`: the destination mask withdrawals
+ * accept is digits only, and a letter check digit is sent to Pagar.me as 0.
+ */
+function destinationMask(mask: string): string {
+  return `${mask.slice(0, -4)}${mask.slice(-4).replace(/\D/g, "0")}`;
+}
+
 /** `•••• 45-6`: last 2 digits and the check digit. */
 export function maskBankAccountNumber(
   accountNumber: string,
@@ -192,8 +201,11 @@ export function maskPhone(phone: string | null): string | null {
     : null;
 }
 
-function profileView(profile: PagarmeRecipientProfile | null) {
-  const bank = profile?.bankAccount ?? null;
+function profileView(
+  profile: PagarmeRecipientProfile | null,
+  showAccount: boolean,
+) {
+  const bank = showAccount ? (profile?.bankAccount ?? null) : null;
   const person = profile?.person ?? null;
   return {
     account: bank
@@ -272,12 +284,13 @@ export function createReceivingBankAccountChangeService(
         state.operatorUserId === actor.userId,
       holderName: state.holderName,
       changeBlock: state.changeBlock,
-      // Only a profile of the account the destination names is shown.
+      // The account is shown only when it is the one the destination names;
+      // the registration data does not depend on it.
       ...profileView(
-        profile &&
-          profile.recipient.bankAccount?.id === state.destination?.bankReference
-          ? profile
-          : null,
+        profile,
+        !!profile &&
+          profile.recipient.bankAccount?.id ===
+            state.destination?.bankReference,
       ),
     });
   }
@@ -320,13 +333,15 @@ export function createReceivingBankAccountChangeService(
       state.siteId,
       {
         id: bank.id,
-        maskedAccount: bank.maskedAccount,
+        maskedAccount: destinationMask(bank.maskedAccount),
         bankCode: profile.bankAccount?.bank ?? null,
         accountLastDigits: profile.bankAccount
           ? lastDigits(profile.bankAccount.accountNumber)
           : null,
       },
-      attribution && attribution.maskedAccount === bank.maskedAccount
+      attribution &&
+        destinationMask(attribution.maskedAccount) ===
+          destinationMask(bank.maskedAccount)
         ? { actorUserId: attribution.actorUserId }
         : null,
     );
@@ -459,14 +474,16 @@ export function createReceivingBankAccountChangeService(
             );
             return {
               id: updated.bankAccount.id,
-              maskedAccount: updated.bankAccount.maskedAccount,
+              maskedAccount: destinationMask(updated.bankAccount.maskedAccount),
               bankCode: attempt.bankCode,
               accountLastDigits: attempt.accountLastDigits,
             };
           },
         );
       } catch (error) {
-        if (error instanceof ReceivingBankAccountChangeError) {
+        // A domain refusal from the lock (holder, block) comes before the
+        // PATCH; after it, any failure leaves the outcome to be confirmed.
+        if (error instanceof ReceivingBankAccountChangeError && !dispatched) {
           if (
             error.code === "BANK_ACCOUNT_CHANGE_BLOCKED" ||
             error.code === "RECIPIENT_REQUIRED"
@@ -481,13 +498,39 @@ export function createReceivingBankAccountChangeService(
             });
           throw error;
         }
-        if (!dispatched) {
+        if (
+          error instanceof PagarmeBankAccountNotSentError &&
+          error.cause instanceof PagarmeRejectedError &&
+          PLATFORM_REJECTIONS.has(error.cause.status)
+        ) {
+          emit({
+            level: "error",
+            event: "receiving.bank_account_change.failed",
+            siteId: actor.siteId,
+            result: "platform_error",
+            status: error.cause.status,
+          });
+          await audit({
+            ...attempt,
+            outcome: "PLATFORM_ERROR",
+            providerStatus: error.cause.status,
+          });
+          throw new ReceivingBankAccountChangeError(
+            502,
+            "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR",
+          );
+        }
+        if (!dispatched || error instanceof PagarmeBankAccountNotSentError) {
           emit({
             level: "warn",
             event: "receiving.bank_account_change.failed",
             siteId: actor.siteId,
             result: "unavailable",
-            errorCode: errorCode(error),
+            errorCode: errorCode(
+              error instanceof PagarmeBankAccountNotSentError
+                ? error.cause
+                : error,
+            ),
           });
           await audit({
             ...attempt,

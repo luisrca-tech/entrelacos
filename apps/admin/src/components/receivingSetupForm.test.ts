@@ -214,7 +214,7 @@ describe("receiving setup form", () => {
     expect(checked.success).toBe(false);
     expect(accountFieldErrors(checked.error?.issues ?? [], "341")).toEqual({
       accountCheckDigit:
-        "Dígito: não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco.",
+        "O dígito da conta não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco.",
     });
   });
 });

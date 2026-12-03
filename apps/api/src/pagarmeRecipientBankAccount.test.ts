@@ -5,7 +5,10 @@ import {
   PagarmeRejectedError,
   PagarmeUnknownOutcomeError,
 } from "./pagarmeHttpClient";
-import { createPagarmeRecipientBankAccountClient } from "./pagarmeRecipientClient";
+import {
+  createPagarmeRecipientBankAccountClient,
+  PagarmeBankAccountNotSentError,
+} from "./pagarmeRecipientClient";
 
 const secretKey = "sk_test_fixtureSecret0123456789";
 const recipientId = "rp_fixtureRecipient01";
@@ -137,7 +140,7 @@ describe("Pagar.me default bank account update", () => {
     });
     await expect(
       client.updateDefaultBankAccount(recipientId, change, "key-1"),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(PagarmeBankAccountNotSentError);
     // A divergent holder is refused before anything is sent.
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -155,7 +158,21 @@ describe("Pagar.me default bank account update", () => {
     });
     await expect(
       client.updateDefaultBankAccount(recipientId, change, "key-1"),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(PagarmeBankAccountNotSentError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing was sent when the recipient read before the PATCH fails", async () => {
+    const fetch = respond([502, fixture("error-500")]);
+    const client = createPagarmeRecipientBankAccountClient({
+      secretKey,
+      fetch,
+    });
+    const failure = await client
+      .updateDefaultBankAccount(recipientId, change, "key-1")
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PagarmeBankAccountNotSentError);
+    expect((failure as Error).cause).toBeInstanceOf(PagarmeUnknownOutcomeError);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -176,7 +193,7 @@ describe("Pagar.me default bank account update", () => {
         { ...change, ...override } as typeof change,
         "key-1",
       ),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(PagarmeBankAccountNotSentError);
     expect(fetch).not.toHaveBeenCalled();
   });
 
