@@ -10,12 +10,12 @@ export type FinancialOperatorAlertKind =
   (typeof financialOperatorAlertKinds)[number];
 
 /**
- * Reference prefix of the alert for a withdrawal the destination bank
- * refused. It is stored as WITHDRAWAL_UNRESOLVED (the kind check has no
- * bank-refusal kind) and listed to operators as WITHDRAWAL_BANK_REJECTED.
+ * Reference prefix of the alert for a failed or canceled withdrawal. It is
+ * stored as WITHDRAWAL_UNRESOLVED (the kind check has no failure kind, and a
+ * migration deployed after the code would make every insert fail) and is
+ * listed to operators as WITHDRAWAL_FAILED.
  */
-export const WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX =
-  "withdrawal-bank-rejected:";
+export const WITHDRAWAL_FAILED_ALERT_PREFIX = "withdrawal-failed:";
 
 export interface FinancialOperatorAlertInput {
   kind: FinancialOperatorAlertKind;

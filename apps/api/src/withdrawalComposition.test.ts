@@ -559,54 +559,105 @@ describe("withdrawal refused by the destination bank", () => {
     }
   });
 
-  it("opens one warning operator alert per withdrawal refused by the bank", async () => {
+  async function alertInserts(
+    failure: Parameters<
+      NonNullable<
+        Parameters<
+          typeof withdrawalClientModule.createPagarmeWithdrawalAdapter
+        >[0]["onFailure"]
+      >
+    >[1],
+  ) {
     const actual = withdrawalClientModule.createPagarmeWithdrawalAdapter;
     let options:
       | Parameters<
           typeof withdrawalClientModule.createPagarmeWithdrawalAdapter
         >[0]
       | undefined;
-    vi.spyOn(
-      withdrawalClientModule,
-      "createPagarmeWithdrawalAdapter",
-    ).mockImplementation((input) => {
-      options = input;
-      return actual(input);
-    });
+    const spy = vi
+      .spyOn(withdrawalClientModule, "createPagarmeWithdrawalAdapter")
+      .mockImplementation((input) => {
+        options = input;
+        return actual(input);
+      });
     const { db, statements } = failedDatabase(null);
     const composition = createWithdrawalComposition(config, {
       db: db as never,
     });
     try {
-      await options?.onBankRejected?.(
-        original as never,
-        "DESTINATION_ACCOUNT_INVALID",
-      );
-      const inserts = statements.filter((statement) =>
+      await options?.onFailure?.(original as never, failure);
+      return statements.filter((statement) =>
         statement.sql.startsWith('INSERT INTO "financial_operator_alert"'),
       );
-      expect(inserts).toHaveLength(1);
-      const [insert] = inserts;
-      expect(insert.sql).toContain(
-        "ON CONFLICT (environment, kind, payment_reference) WHERE resolved_at IS NULL DO NOTHING",
-      );
-      expect(insert.params.slice(1, 9)).toEqual([
-        "WITHDRAWAL_UNRESOLVED",
-        "warning",
-        "sandbox",
-        "site-1",
-        "account-1",
-        "withdrawal-bank-rejected:operation-1",
-        null,
-        JSON.stringify({
-          reason: "BANK_REJECTED",
-          bankReason: "DESTINATION_ACCOUNT_INVALID",
-          withdrawalId: failed.id,
-          amountCents: 2_000,
-        }),
-      ]);
     } finally {
       await composition.close();
+      spy.mockRestore();
+    }
+  }
+
+  it("opens one operator alert per failed withdrawal with its reason", async () => {
+    const inserts = await alertInserts({
+      reason: "DESTINATION_ACCOUNT_INVALID",
+    });
+    expect(inserts).toHaveLength(1);
+    const [insert] = inserts;
+    expect(insert.sql).toContain(
+      "ON CONFLICT (environment, kind, payment_reference) WHERE resolved_at IS NULL DO NOTHING",
+    );
+    expect(insert.params.slice(1, 9)).toEqual([
+      "WITHDRAWAL_UNRESOLVED",
+      "warning",
+      "sandbox",
+      "site-1",
+      "account-1",
+      "withdrawal-failed:operation-1",
+      null,
+      JSON.stringify({
+        reason: "WITHDRAWAL_FAILED",
+        reasonCode: "DESTINATION_ACCOUNT_INVALID",
+        attribution: "COUPLE",
+        withdrawalId: failed.id,
+        amountCents: 2_000,
+      }),
+    ]);
+  });
+
+  it("raises a provider refusal as critical with its status and message", async () => {
+    const [insert] = await alertInserts({
+      reason: "PROVIDER_REJECTED",
+      providerStatus: 422,
+      providerMessage: "The amount field is invalid",
+    });
+    expect(insert.params[2]).toBe("critical");
+    expect(JSON.parse(insert.params[8] as string)).toEqual({
+      reason: "WITHDRAWAL_FAILED",
+      reasonCode: "PROVIDER_REJECTED",
+      attribution: "PLATFORM",
+      withdrawalId: failed.id,
+      amountCents: 2_000,
+      providerStatus: 422,
+      providerMessage: "The amount field is invalid",
+    });
+  });
+
+  it("exposes a provider cancellation on a cancelled withdrawal", async () => {
+    const spy = withFailureReason("PROVIDER_CANCELLED");
+    const { db } = failedDatabase(`pagarme-withdrawal:${"a".repeat(64)}`);
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      const cancelled = { ...failed, state: "CANCELLED" as const };
+      const decorated = await composition.decorateIntent(cancelled);
+      expect(decorated).toEqual({
+        ...cancelled,
+        feeSemantics: "MAXIMUM",
+        failureReason: "PROVIDER_CANCELLED",
+      });
+      expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
+    } finally {
+      await composition.close();
+      spy.mockRestore();
     }
   });
 });

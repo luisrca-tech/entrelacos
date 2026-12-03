@@ -19,7 +19,7 @@ import {
 } from "@entrelacos/database/schema";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX } from "./financialOperatorAlertRepository";
+import { WITHDRAWAL_FAILED_ALERT_PREFIX } from "./financialOperatorAlertRepository";
 import { giftPurchaseHasPayment } from "./giftPaymentHistoryRepository";
 
 export type OwnerFinanceDatabase = Pick<
@@ -288,8 +288,8 @@ export async function listOwnerFinanceAlerts(
       id: String(row.id),
       kind:
         row.kind === "WITHDRAWAL_UNRESOLVED" &&
-        reference?.startsWith(WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX)
-          ? "WITHDRAWAL_BANK_REJECTED"
+        reference?.startsWith(WITHDRAWAL_FAILED_ALERT_PREFIX)
+          ? "WITHDRAWAL_FAILED"
           : (row.kind as OwnerFinanceAlert["kind"]),
       severity: row.severity as OwnerFinanceAlert["severity"],
       environment,

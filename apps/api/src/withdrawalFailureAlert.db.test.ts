@@ -11,7 +11,7 @@ import { createWithdrawalComposition } from "./withdrawalComposition";
 
 class Rollback extends Error {}
 
-it("opens one operator alert per withdrawal the bank refused and lists it to the owner", async () => {
+it("opens one operator alert per failed withdrawal and lists it to the owner", async () => {
   const connection = createDatabaseConnection({ target: "test" });
   const actual = withdrawalClientModule.createPagarmeWithdrawalAdapter;
   let options:
@@ -64,14 +64,12 @@ it("opens one operator alert per withdrawal the bank refused and lists it to the
               amountCents: 2_000,
             },
           };
-          await options?.onBankRejected?.(
-            original as never,
-            "DESTINATION_ACCOUNT_INVALID",
-          );
-          await options?.onBankRejected?.(
-            original as never,
-            "DESTINATION_ACCOUNT_INVALID",
-          );
+          await options?.onFailure?.(original as never, {
+            reason: "DESTINATION_ACCOUNT_INVALID",
+          });
+          await options?.onFailure?.(original as never, {
+            reason: "DESTINATION_ACCOUNT_INVALID",
+          });
         } finally {
           await composition.close();
         }
@@ -82,10 +80,11 @@ it("opens one operator alert per withdrawal the bank refused and lists it to the
           {
             kind: "WITHDRAWAL_UNRESOLVED",
             severity: "warning",
-            paymentReference: "withdrawal-bank-rejected:operation-1",
+            paymentReference: "withdrawal-failed:operation-1",
             details: {
-              reason: "BANK_REJECTED",
-              bankReason: "DESTINATION_ACCOUNT_INVALID",
+              reason: "WITHDRAWAL_FAILED",
+              reasonCode: "DESTINATION_ACCOUNT_INVALID",
+              attribution: "COUPLE",
               withdrawalId: "withdrawal-1",
               amountCents: 2_000,
             },
@@ -99,7 +98,7 @@ it("opens one operator alert per withdrawal the bank refused and lists it to the
         );
         expect(listed.alerts).toEqual([
           expect.objectContaining({
-            kind: "WITHDRAWAL_BANK_REJECTED",
+            kind: "WITHDRAWAL_FAILED",
             severity: "warning",
             environment: "live",
             siteName: "Ana & Bia",

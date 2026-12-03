@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { withdrawalIntentSchema } from "./internalGifts";
 import { ownerFinanceAlertKinds } from "./ownerFinance";
+import {
+  type WithdrawalFailureReason,
+  withdrawalFailureOutcome,
+  withdrawalFailureReasons,
+} from "./withdrawalFailure";
 
 const failed = {
   id: "withdrawal-1",
@@ -17,13 +22,18 @@ const failed = {
   updatedAt: "2026-12-03T12:30:00.000Z",
 };
 
+const failedReasons = withdrawalFailureReasons.filter(
+  (reason) => reason !== "PROVIDER_CANCELLED",
+);
+
 describe("withdrawal failure reason", () => {
   it("keeps a failed withdrawal without a reason readable", () => {
     expect(withdrawalIntentSchema.parse(failed)).not.toHaveProperty(
       "failureReason",
     );
   });
-  it.each(["DESTINATION_ACCOUNT_INVALID", "BANK_REJECTED"])(
+
+  it.each(failedReasons)(
     "accepts the %s reason on a failed withdrawal",
     (failureReason) => {
       expect(
@@ -31,14 +41,38 @@ describe("withdrawal failure reason", () => {
       ).toMatchObject({ failureReason });
     },
   );
-  it("refuses an unknown reason or a reason on a withdrawal that did not fail", () => {
+
+  it("accepts a provider cancellation only on a cancelled withdrawal", () => {
+    expect(
+      withdrawalIntentSchema.safeParse({
+        ...failed,
+        state: "CANCELLED",
+        failureReason: "PROVIDER_CANCELLED",
+      }).success,
+    ).toBe(true);
+    expect(
+      withdrawalIntentSchema.safeParse({
+        ...failed,
+        failureReason: "PROVIDER_CANCELLED",
+      }).success,
+    ).toBe(false);
+    expect(
+      withdrawalIntentSchema.safeParse({
+        ...failed,
+        state: "CANCELLED",
+        failureReason: "BANK_REJECTED",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("refuses provider text or a reason on a withdrawal that did not end", () => {
     expect(
       withdrawalIntentSchema.safeParse({
         ...failed,
         failureReason: "A agência ou conta do destino estão incorretas",
       }).success,
     ).toBe(false);
-    for (const state of ["COMPLETED", "CANCELLED", "UNKNOWN", "PROCESSING"])
+    for (const state of ["COMPLETED", "UNKNOWN", "PROCESSING", "REQUESTED"])
       expect(
         withdrawalIntentSchema.safeParse({
           ...failed,
@@ -49,13 +83,40 @@ describe("withdrawal failure reason", () => {
   });
 });
 
+describe("withdrawal failure outcome", () => {
+  it.each([
+    ["DESTINATION_ACCOUNT_INVALID", "COUPLE", "EDIT_BANK_ACCOUNT", false],
+    ["DESTINATION_ACCOUNT_CLOSED", "COUPLE", "EDIT_BANK_ACCOUNT", false],
+    ["DESTINATION_HOLDER_MISMATCH", "COUPLE", "EDIT_BANK_ACCOUNT", false],
+    ["BANK_REJECTED", "PLATFORM", null, false],
+    ["PROVIDER_FAILED", "PLATFORM", null, false],
+    ["PROVIDER_CANCELLED", "PLATFORM", null, false],
+    ["PROVIDER_BALANCE_UNAVAILABLE", "PLATFORM", null, false],
+    ["PROVIDER_REJECTED", "PLATFORM", null, false],
+    ["NOT_SENT", "PLATFORM", null, true],
+  ] as const)(
+    "attributes %s to %s with action %s",
+    (reason, attribution, action, retryable) => {
+      expect(withdrawalFailureOutcome(reason)).toEqual({
+        attribution,
+        action,
+        retryable,
+      });
+    },
+  );
+
+  it("covers every reason", () => {
+    for (const reason of withdrawalFailureReasons)
+      expect(
+        withdrawalFailureOutcome(reason as WithdrawalFailureReason),
+      ).toBeDefined();
+  });
+});
+
 describe("owner finance alert kinds", () => {
   it("lists every withdrawal alert an operator must act on", () => {
     expect(ownerFinanceAlertKinds).toEqual(
-      expect.arrayContaining([
-        "WITHDRAWAL_UNRESOLVED",
-        "WITHDRAWAL_BANK_REJECTED",
-      ]),
+      expect.arrayContaining(["WITHDRAWAL_UNRESOLVED", "WITHDRAWAL_FAILED"]),
     );
   });
 });

@@ -4,13 +4,14 @@ import {
   receivingConsentCoversCreatedRecipient,
   type WithdrawalIntent,
   type WithdrawalPageQuery,
+  withdrawalFailureOutcome,
 } from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import { sql } from "drizzle-orm";
 import type { ApiOptions } from "./app";
 import {
   insertFinancialOperatorAlert,
-  WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX,
+  WITHDRAWAL_FAILED_ALERT_PREFIX,
 } from "./financialOperatorAlertRepository";
 import {
   type FinancialAccountBinding,
@@ -641,23 +642,37 @@ export function createWithdrawalComposition(
         details: { reason, withdrawalId: c.withdrawalId },
       });
     },
-    // The alert kind check has no bank-refusal kind, so it reuses
+    // The alert kind check has no failure kind, so it reuses
     // WITHDRAWAL_UNRESOLVED under its own reference prefix: one open alert per
     // withdrawal, apart from any unresolved alert it may already have.
-    async onBankRejected(original, bankReason) {
+    async onFailure(original, failure) {
       const c = original.correlation;
       await insertFinancialOperatorAlert(db, {
         kind: "WITHDRAWAL_UNRESOLVED",
-        severity: "warning",
+        // A provider refusal or missing balance points at our integration or
+        // our balance reading; the rest is one transfer to follow up.
+        severity: [
+          "PROVIDER_REJECTED",
+          "PROVIDER_BALANCE_UNAVAILABLE",
+        ].includes(failure.reason)
+          ? "critical"
+          : "warning",
         environment: c.environment,
         siteId: c.siteId,
         accountId: c.accountId,
-        paymentReference: `${WITHDRAWAL_BANK_REJECTED_ALERT_PREFIX}${c.operationId}`,
+        paymentReference: `${WITHDRAWAL_FAILED_ALERT_PREFIX}${c.operationId}`,
         details: {
-          reason: "BANK_REJECTED",
-          bankReason,
+          reason: "WITHDRAWAL_FAILED",
+          reasonCode: failure.reason,
+          attribution: withdrawalFailureOutcome(failure.reason).attribution,
           withdrawalId: c.withdrawalId,
           amountCents: c.amountCents,
+          ...(failure.providerStatus === undefined
+            ? {}
+            : { providerStatus: failure.providerStatus }),
+          ...(failure.providerMessage === undefined
+            ? {}
+            : { providerMessage: failure.providerMessage }),
         },
       });
     },
@@ -751,9 +766,9 @@ export function createWithdrawalComposition(
       // The settlement comes from a Pagar.me custody proof. A previous
       // provider's withdrawal keeps its stored amounts, read-only, without it.
       if (row.provider !== "PAGARME") return decorated;
-      if (intent.state === "FAILED") {
-        // Only the classified reason leaves custody, never the bank's text.
-        // A failure without a verifiable bank reason keeps the generic state.
+      if (intent.state === "FAILED" || intent.state === "CANCELLED") {
+        // Only the classified reason leaves custody, never provider text. A
+        // failure without a verifiable reason keeps the generic state.
         const failureReason =
           typeof row.reference === "string"
             ? await loadFailureReason(tx, intent.id, row.reference)
