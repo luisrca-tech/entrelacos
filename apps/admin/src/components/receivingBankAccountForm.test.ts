@@ -144,6 +144,19 @@ describe("bank account change form", () => {
     );
   });
 
+  it("says a letter digit goes as 0", () => {
+    expect(
+      bankAccountChangeSentence({
+        bank: "001",
+        branchNumber: "1584",
+        branchCheckDigit: "9",
+        accountNumber: "00210169",
+        accountCheckDigit: "X",
+        type: "checking",
+      }),
+    ).toContain("dígito 0 (X no app do banco)");
+  });
+
   it("describes the account in use from the masked view", () => {
     expect(
       describeCurrentAccount({

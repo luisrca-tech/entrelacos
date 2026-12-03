@@ -545,7 +545,10 @@ describe("receiving bank account change", () => {
       }),
       getRecipient: vi.fn(async () => movedRecipient),
     });
-    await value.change(actor, { ...input, bank: "336" });
+    // Not the account the holder sent: recorded, but not reported as theirs.
+    await expect(
+      value.change(actor, { ...input, bank: "336" }),
+    ).resolves.toEqual({ outcome: "CONFIRMING" });
     expect(repo.records).toEqual([
       expect.objectContaining({
         source: "PROVIDER_RECONCILE",

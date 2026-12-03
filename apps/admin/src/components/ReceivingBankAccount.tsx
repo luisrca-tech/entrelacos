@@ -55,7 +55,26 @@ type Notice =
   /** A manual check still shows the previous account: editing is free. */
   | { kind: "unconfirmed"; text: string }
   | BankAccountChangeProblem;
-type Sent = { account: ReceivingBankAccountChangeAccount };
+/** What was sent, and the account and version shown before sending. */
+type Sent = {
+  account: ReceivingBankAccountChangeAccount;
+  before: ReceivingBankAccountView["account"];
+  versionBefore: number | null;
+};
+
+function sameAccount(
+  left: ReceivingBankAccountView["account"],
+  right: ReceivingBankAccountView["account"],
+) {
+  return (
+    !!left &&
+    !!right &&
+    left.bankCode === right.bankCode &&
+    left.branch === right.branch &&
+    left.maskedNumber === right.maskedNumber &&
+    left.type === right.type
+  );
+}
 type Pending = {
   account: ReceivingBankAccountChangeAccount;
   confirmBankCheckDigit: boolean;
@@ -247,9 +266,14 @@ export function ReceivingBankAccount({
     try {
       const fresh = await load();
       setView(fresh);
-      if (changedTo(fresh.account, sent.account))
+      // When the previous account already looked like the sent one, only a
+      // new destination version proves the change.
+      const ambiguous = changedTo(sent.before, sent.account);
+      const newer = (fresh.destinationVersion ?? 0) > (sent.versionBefore ?? 0);
+      if (changedTo(fresh.account, sent.account) && (!ambiguous || newer))
         setNotice({ kind: "changed", text: changedText(fresh) });
-      else if (manual)
+      // "Still the previous account" only when the read shows exactly that.
+      else if (manual && !newer && sameAccount(fresh.account, sent.before))
         setNotice({
           kind: "unconfirmed",
           text: "A Pagar.me ainda mostra a conta anterior. Se a nova conta não aparecer em alguns minutos, você pode enviar a troca de novo.",
@@ -272,7 +296,11 @@ export function ReceivingBankAccount({
     }
     setStep("sending");
     setNotice(null);
-    const sent: Sent = { account: pending.account };
+    const sent: Sent = {
+      account: pending.account,
+      before: view?.account ?? null,
+      versionBefore: view?.destinationVersion ?? null,
+    };
     try {
       const result = receivingBankAccountChangeResultSchema.parse(
         await request(path, {

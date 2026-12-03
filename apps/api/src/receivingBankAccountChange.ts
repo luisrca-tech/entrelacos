@@ -388,7 +388,15 @@ export function createReceivingBankAccountChangeService(
           maskedAccount: pagarmeMaskedBankAccount(account),
           bankCode: account.bank,
         }));
-      if (converged)
+      // CHANGED only for the account the holder sent; any other account the
+      // read shows is recorded, but the holder's change stays unconfirmed.
+      if (
+        converged &&
+        profile.bankAccount?.bank === account.bank &&
+        profile.recipient.bankAccount &&
+        destinationMask(profile.recipient.bankAccount.maskedAccount) ===
+          destinationMask(pagarmeMaskedBankAccount(account))
+      )
         return {
           outcome: "CHANGED",
           bankAccount: view(converged, actor, profile),

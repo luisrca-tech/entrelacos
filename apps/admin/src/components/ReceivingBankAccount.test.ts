@@ -465,6 +465,46 @@ describe("receiving settings bank account", () => {
     expect(button("Editar conta bancária").disabled).toBe(false);
   });
 
+  it("keeps checking when the new read cannot show the account", async () => {
+    await render(
+      current,
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+      { afterChange: { ...current, account: null } },
+    );
+    await openAndFill();
+    await send();
+    await vi.waitFor(() => expect(button("Verificar de novo")).toBeTruthy());
+    await act(async () => button("Verificar de novo").click());
+    await vi.waitFor(() =>
+      expect(text()).toContain("Estamos verificando se a troca foi feita"),
+    );
+    expect(text()).not.toContain("ainda mostra a conta anterior");
+    expect(button("Editar conta bancária").disabled).toBe(true);
+  });
+
+  it("needs a new destination version when the old account already looked like the new one", async () => {
+    // Same bank, branch, type and last digits: only the version tells them apart.
+    const lookalike: ReceivingBankAccountView = {
+      ...current,
+      account: {
+        bankCode: "260",
+        branch: "0001",
+        maskedNumber: "•••• 25-0",
+        type: "savings",
+        holderName: "FIXTURE HOLDER",
+      },
+    };
+    await render(lookalike, async () => ({ outcome: "CONFIRMING" }));
+    await openAndFill();
+    await send();
+    await vi.waitFor(() =>
+      expect(text()).toContain("Estamos verificando se a troca foi feita"),
+    );
+    expect(text()).not.toContain("Conta trocada");
+  });
+
   it("hides the password input once confirmed, leaving one action", async () => {
     await render(current);
     await openAndFill();

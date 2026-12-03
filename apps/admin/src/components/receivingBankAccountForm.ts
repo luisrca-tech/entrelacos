@@ -69,7 +69,11 @@ export function bankAccountChangeSentence(
   const branch = account.branchCheckDigit
     ? `${account.branchNumber}-${account.branchCheckDigit}`
     : account.branchNumber;
-  return `${bank}, agência ${branch}, conta ${account.accountNumber}, dígito ${account.accountCheckDigit}. Confira no app do seu banco.`;
+  // A letter digit is sent to Pagar.me as 0: the sentence says so.
+  const digit = /^[Xx]$/.test(account.accountCheckDigit)
+    ? "0 (X no app do banco)"
+    : account.accountCheckDigit;
+  return `${bank}, agência ${branch}, conta ${account.accountNumber}, dígito ${digit}. Confira no app do seu banco.`;
 }
 
 export function accountTypeLabel(type: "checking" | "savings" | null) {
@@ -182,7 +186,7 @@ export function bankAccountChangeProblem(
   if (code === "BANK_ACCOUNT_CHANGE_PLATFORM_ERROR")
     return {
       kind: "platform",
-      text: "A Pagar.me não aceitou o pedido por uma configuração da conta do EntreLaços, não por um dado seu. Nada foi alterado. Fale com o suporte do EntreLaços pelo WhatsApp.",
+      text: "A Pagar.me não aceitou o pedido por um ajuste do cadastro ou da conta do EntreLaços, não por um dado seu. Nada foi alterado. Fale com o suporte do EntreLaços pelo WhatsApp.",
     };
   if (code === "RECENT_AUTH_REQUIRED")
     return {
