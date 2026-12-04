@@ -148,7 +148,7 @@ export function mountLandingMotion(
     // Cancel the native fragment jump before Lenis starts. Element targets retain
     // the page's CSS scroll padding and the destination's scroll margin.
     event.preventDefault();
-    smooth.scrollTo(destination, { duration: 1.15, lerp: 0 });
+    smooth.scrollTo(destination, { duration: 0.7, lerp: 0 });
   }
   doc.addEventListener("click", onAnchorClick);
 
@@ -172,11 +172,11 @@ export function mountLandingMotion(
     try {
       smooth = createSmooth({
         autoRaf: true,
-        lerp: 0.07,
+        lerp: 0.14,
         smoothWheel: true,
         syncTouch: false,
         anchors: false,
-        wheelMultiplier: 0.65,
+        wheelMultiplier: 1.1,
       });
     } catch {
       // Keep native scrolling if the optional enhancement cannot initialize.

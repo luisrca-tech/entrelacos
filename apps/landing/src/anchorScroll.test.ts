@@ -16,9 +16,9 @@ afterEach(() => {
 
 // Exercise both real entry points with the installed Lenis, not a constructor mock.
 describe.each([
-  ["Letters", setupSmoothScroll],
-  ["landing", mountLandingMotion],
-] as const)("%s anchor scrolling", (_name, mount) => {
+  ["Letters", setupSmoothScroll, 1.15],
+  ["landing", mountLandingMotion, 0.7],
+] as const)("%s anchor scrolling", (_name, mount, anchorDuration) => {
   function fixture(reduced = false, fail = false) {
     let position = 0;
     document.body.innerHTML =
@@ -221,7 +221,7 @@ describe.each([
     expect(f.click({ detail: 0 })).toBe(true);
     expect(scroll).toHaveBeenCalledWith(
       f.section,
-      expect.objectContaining({ duration: 1.15, lerp: 0 }),
+      expect.objectContaining({ duration: anchorDuration, lerp: 0 }),
     );
   });
 
