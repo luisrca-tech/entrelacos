@@ -20,12 +20,12 @@ describe("bank account hints", () => {
       checkDigit: "Só o dígito. Se for P, digite 0.",
     });
     expect(bankAccountHints("341")).toMatchObject({
-      branch: "4 números, sem dígito.",
+      branch: "4 números, sem o dígito.",
       account: "5 números, sem o dígito. Não acrescente zeros.",
     });
     expect(bankAccountHints("260").branch).toBe("No Nubank é 0001.");
     expect(bankAccountHints("104").account).toBe(
-      "Operação (3 números) + conta (8 números), ou a conta nova de 12 números. Não acrescente zeros.",
+      "Operação (3 números) + conta (8 números), ou a conta nova de 12 números. Copie como aparece no app.",
     );
     expect(bankAccountHints("")).toEqual({
       branch: "Até 4 números. Se tiver dígito, use hífen: 1234-5.",

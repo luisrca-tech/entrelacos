@@ -1017,6 +1017,7 @@ export function BankAccountFields({
   errors,
   holderName,
   bankHint = "A conta precisa estar no CPF informado acima; os saques vão para ela.",
+  heading,
 }: {
   id: string;
   busy: boolean;
@@ -1029,6 +1030,8 @@ export function BankAccountFields({
   };
   /** Under the bank select, after where to copy the data from. */
   bankHint?: string | null;
+  /** Names the bank section when the form has other sections before it. */
+  heading?: string;
 }) {
   const bankHintText = [bankAccountCopy.bankHint, bankHint]
     .filter(Boolean)
@@ -1067,6 +1070,11 @@ export function BankAccountFields({
   const marked = reentry ? "" : undefined;
   return (
     <>
+      {heading && (
+        <h3 className="m-0 mt-2 text-base font-bold text-admin-text sm:col-span-2">
+          {heading}
+        </h3>
+      )}
       <p
         role="note"
         className="m-0 rounded-[10px] bg-admin-pending-subtle px-3.5 py-2.5 text-sm font-semibold leading-[1.5] text-admin-pending-text sm:col-span-2"
@@ -1532,6 +1540,7 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
                 busy={busy}
                 reentry={reopened}
                 errors={errors}
+                heading="Conta bancária"
                 holderName={{
                   value: holderName,
                   onChange: setTypedHolderName,

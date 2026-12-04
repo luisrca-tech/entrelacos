@@ -8,16 +8,18 @@ const account = {
   branchCheckDigit: "9",
   accountNumber: "00210169",
   accountCheckDigit: "x",
+  type: "savings" as const,
   holderName: "TITULAR FICTICIO",
 };
 
 describe("bank account review rows", () => {
-  it("shows bank name and code, agency, account, digit and holder in full", () => {
+  it("shows bank name and code, agency, account, digit, type and holder in full", () => {
     expect(bankAccountReviewRows(account)).toEqual([
       ["Banco", "Banco do Brasil (001)"],
       ["Agência", "1584-9"],
       ["Conta", "00210169"],
       ["Dígito", "X"],
+      ["Tipo", "Conta poupança"],
       ["Titular", "TITULAR FICTICIO"],
     ]);
   });
@@ -27,6 +29,9 @@ describe("bank account review rows", () => {
       "Dígito",
       "0 (X no app do banco)",
     ]);
+    expect(
+      bankAccountReviewRows({ ...account, accountCheckDigit: "1x" }, true)[3],
+    ).toEqual(["Dígito", "10 (1X no app do banco)"]);
   });
 
   it("names a bank outside the list by its code and leaves out a missing holder", () => {

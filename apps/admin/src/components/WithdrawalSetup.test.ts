@@ -4447,6 +4447,7 @@ describe("actual React withdrawal DOM", () => {
           branchNumber: account.branchNumber,
           accountNumber: account.accountNumber,
           accountCheckDigit: account.accountCheckDigit,
+          type: account.type,
         },
         Date.now(),
       );
@@ -4454,8 +4455,16 @@ describe("actual React withdrawal DOM", () => {
         const { node } = await mount(f);
         // One line instead of the same review twice in a row.
         expect(node.textContent).toContain(
-          "Você conferiu esta conta no app do banco ao cadastrá-la: Nubank (260), agência 0001, conta 12345678-9.",
+          "Você já conferiu esta conta no app do banco: Nubank (260), agência 0001, conta 12345678-9.",
         );
+        // The fee warning stays with the short line.
+        expect(node.textContent).toContain("tarifa de R$");
+        // Reused once: a retry (after a refused first payout) asks again.
+        expect(
+          [...f.storage.data.keys()].filter((key) =>
+            key.startsWith("entrelacos.bankAccountReview"),
+          ),
+        ).toEqual([]);
         expect(node.textContent).not.toContain("Conferi banco, agência");
         await act(async () =>
           checkbox(node, "Confirmo os termos originais").click(),

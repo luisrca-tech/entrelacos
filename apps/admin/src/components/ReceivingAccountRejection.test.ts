@@ -377,6 +377,7 @@ describe("bank data review before the registration is sent", () => {
       ["Agência", "1234"],
       ["Conta", "12345"],
       ["Dígito", "1"],
+      ["Tipo", "Conta corrente"],
       ["Titular", "FIXTURE HOLDER"],
     ]);
     expect(sendButton()?.disabled).toBe(true);

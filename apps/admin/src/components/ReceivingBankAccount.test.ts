@@ -286,7 +286,7 @@ describe("receiving settings bank account", () => {
     await render(current);
     await act(async () => button("Editar conta bancária").click());
     await act(async () => type(field("bank"), "341"));
-    expect(text()).toContain("4 números, sem dígito.");
+    expect(text()).toContain("4 números, sem o dígito.");
     expect(text()).toContain("5 números, sem o dígito.");
   });
 
@@ -357,6 +357,7 @@ describe("receiving settings bank account", () => {
       ["Agência", "0001"],
       ["Conta", "5216125"],
       ["Dígito", "0"],
+      ["Tipo", "Conta poupança"],
       ["Titular", "FIXTURE HOLDER"],
     ]);
     expect(button("Voltar")).toBeTruthy();
@@ -475,6 +476,26 @@ describe("receiving settings bank account", () => {
     expect((field("accountNumber") as HTMLInputElement).value).toBe("5216125");
     expect(field("accountNumber").getAttribute("aria-invalid")).toBe("true");
     expect(text()).toContain("•••• 45-1");
+  });
+
+  it("does not remember an account Pagar.me refused", async () => {
+    window.localStorage.clear();
+    await render(current, async () => {
+      throw new ApiError(422, "BANK_ACCOUNT_CHANGE_REJECTED", {
+        code: "BANK_ACCOUNT_CHANGE_REJECTED",
+        provider: { message: "The request is invalid.", fields: [] },
+      });
+    });
+    await openAndFill();
+    await send();
+    await vi.waitFor(() =>
+      expect(text()).toContain("A Pagar.me recusou a nova conta"),
+    );
+    expect(
+      window.localStorage.getItem(
+        "entrelacos.bankAccountReview.v1:site-one:holder-one",
+      ),
+    ).toBeNull();
   });
 
   it("confirms an unknown outcome by reading the account again", async () => {

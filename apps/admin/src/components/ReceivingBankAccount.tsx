@@ -309,13 +309,16 @@ export function ReceivingBankAccount({
     setNotice(null);
     setReviewChecked(false);
     // Checked in full here: the first withdrawal to it does not ask again.
-    if (reviewStorage && access?.userId)
-      void recordReviewedAccount(
-        reviewStorage,
-        { siteId, userId: access.userId },
-        pending.account,
-        Date.now(),
-      );
+    // Only an account the API took (or may have taken) is remembered.
+    const remember = () => {
+      if (reviewStorage && access?.userId)
+        void recordReviewedAccount(
+          reviewStorage,
+          { siteId, userId: access.userId },
+          sent.account,
+          Date.now(),
+        );
+    };
     const sent: Sent = {
       account: pending.account,
       before: view?.account ?? null,
@@ -335,6 +338,7 @@ export function ReceivingBankAccount({
           },
         }),
       );
+      remember();
       setPending(null);
       setFormKey((value) => value + 1);
       setStep("idle");
@@ -357,6 +361,7 @@ export function ReceivingBankAccount({
         setPending(null);
         setFormKey((value) => value + 1);
         if (problem.kind === "unknown") {
+          remember();
           setLastSent(sent);
           await verify(sent);
           setNotice((value) => (value?.kind === "changed" ? value : problem));
@@ -572,6 +577,7 @@ export function ReceivingBankAccount({
           <div className="grid gap-4">
             <BankAccountReview
               account={{ ...pending.account, holderName }}
+              title="Confira a nova conta"
               letterAsZero
               confirmed={reviewChecked}
               onConfirmedChange={setReviewChecked}
@@ -598,12 +604,14 @@ export function ReceivingBankAccount({
                 Trocando a conta…
               </p>
             )}
-            {!busy && !proofReady && (
+            {!busy && (!proofReady || !reviewChecked) && (
               <p
                 id={`${id}-proof-needed`}
                 className="m-0 text-sm text-admin-text-secondary"
               >
-                Confirme a senha acima para liberar a troca.
+                {!proofReady
+                  ? "Confirme a senha acima para liberar a troca."
+                  : "Marque “Conferi esses dados no app do meu banco” para liberar a troca."}
               </p>
             )}
             <div className="flex flex-wrap gap-3">
@@ -612,7 +620,9 @@ export function ReceivingBankAccount({
                 tone="primary"
                 disabled={busy || !proofReady || !reviewChecked}
                 aria-describedby={
-                  !busy && !proofReady ? `${id}-proof-needed` : undefined
+                  !busy && (!proofReady || !reviewChecked)
+                    ? `${id}-proof-needed`
+                    : undefined
                 }
                 onClick={() => void confirm()}
               >

@@ -1,5 +1,5 @@
 import { bankAccountCopy } from "./bankAccountHints";
-import { bankLabel } from "./receivingBankAccountForm";
+import { accountTypeLabel, bankLabel } from "./receivingBankAccountForm";
 
 export type BankAccountReviewData = {
   bank: string;
@@ -7,6 +7,7 @@ export type BankAccountReviewData = {
   branchCheckDigit?: string | null;
   accountNumber: string;
   accountCheckDigit: string;
+  type?: "checking" | "savings" | null;
   holderName?: string | null;
 };
 
@@ -16,6 +17,7 @@ export function bankAccountReviewRows(
   letterAsZero = false,
 ): [string, string][] {
   const digit = account.accountCheckDigit.toUpperCase();
+  const type = accountTypeLabel(account.type ?? null);
   return [
     ["Banco", bankLabel(account.bank)],
     [
@@ -28,10 +30,12 @@ export function bankAccountReviewRows(
     [
       "Dígito",
       // The change sends a letter digit as 0: the review says so.
-      letterAsZero && /^[XP]$/.test(digit)
-        ? `0 (${digit} no app do banco)`
+      letterAsZero && digit.includes("X")
+        ? `${digit.replace(/X/g, "0")} (${digit} no app do banco)`
         : digit,
     ],
+    // A wrong type also makes the bank return the transfer.
+    ...(type ? [["Tipo", type] as [string, string]] : []),
     ...(account.holderName
       ? [["Titular", account.holderName] as [string, string]]
       : []),
@@ -48,8 +52,11 @@ export function BankAccountReview({
   onConfirmedChange,
   disabled,
   letterAsZero,
+  title = bankAccountCopy.reviewTitle,
 }: {
   account: BankAccountReviewData;
+  /** The change names it the new account, apart from the one in use. */
+  title?: string;
   /** A letter digit is sent as 0 (the bank account change). */
   letterAsZero?: boolean;
   confirmed: boolean;
@@ -59,12 +66,10 @@ export function BankAccountReview({
   return (
     <div
       data-bank-review=""
-      className="grid min-w-0 gap-3 rounded-xl border border-admin-border px-4 py-3"
+      className="grid min-w-0 gap-3 rounded-xl border-2 border-admin-accent bg-admin-surface px-4 py-3.5"
     >
-      <p className="m-0 text-sm font-bold text-admin-text">
-        {bankAccountCopy.reviewTitle}
-      </p>
-      <dl className="m-0 grid gap-1.5 text-sm">
+      <p className="m-0 text-[0.95rem] font-bold text-admin-text">{title}</p>
+      <dl className="m-0 grid max-w-md gap-1.5 text-sm">
         {bankAccountReviewRows(account, letterAsZero).map(([label, value]) => (
           <div key={label} className="flex min-w-0 justify-between gap-3">
             <dt className="text-admin-text-secondary">{label}</dt>
@@ -74,13 +79,17 @@ export function BankAccountReview({
           </div>
         ))}
       </dl>
-      <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
+      {/* The fields, and the notice above them, are hidden while reviewing. */}
+      <p className="m-0 border-t border-admin-subtle pt-3 text-[13px] leading-[1.5] text-admin-pending-text">
+        {bankAccountCopy.feeNotice()}
+      </p>
+      <label className="flex cursor-pointer items-start gap-2.5 text-sm font-semibold leading-[1.5] text-admin-text">
         <input
           type="checkbox"
           checked={confirmed}
           disabled={disabled}
           onChange={(event) => onConfirmedChange(event.target.checked)}
-          className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
+          className="mt-0.5 size-5 shrink-0 accent-admin-accent"
         />
         {bankAccountCopy.reviewConfirm}
       </label>

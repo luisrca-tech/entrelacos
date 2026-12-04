@@ -21,6 +21,7 @@ const account = {
   branchNumber: "0001",
   accountNumber: "12345678",
   accountCheckDigit: "9",
+  type: "checking",
 };
 const scope = { siteId: "site-one", userId: "holder-one" };
 const now = Date.parse("2026-12-04T12:00:00.000Z");
@@ -42,6 +43,7 @@ describe("bank account review record", () => {
     ["another agency", { ...account, branchNumber: "0002" }],
     ["another bank", { ...account, bank: "341" }],
     ["an agency digit", { ...account, branchCheckDigit: "1" }],
+    ["another account type", { ...account, type: "savings" }],
   ])("is invalidated by %s (any account change)", async (_case, changed) => {
     const storage = memory();
     await recordReviewedAccount(storage, scope, account, now);
@@ -63,6 +65,24 @@ describe("bank account review record", () => {
         storage,
         scope,
         { ...account, accountCheckDigit: "0" },
+        now,
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it("treats every X of a two-character digit as the 0 sent for it", async () => {
+    const storage = memory();
+    await recordReviewedAccount(
+      storage,
+      scope,
+      { ...account, accountCheckDigit: "1x" },
+      now,
+    );
+    await expect(
+      reviewedAccountMatches(
+        storage,
+        scope,
+        { ...account, accountCheckDigit: "10" },
         now,
       ),
     ).resolves.toBe(true);

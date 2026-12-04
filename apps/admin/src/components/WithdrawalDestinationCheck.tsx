@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { bankAccountCopy } from "./bankAccountHints";
 import {
   type BankAccountReviewStorage,
+  forgetReviewedAccount,
   reviewedAccountMatches,
 } from "./bankAccountReviewRecord";
 import { accountTypeLabel, bankLabel } from "./receivingBankAccountForm";
@@ -93,10 +94,15 @@ export function WithdrawalDestinationCheck({
               branchCheckDigit: value.account.branchCheckDigit,
               accountNumber: value.account.accountNumber,
               accountCheckDigit: value.account.accountCheckDigit,
+              type: value.account.type,
             },
             Date.now(),
           ));
         if (!active) return;
+        // Used once: a retry, e.g. after the bank returned this first
+        // payout, shows the full review again.
+        if (reused && reviewStorage && userId)
+          forgetReviewedAccount(reviewStorage, { siteId, userId });
         setReviewedBefore(reused);
         setDestination(value);
       })
@@ -149,13 +155,13 @@ export function WithdrawalDestinationCheck({
   if (!account) return notice(withdrawalDestinationCopy.unavailable);
   if (reviewedBefore)
     return notice(
-      bankAccountCopy.reviewedBefore(
+      `${bankAccountCopy.reviewedBefore(
         `${bankLabel(account.bankCode)}, agência ${
           account.branchCheckDigit
             ? `${account.branchNumber}-${account.branchCheckDigit}`
             : account.branchNumber
         }, conta ${account.accountNumber}-${account.accountCheckDigit}`,
-      ),
+      )} ${withdrawalDestinationCopy.feeWarning(feeCents)}`,
     );
   const branch = account.branchCheckDigit
     ? `${account.branchNumber}-${account.branchCheckDigit}`
