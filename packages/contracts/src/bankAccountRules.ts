@@ -53,8 +53,8 @@ export interface BankAccountFormat {
   readonly branchCheckDigit: "required" | "none" | "optional";
   /**
    * Most account digits before the check digit, or null when no source gives
-   * one. Shorter is padded for the digit math; longer is an `error`, except
-   * Caixa, whose 12- and 13-digit forms are checked by their own shapes.
+   * one. Shorter is padded for the digit math; longer is an `error`. Caixa
+   * accepts only its 11-, 12- and 1288-prefixed 13-digit forms.
    */
   readonly accountDigits: number | null;
   readonly accountCheckDigit: "digit" | "digit-or-x" | "digit-or-p" | "any";

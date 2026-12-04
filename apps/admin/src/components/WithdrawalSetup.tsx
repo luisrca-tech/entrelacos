@@ -118,7 +118,7 @@ const withdrawalErrors: Record<string, string> = {
   REQUEST_CONFLICT:
     "Os termos mudaram. Consulte a solicitação original antes de continuar.",
   DESTINATION_CONFIRMATION_REQUIRED:
-    "Confira a conta de destino e confirme os dados antes de solicitar o saque.",
+    "Confira a conta de destino e confirme os dados antes de solicitar o saque. Se ela não aparecer, encerre a solicitação e consulte uma nova prévia.",
   PREVIEW_EXPIRED:
     "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
 };
@@ -139,9 +139,8 @@ function isConsistencyFailure(cause: unknown) {
   );
 }
 function refusalText(refusal: WithdrawalRefusal) {
-  if (refusal === "DESTINATION_CONFIRMATION_REQUIRED")
-    return `${withdrawalErrors[refusal]} Nada foi reservado.`;
-  return refusal === "PREVIEW_EXPIRED"
+  return refusal === "PREVIEW_EXPIRED" ||
+    refusal === "DESTINATION_CONFIRMATION_REQUIRED"
     ? `${withdrawalErrors[refusal]} Nada foi reservado.`
     : `${withdrawalErrors[refusal]} Nada foi reservado. Encerre a solicitação sem reserva para consultar uma nova prévia com outro valor.`;
 }

@@ -45,7 +45,8 @@ const bankRefused = new Set<WithdrawalFailureReason>([
 ]);
 /**
  * The reversed net and the fee not refunded, from the withdrawal's terms:
- * Pagar.me transfers the gross minus its fixed fee, so both are exact.
+ * exact while Pagar.me transfers the gross minus its fixed fee
+ * (pagarmeWithdrawalTransferCents in the API).
  */
 function reversed(withdrawal: Pick<WithdrawalIntent, "feeCents" | "netCents">) {
   const back = `Voltaram ${money.format(withdrawal.netCents / 100)} para o saldo disponível.`;
