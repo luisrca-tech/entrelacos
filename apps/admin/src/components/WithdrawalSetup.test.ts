@@ -2079,6 +2079,23 @@ describe("withdrawal fee before confirmation", () => {
       f.cleanup();
     }
   });
+  it("forecasts when the withdrawal leaves, before the confirm button", async () => {
+    const f = await fixture(openContext());
+    f.setRequest(open());
+    try {
+      const { node } = await mount(f, false);
+      const content = text(node);
+      const forecast = content.search(
+        /Saques pedidos até as 15h \(horário de Brasília\) em dias úteis são enviados no mesmo dia\. Depois disso, no próximo dia útil\. Previsão de envio: [a-zç]+, \d\d\/\d\d\./,
+      );
+      expect(forecast).toBeGreaterThan(-1);
+      expect(content.indexOf("Confirmar solicitação de saque")).toBeGreaterThan(
+        forecast,
+      );
+    } finally {
+      f.cleanup();
+    }
+  });
 });
 
 describe("withdrawal setup owned source lifecycle", () => {

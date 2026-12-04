@@ -44,6 +44,7 @@ function render(
     siteId?: string;
     access?: SiteAccess | null;
     onRefresh?: () => void;
+    now?: () => number;
   } = {},
 ) {
   return renderToStaticMarkup(
@@ -52,6 +53,7 @@ function render(
       access: options.access === undefined ? access : options.access,
       result,
       onRefresh: options.onRefresh,
+      now: options.now,
     }),
   );
 }
@@ -452,6 +454,50 @@ it("marks each state with a colored badge", () => {
   expect(html).toMatch(/bg-admin-success-subtle[^"]*">Concluído</);
   expect(html).toMatch(/bg-admin-danger-subtle[^"]*">Não concluído</);
   expect(html).toContain("Detalhes");
+});
+
+describe("dispatch forecast in the history", () => {
+  // Requested 2026-12-03 23:55 in São Paulo, after the 15h cutoff.
+  const late = {
+    ...withdrawal,
+    createdAt: "2026-12-04T02:55:00.000Z",
+    updatedAt: "2026-12-04T02:56:00.000Z",
+  };
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ");
+
+  it("shows when a processing withdrawal is expected to leave", () => {
+    const html = render(
+      { status: "ready", withdrawals: [late] },
+      { now: () => Date.parse("2026-12-04T13:00:00Z") },
+    );
+    expect(text(html)).toContain("Previsão de envio: sexta, 04/12");
+  });
+
+  it("says it was sent, without a new date, once the forecast day passed", () => {
+    const html = render(
+      { status: "ready", withdrawals: [late] },
+      { now: () => Date.parse("2026-12-07T13:00:00Z") },
+    );
+    expect(text(html)).toContain(
+      "Enviado ao banco. A confirmação pode levar até 1 dia útil.",
+    );
+    expect(text(html)).not.toContain("Previsão de envio");
+  });
+
+  it("shows no forecast for completed or failed withdrawals", () => {
+    const html = render(
+      {
+        status: "ready",
+        withdrawals: [
+          { ...late, state: "COMPLETED" },
+          { ...late, id: "withdrawal-b", state: "FAILED" },
+        ],
+      },
+      { now: () => Date.parse("2026-12-04T13:00:00Z") },
+    );
+    expect(text(html)).not.toContain("Previsão de envio");
+    expect(text(html)).not.toContain("Enviado ao banco");
+  });
 });
 
 it("lists only the three latest withdrawals on the overview", () => {
