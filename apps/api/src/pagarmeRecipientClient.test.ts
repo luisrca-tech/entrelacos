@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
-import { receivingSetupAccountSchema } from "@entrelacos/contracts";
+import {
+  PAGARME_WITHDRAWAL_FEE_CENTS,
+  receivingSetupAccountSchema,
+} from "@entrelacos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   PAGARME_API_BASE_URL,
@@ -9,7 +12,6 @@ import {
   createPagarmeRecipientClient,
   mapPagarmeRecipientStatus,
   PAGARME_BANK_RESPONSE_MAX_LENGTH,
-  PAGARME_WITHDRAWAL_FEE_CENTS,
   type PagarmeRecipientInput,
   pagarmeWithdrawalTransferCents,
   readPagarmeProviderText,

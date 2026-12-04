@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { WithdrawalFailureReason } from "@entrelacos/contracts";
+import {
+  PAGARME_WITHDRAWAL_FEE_CENTS,
+  type WithdrawalFailureReason,
+} from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import {
   financialOperation,
@@ -12,7 +15,6 @@ import { logObservabilityEvent, redactProviderText } from "./observability";
 import { PagarmeRejectedError } from "./pagarmeHttpClient";
 import { pagarmeTransferIdPattern } from "./pagarmeIds";
 import {
-  PAGARME_WITHDRAWAL_FEE_CENTS,
   type PagarmeRecipientBalance,
   type PagarmeRecipientClient,
   type PagarmeWithdrawal,

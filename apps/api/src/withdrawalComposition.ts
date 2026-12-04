@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  PAGARME_WITHDRAWAL_FEE_CENTS,
   receivingConsentCoversCreatedRecipient,
   type WithdrawalIntent,
   type WithdrawalPageQuery,
@@ -25,10 +26,7 @@ import type { GiftPaymentWorkerResult } from "./giftPaymentWorker";
 import { createGiftPaymentWorkerLoop } from "./giftPaymentWorkerLoop";
 import { liveDemoSiteIdsSql } from "./liveSitePolicy";
 import { mapWithConcurrency } from "./mapWithConcurrency";
-import {
-  createPagarmeRecipientClient,
-  PAGARME_WITHDRAWAL_FEE_CENTS,
-} from "./pagarmeRecipientClient";
+import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
 import {
   createPagarmeWithdrawalAdapter,
   createPagarmeWithdrawalCustody,

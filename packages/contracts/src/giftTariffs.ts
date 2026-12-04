@@ -21,6 +21,13 @@ export type CouplesSplitMode = "charge_total" | "per_installment";
  * so its split is grossed up by the monthly anticipation rate to net the gift.
  * Pix is never anticipated.
  */
+/**
+ * The flat fee Pagar.me debits from the recipient balance on each withdrawal
+ * (TED). The single source of this amount: the API charges and checks it, the
+ * admin shows it, and it is not refunded when the bank refuses the transfer.
+ */
+export const PAGARME_WITHDRAWAL_FEE_CENTS = 367;
+
 export const GIFT_PLATFORM_TARIFFS = {
   /**
    * Card prices follow the real settlement days of the quote day (see
@@ -46,7 +53,7 @@ export const GIFT_PLATFORM_TARIFFS = {
     mdrBasisPoints: { 1: 264, "2to6": 429 },
   },
   anticipationMonthlyBasisPoints: 272,
-  withdrawalFeeCents: 367,
+  withdrawalFeeCents: PAGARME_WITHDRAWAL_FEE_CENTS,
   minimumInstallmentCents: 500,
   maxInstallments: 6,
   couplesSplitMode: "charge_total" as CouplesSplitMode,
