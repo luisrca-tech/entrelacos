@@ -1,5 +1,5 @@
 import type { WithdrawalDestination } from "@entrelacos/contracts";
-import { useEffect, useState } from "react";
+import { type Ref, useEffect, useId, useState } from "react";
 import { bankAccountCopy } from "./bankAccountHints";
 import {
   type BankAccountReviewStorage,
@@ -30,7 +30,9 @@ export const withdrawalDestinationCopy = {
   title: "Confira a conta antes do primeiro saque",
   feeWarning: (feeCents: number) =>
     `Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de ${money.format(feeCents / 100)} do saque não é devolvida.`,
-  confirm: "Conferi banco, agência, conta, dígito e titular no app do banco.",
+  // Ticking it is the account check and the confirmation in one.
+  confirm:
+    "Conferi banco, agência, conta, dígito e titular no app do banco e confirmo este saque.",
   changed:
     "A conta de destino mudou depois desta prévia. Use “Mudar o valor” para consultar uma nova prévia.",
   unavailable:
@@ -55,6 +57,8 @@ export function WithdrawalDestinationCheck({
   onChange,
   reviewStorage,
   userId,
+  error,
+  checkboxRef,
 }: {
   siteId: string;
   destinationVersion: number;
@@ -65,7 +69,11 @@ export function WithdrawalDestinationCheck({
   /** Where a review made at registration or change is kept. */
   reviewStorage?: BankAccountReviewStorage | null;
   userId?: string | null;
+  /** Said next to the checkbox when the confirmation was asked unticked. */
+  error?: string | null;
+  checkboxRef?: Ref<HTMLInputElement>;
 }) {
+  const errorId = useId();
   const [destination, setDestination] = useState<
     WithdrawalDestination | "loading" | "unavailable"
   >("loading");
@@ -211,14 +219,26 @@ export function WithdrawalDestinationCheck({
       </p>
       <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
         <input
+          ref={checkboxRef}
           type="checkbox"
           checked={checked}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(event) => setChecked(event.target.checked)}
           className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
         />
         {withdrawalDestinationCopy.confirm}
       </label>
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="m-0 text-[13px] font-semibold text-admin-danger-text"
+        >
+          {error}
+        </p>
+      )}
     </section>
   );
 }

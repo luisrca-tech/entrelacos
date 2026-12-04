@@ -6,8 +6,6 @@ export const withdrawalFlowCopy = {
   net: "Chega na conta",
   destination: "Conta de destino",
   details: "Detalhes",
-  confirmCheck: "Confirmo este saque.",
-  recoverCheck: "Confirmo que quero retomar este saque.",
   confirm: "Confirmar saque",
   recover: "Retomar saque",
   // `dispatch` is the forecast line, or the neutral line once its day passed.
@@ -18,11 +16,12 @@ export const withdrawalFlowCopy = {
   cancelled: "Saque cancelado.",
   failed: "Saque não concluído.",
   anyAccount: "a conta cadastrada",
-  passwordNeeded: "Confirme a senha para continuar.",
-  checkNeeded: "Marque “Confirmo este saque.” para continuar.",
-  recoverCheckNeeded:
-    "Marque “Confirmo que quero retomar este saque.” para continuar.",
-  accountCheckNeeded: "Marque a conferência da conta para continuar.",
+  accountCheckNeeded: "Marque a conferência da conta para confirmar o saque.",
+  // The password dialog restates what the click sends, nothing more.
+  arrives: (net: string, destination: string) =>
+    `Chegam ${net} em ${destination}.`,
+  feeKept: (fee: string) =>
+    `Se o banco recusar a transferência, o valor volta para o saldo, mas a tarifa de ${fee} não é devolvida.`,
   registeredNotSent:
     "O saque foi registrado e ainda não foi enviado ao banco. Verifique o andamento.",
   changeAmount: "Mudar o valor",

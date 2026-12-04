@@ -43,10 +43,7 @@ import {
   normalizeBankCode,
   otherBankValue,
 } from "./brazilianBanks";
-import {
-  FinancialReauthenticationForm,
-  type FinancialReauthenticationHandle,
-} from "./FinancialReauthenticationForm";
+import { FinancialReauthenticationForm } from "./FinancialReauthenticationForm";
 import type { FinancialReauthenticationGuard } from "./financialReauthenticationClient";
 import {
   GiftPricingPreview,
@@ -507,7 +504,11 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
   const { setup, owner, busy } = context;
   const canDesignate = owner || !!context.canDesignate;
   const candidates = !!setup?.holderCandidates?.length;
-  const authentication = useRef<FinancialReauthenticationHandle | null>(null);
+  const designation = useRef<HTMLFormElement | null>(null);
+  const [selected, setSelected] = useState("");
+  const chosen = setup?.holderCandidates?.find(
+    (candidate) => candidate.userId === selected,
+  );
   return (
     <StepFrame
       siteId={context.scope.siteId}
@@ -568,18 +569,16 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
           <>
             <form
               id={`${id}-designation`}
+              ref={designation}
               onSubmit={(event) => {
                 event.preventDefault();
+                // An administrator designates from the password dialog.
+                if (!owner) return;
                 const value = new FormData(event.currentTarget).get(
                   "holderUserId",
                 );
                 if (typeof value !== "string") return;
-                context.onDesignate?.(
-                  value,
-                  owner
-                    ? undefined
-                    : (authentication.current?.consumeProof() ?? null),
-                );
+                context.onDesignate?.(value, undefined);
               }}
               className="grid gap-3"
             >
@@ -594,6 +593,8 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
                 name="holderUserId"
                 required
                 disabled={busy || !candidates}
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
                 className={receivingField}
               >
                 <option value="">Selecione o titular</option>
@@ -615,7 +616,16 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
                   : "Pode ser você ou a outra pessoa que administra o casamento. A designação fica fixa depois de salva."}
               </p>
             </form>
-            {!owner && (
+            {owner ? (
+              <button
+                type="submit"
+                form={`${id}-designation`}
+                className={receivingPrimaryAction}
+                disabled={busy || !context.onDesignate || !candidates}
+              >
+                Designar titular
+              </button>
+            ) : (
               <FinancialReauthenticationForm
                 siteId={context.scope.siteId}
                 access={context.scope.access}
@@ -624,18 +634,25 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
                 guard={context.designateGuard}
                 request={context.ports?.request}
                 now={context.ports?.now}
-                hint="Confirme sua senha para designar o titular. Esta etapa não envia dinheiro."
-                ref={authentication}
+                label="Designar titular"
+                triggerClassName={receivingPrimaryAction}
+                disabled={busy || !context.onDesignate || !candidates}
+                summary={
+                  chosen && (
+                    <p className="m-0">
+                      {`${chosen.name} passa a ser o titular dos recebimentos. A designação fica fixa depois de salva.`}
+                    </p>
+                  )
+                }
+                // The select says what is missing before the password.
+                beforeOpen={() =>
+                  designation.current?.reportValidity() ?? false
+                }
+                onVerified={(consumeProof) => {
+                  if (selected) context.onDesignate?.(selected, consumeProof());
+                }}
               />
             )}
-            <button
-              type="submit"
-              form={`${id}-designation`}
-              className={receivingPrimaryAction}
-              disabled={busy || !context.onDesignate || !candidates}
-            >
-              Designar titular
-            </button>
           </>
         )}
         {setup?.holder && (

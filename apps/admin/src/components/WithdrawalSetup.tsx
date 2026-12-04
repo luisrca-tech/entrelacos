@@ -10,6 +10,7 @@ import {
 import { showSandboxNotice, toast } from "@entrelacos/ui";
 import {
   type FormEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -17,10 +18,7 @@ import {
 } from "react";
 import { ApiError, apiRequest } from "../lib/apiClient";
 import { browserReviewStorage } from "./bankAccountReviewRecord";
-import {
-  FinancialReauthenticationForm,
-  type FinancialReauthenticationHandle,
-} from "./FinancialReauthenticationForm";
+import { FinancialReauthenticationForm } from "./FinancialReauthenticationForm";
 import {
   type FinancialReauthenticationGuard,
   financialReauthenticationScopeKey,
@@ -2597,11 +2595,18 @@ function WithdrawalActions({
   state: WithdrawalSetupState;
   onConfirmed?: () => void;
 }) {
-  const proof = useRef<FinancialReauthenticationHandle | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [proofReady, setProofReady] = useState(false);
   const [destinationGate, setDestinationGate] =
     useState<WithdrawalDestinationGate>({ ready: false });
+  // "Confirmar saque" was clicked with the account check still unticked.
+  const [checkMissing, setCheckMissing] = useState(false);
+  const accountCheck = useRef<HTMLInputElement | null>(null);
+  const changeDestinationGate = useCallback(
+    (gate: WithdrawalDestinationGate) => {
+      setDestinationGate(gate);
+      if (!gate.awaitingCheck) setCheckMissing(false);
+    },
+    [],
+  );
   const request = state.request;
   const deadline =
     request?.state === "OPEN" ? Date.parse(request.preview.expiresAt) : null;
@@ -2618,17 +2623,17 @@ function WithdrawalActions({
     remainingSeconds === null
       ? null
       : `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`;
-  // What still keeps the button closed, in the order it is asked.
-  const missing =
-    action === "CONFIRM_NEW" && destinationGate.awaitingCheck
-      ? withdrawalFlowCopy.accountCheckNeeded
-      : !proofReady
-        ? withdrawalFlowCopy.passwordNeeded
-        : !confirmed
-          ? action === "CONFIRM_NEW"
-            ? withdrawalFlowCopy.checkNeeded
-            : withdrawalFlowCopy.recoverCheckNeeded
-          : null;
+  const terms =
+    request.state === "OPEN"
+      ? request.preview
+      : request.state === "EXISTING"
+        ? {
+            ...request.withdrawal,
+            maskedDestination:
+              request.preview?.maskedDestination ??
+              withdrawalFlowCopy.anyAccount,
+          }
+        : null;
   return (
     <div className="grid min-w-0 gap-3">
       {countdown !== null && !expired && (
@@ -2659,7 +2664,7 @@ function WithdrawalActions({
           apenas estamos verificando o andamento.
         </p>
       )}
-      {/* The account first, then the password right before the confirmation. */}
+      {/* The account check, when needed, is the only thing on the page. */}
       {request.state === "OPEN" && !expired && (
         <WithdrawalDestinationCheck
           // Another account version needs a new read and a new check.
@@ -2669,98 +2674,82 @@ function WithdrawalActions({
           feeCents={request.preview.feeCents}
           request={ports?.request}
           disabled={state.busy}
-          onChange={setDestinationGate}
+          onChange={changeDestinationGate}
           reviewStorage={ports?.storage ?? browserReviewStorage()}
           userId={scope.access?.userId}
+          error={checkMissing ? withdrawalFlowCopy.accountCheckNeeded : null}
+          checkboxRef={accountCheck}
         />
-      )}
-      {!expired && (
-        <div className="max-w-[420px]">
-          <FinancialReauthenticationForm
-            {...scope}
-            action="REQUEST_WITHDRAWAL"
-            feedback="toast"
-            dialog
-            ref={proof}
-            guard={controller.guard}
-            request={ports?.request}
-            now={ports?.now}
-            onVerifiedChange={setProofReady}
-          />
-        </div>
       )}
       {/* An expired preview has nothing left to confirm: only closing it. */}
       {!expired && (
-        <form
-          className="grid min-w-0 gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (
-              !event.currentTarget.reportValidity() ||
-              !confirmed ||
-              expired ||
-              (action === "CONFIRM_NEW" && !destinationGate.ready)
-            )
-              return;
-            setConfirmed(false);
-            void controller
-              .act(
-                action,
-                () => proof.current?.consumeProof() ?? null,
-                confirmed,
-                action === "CONFIRM_NEW"
-                  ? destinationGate.confirmedDestinationVersion
-                  : undefined,
-              )
-              .then((done) => {
-                if (done) onConfirmed?.();
-              });
-          }}
-        >
-          <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
-            <input
-              type="checkbox"
-              required
-              aria-required="true"
-              checked={confirmed}
-              disabled={expired || state.busy}
-              onChange={(event) => setConfirmed(event.target.checked)}
-              className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
-            />
-            {action === "CONFIRM_NEW"
-              ? withdrawalFlowCopy.confirmCheck
-              : withdrawalFlowCopy.recoverCheck}
-          </label>
-          <button
-            type="submit"
-            className={receivingPrimaryAction}
-            disabled={
-              !confirmed ||
-              !proofReady ||
-              state.busy ||
-              expired ||
-              request.state === "UNRESOLVED" ||
-              (action === "CONFIRM_NEW" && !destinationGate.ready)
-            }
-            aria-describedby={
-              !state.busy && missing ? "withdrawal-confirm-needed" : undefined
-            }
-          >
-            {state.busy
-              ? "Processando…"
-              : action === "CONFIRM_NEW"
+        <div>
+          <FinancialReauthenticationForm
+            {...scope}
+            action="REQUEST_WITHDRAWAL"
+            guard={controller.guard}
+            request={ports?.request}
+            now={ports?.now}
+            label={
+              action === "CONFIRM_NEW"
                 ? withdrawalFlowCopy.confirm
-                : withdrawalFlowCopy.recover}
-          </button>
-          {!state.busy && missing && (
-            <p
-              id="withdrawal-confirm-needed"
-              className="m-0 text-[13px] text-admin-text-secondary"
-            >
-              {missing}
-            </p>
-          )}
-        </form>
+                : withdrawalFlowCopy.recover
+            }
+            busyLabel="Processando…"
+            triggerClassName={receivingPrimaryAction}
+            disabled={
+              state.busy ||
+              request.state === "UNRESOLVED" ||
+              // Loading, changed or unreadable account: its notice says why.
+              (action === "CONFIRM_NEW" &&
+                !destinationGate.ready &&
+                !destinationGate.awaitingCheck)
+            }
+            summary={
+              terms && (
+                <>
+                  <p className="m-0 font-semibold">
+                    {withdrawalFlowCopy.arrives(
+                      money.format(terms.netCents / 100),
+                      terms.maskedDestination,
+                    )}
+                  </p>
+                  {terms.feeCents > 0 && (
+                    <p className="m-0 text-admin-text-secondary">
+                      {withdrawalFlowCopy.feeKept(
+                        money.format(terms.feeCents / 100),
+                      )}
+                    </p>
+                  )}
+                </>
+              )
+            }
+            beforeOpen={() => {
+              if (action !== "CONFIRM_NEW") return true;
+              if (destinationGate.awaitingCheck) {
+                setCheckMissing(true);
+                accountCheck.current?.focus();
+                return false;
+              }
+              return destinationGate.ready;
+            }}
+            onVerified={(consumeProof) =>
+              controller
+                .act(
+                  action,
+                  consumeProof,
+                  // The click in the password dialog is the confirmation.
+                  true,
+                  action === "CONFIRM_NEW"
+                    ? destinationGate.confirmedDestinationVersion
+                    : undefined,
+                )
+                .then((done) => {
+                  if (done) onConfirmed?.();
+                })
+            }
+          />
+        </div>
       )}
       {request.state === "OPEN" && (
         <div>

@@ -1377,24 +1377,17 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
         state: "OPEN",
       });
       expect(f.node.textContent).toContain("Banco **** 1234");
-      await httpWithdrawalPassword(f);
       f.state.commitLost = lost;
-      const confirm = required(
-        [...f.node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Confirmar saque",
+      // Nothing is reserved before the password confirms the dialog.
+      expect(f.tables.withdrawal_intent).toHaveLength(0);
+      expect(
+        f.responses.filter(
+          (value) =>
+            value.path.endsWith("/withdrawals") && value.method === "POST",
         ),
-      );
-      expect(confirm.disabled).toBe(true);
-      await act(async () =>
-        required(
-          f.node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-        ).click(),
-      );
-      await act(async () => {
-        confirm.click();
-        confirm.click();
-      });
-      await f.settle();
+      ).toHaveLength(0);
+      // A double submit of the password dialog still sends one confirmation.
+      await httpWithdrawalConfirm(f, 2);
       expect(
         f.responses
           .filter(
@@ -1600,13 +1593,7 @@ async function httpWithdrawalClick(
 async function httpWithdrawalReserved() {
   const f = await withdrawalHttpBridge();
   await httpWithdrawalPreview(f);
-  await httpWithdrawalPassword(f);
-  await act(async () =>
-    required(
-      f.node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-    ).click(),
-  );
-  await httpWithdrawalClick(f, "Confirmar saque");
+  await httpWithdrawalConfirm(f);
   expect(f.tables.withdrawal_intent).toHaveLength(1);
   return f;
 }
@@ -1630,25 +1617,34 @@ async function httpWithdrawalPreview(
   );
   await f.settle();
 }
-async function httpWithdrawalPassword(
+/** Opens the confirmation dialog and submits the password, which confirms. */
+async function httpWithdrawalConfirm(
   f: Awaited<ReturnType<typeof withdrawalHttpBridge>>,
+  submits = 1,
 ) {
   await act(async () =>
-    [...f.node.querySelectorAll("button")]
-      .find((button) => button.textContent === "Confirmar senha")
-      ?.click(),
+    required(
+      [...f.node.querySelectorAll("button")].find(
+        (button) => button.textContent === "Confirmar saque",
+      ),
+    ).click(),
   );
   const input = required(
-    document.querySelector<HTMLInputElement>('input[type="password"]'),
+    document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input[type="password"]',
+    ),
   );
   await act(async () => {
     input.value = "fictional-password";
-    required(input.closest("form")).dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    );
+    const form = required(input.closest("form"));
+    for (let index = 0; index < submits; index += 1)
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
   });
   await f.settle();
   expect(input.value).toBe("");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 }
 async function mount(
   f: Awaited<ReturnType<typeof fixture>>,
@@ -1671,10 +1667,15 @@ async function mount(
       ),
     );
   });
+  // The confirm button opens the password dialog, when one is offered.
   if (openPasswordDialog)
     await act(async () =>
       [...node.querySelectorAll("button")]
-        .find((button) => button.textContent === "Confirmar senha")
+        .find(
+          (button) =>
+            button.textContent === "Confirmar saque" ||
+            button.textContent === "Retomar saque",
+        )
         ?.click(),
     );
   return { root, node };
@@ -1779,27 +1780,29 @@ describe("simple withdrawal flow", () => {
       return native(path, options);
     });
   }
-  async function confirmWithdrawal(node: HTMLElement) {
+  /** Opens the password dialog if needed and submits it: that confirms. */
+  async function confirmWithdrawal(
+    node: HTMLElement,
+    label: "Confirmar saque" | "Retomar saque" = "Confirmar saque",
+  ) {
+    if (!document.querySelector('[role="dialog"] input[type="password"]'))
+      await act(async () =>
+        required(
+          [...node.querySelectorAll("button")].find(
+            (value) => value.textContent === label,
+          ),
+        ).click(),
+      );
     const input = required(
-      document.querySelector<HTMLInputElement>('input[type="password"]'),
+      document.querySelector<HTMLInputElement>(
+        '[role="dialog"] input[type="password"]',
+      ),
     );
     input.value = "synthetic-password";
     await act(async () =>
       required(input.closest("form")).dispatchEvent(
         new Event("submit", { bubbles: true, cancelable: true }),
       ),
-    );
-    await act(async () =>
-      required(
-        node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-      ).click(),
-    );
-    await act(async () =>
-      required(
-        [...node.querySelectorAll("button")].find(
-          (value) => value.textContent === "Confirmar saque",
-        ),
-      ).click(),
     );
   }
 
@@ -1903,11 +1906,6 @@ describe("simple withdrawal flow", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      await act(async () =>
-        [...node.querySelectorAll("button")]
-          .find((value) => value.textContent === "Confirmar senha")
-          ?.click(),
-      );
       await confirmWithdrawal(node);
       // Both attempts carry the one request id: the API keeps one withdrawal.
       expect(
@@ -2053,32 +2051,7 @@ describe("simple withdrawal flow", () => {
       });
       // No new withdrawal while this one waits to be sent.
       expect(node.querySelector("#withdrawal-amount")).toBeNull();
-      await act(async () =>
-        [...node.querySelectorAll("button")]
-          .find((value) => value.textContent === "Confirmar senha")
-          ?.click(),
-      );
-      const input = required(
-        document.querySelector<HTMLInputElement>('input[type="password"]'),
-      );
-      input.value = "synthetic-password";
-      await act(async () =>
-        required(input.closest("form")).dispatchEvent(
-          new Event("submit", { bubbles: true, cancelable: true }),
-        ),
-      );
-      await act(async () =>
-        required(
-          node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-        ).click(),
-      );
-      await act(async () =>
-        required(
-          [...node.querySelectorAll("button")].find(
-            (value) => value.textContent === "Retomar saque",
-          ),
-        ).click(),
-      );
+      await confirmWithdrawal(node, "Retomar saque");
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
@@ -2180,32 +2153,7 @@ describe("simple withdrawal flow", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    await act(async () =>
-      [...node.querySelectorAll("button")]
-        .find((value) => value.textContent === "Confirmar senha")
-        ?.click(),
-    );
-    const input = required(
-      document.querySelector<HTMLInputElement>('input[type="password"]'),
-    );
-    input.value = "synthetic-password";
-    await act(async () =>
-      required(input.closest("form")).dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      ),
-    );
-    await act(async () =>
-      required(
-        node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-      ).click(),
-    );
-    await act(async () =>
-      required(
-        [...node.querySelectorAll("button")].find(
-          (value) => value.textContent === "Retomar saque",
-        ),
-      ).click(),
-    );
+    await confirmWithdrawal(node, "Retomar saque");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -2357,43 +2305,6 @@ describe("simple withdrawal flow", () => {
     }
   });
 
-  it("says the account check is what keeps Confirmar saque closed", async () => {
-    const f = await fixture(openContext());
-    f.setDestination(payoutDestination(true));
-    try {
-      const { node } = await mount(f);
-      const input = required(
-        document.querySelector<HTMLInputElement>('input[type="password"]'),
-      );
-      const native = required(f.request.getMockImplementation());
-      f.request.mockImplementation(async (path, options) =>
-        path.endsWith("/financial-reauthentication")
-          ? {
-              reauthenticationToken: token,
-              expiresAt: new Date(start + 300000).toISOString(),
-            }
-          : native(path, options),
-      );
-      input.value = "synthetic-password";
-      await act(async () =>
-        required(input.closest("form")).dispatchEvent(
-          new Event("submit", { bubbles: true, cancelable: true }),
-        ),
-      );
-      const terms = required(
-        [...node.querySelectorAll("label")]
-          .find((label) => label.textContent?.includes("Confirmo este saque."))
-          ?.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-      );
-      await act(async () => terms.click());
-      expect(text(node)).toContain(
-        "Marque a conferência da conta para continuar.",
-      );
-    } finally {
-      f.cleanup();
-    }
-  });
-
   it("closes a registered withdrawal once a later check finds it sent", async () => {
     const f = await fixture(openContext());
     serve(f, async () => ({
@@ -2433,32 +2344,255 @@ describe("simple withdrawal flow", () => {
     }
   });
 
-  it("keeps Confirmar saque closed until the password, and says why", async () => {
+  it("sends nothing until the password dialog is submitted, and Cancelar sends nothing", async () => {
     const f = await fixture(openContext());
     try {
       const { node } = await mount(f, false);
-      await act(async () =>
-        required(
-          node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-        ).click(),
-      );
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
       const confirm = required(
         [...node.querySelectorAll("button")].find(
           (value) => value.textContent === "Confirmar saque",
         ),
       );
-      expect(confirm.disabled).toBe(true);
-      expect(text(node)).toContain("Confirme a senha para continuar.");
-      // The password comes right before the checkbox and the button.
-      const content = text(node);
-      expect(content.indexOf("Confirmar senha")).toBeLessThan(
-        content.indexOf("Confirmo este saque."),
+      expect(confirm.disabled).toBe(false);
+      await act(async () => confirm.click());
+      const dialog = required(
+        document.querySelector<HTMLElement>('[role="dialog"]'),
       );
+      expect(
+        dialog
+          .querySelector('input[type="password"]')
+          ?.hasAttribute("required"),
+      ).toBe(true);
+      // Opening the dialog neither checks a password nor sends a withdrawal.
+      expect(
+        f.request.mock.calls.filter(
+          ([, options]) => options?.method === "POST",
+        ),
+      ).toEqual([]);
+      await act(async () =>
+        required(
+          [...dialog.querySelectorAll("button")].find(
+            (value) => value.textContent === "Cancelar",
+          ),
+        ).click(),
+      );
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(
+        f.request.mock.calls.filter(
+          ([, options]) => options?.method === "POST",
+        ),
+      ).toEqual([]);
       expect(buttons(node)).toContain("Mudar o valor");
       expect(buttons(node)).not.toContain("Encerrar solicitação");
     } finally {
       f.cleanup();
     }
+  });
+
+  describe("one confirmation", () => {
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const confirmButton = (node: HTMLElement, label = "Confirmar saque") =>
+      required(
+        [...node.querySelectorAll("button")].find(
+          (value) => value.textContent === label,
+        ),
+      );
+    async function submitPassword() {
+      const input = required(
+        document.querySelector<HTMLInputElement>(
+          '[role="dialog"] input[type="password"]',
+        ),
+      );
+      input.value = "synthetic-password";
+      await act(async () =>
+        required(input.closest("form")).dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        ),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    }
+    const calls = (f: Awaited<ReturnType<typeof fixture>>) =>
+      f.request.mock.calls
+        .map(([path, options]) => `${options?.method ?? "GET"} ${path}`)
+        .filter(
+          (call) =>
+            call.endsWith("/financial-reauthentication") ||
+            (call.startsWith("POST") && call.endsWith("/withdrawals")),
+        )
+        .map((call) =>
+          call.endsWith("/financial-reauthentication") ? "password" : "create",
+        );
+
+    it("has no checkbox for a reviewed account: the button opens the password dialog, which creates the withdrawal", async () => {
+      const f = await fixture(openContext());
+      serve(f, async () => ({
+        requestId: "request-a",
+        withdrawal: existing().withdrawal,
+      }));
+      try {
+        const { node } = await mount(f, false);
+        expect(node.querySelector('input[type="checkbox"]')).toBeNull();
+        expect(text(node)).not.toContain("Confirmo este saque.");
+        expect(buttons(node)).not.toContain("Confirmar senha");
+        await act(async () => confirmButton(node).click());
+        const summary = text(required(dialog() as HTMLElement));
+        expect(summary).toContain("R$ 97,50");
+        expect(summary).toContain("Banco **** 1234");
+        expect(summary).toContain("não é devolvida");
+        await submitPassword();
+        expect(calls(f)).toEqual(["password", "create"]);
+        const body = required(posts(f)[0]?.[1]?.body) as Record<
+          string,
+          unknown
+        >;
+        expect(body).toMatchObject({
+          action: "CONFIRM_NEW",
+          reauthenticationToken: token,
+        });
+        expect(body).not.toHaveProperty("confirmedDestinationVersion");
+        expect(dialog()).toBeNull();
+        expect(text(node)).toContain("O saque foi registrado");
+        expect(text(node)).not.toContain("Senha confirmada");
+      } finally {
+        f.cleanup();
+      }
+    });
+
+    it("asks one merged account check and points to it, without opening the dialog, while unticked", async () => {
+      const f = await fixture(openContext());
+      f.setDestination(payoutDestination(true));
+      serve(f, async () => ({
+        requestId: "request-a",
+        withdrawal: existing().withdrawal,
+      }));
+      try {
+        const { node } = await mount(f, false);
+        const boxes = node.querySelectorAll<HTMLInputElement>(
+          'input[type="checkbox"]',
+        );
+        expect(boxes).toHaveLength(1);
+        const box = required(boxes[0]);
+        expect(text(required(box.closest("label")))).toBe(
+          "Conferi banco, agência, conta, dígito e titular no app do banco e confirmo este saque.",
+        );
+        expect(confirmButton(node).disabled).toBe(false);
+        await act(async () => confirmButton(node).click());
+        expect(dialog()).toBeNull();
+        const error = required(
+          document.getElementById(
+            required(box.getAttribute("aria-describedby")),
+          ),
+        );
+        expect(error.getAttribute("role")).toBe("alert");
+        expect(error.textContent).toBe(
+          "Marque a conferência da conta para confirmar o saque.",
+        );
+        expect(document.activeElement).toBe(box);
+        expect(calls(f)).toEqual([]);
+        await act(async () => box.click());
+        expect(document.getElementById(error.id)).toBeNull();
+        await act(async () => confirmButton(node).click());
+        await submitPassword();
+        expect(calls(f)).toEqual(["password", "create"]);
+        expect(posts(f)[0]?.[1]?.body).toMatchObject({
+          confirmedDestinationVersion: 3,
+        });
+      } finally {
+        f.cleanup();
+      }
+    });
+
+    it("sends no withdrawal after a wrong password", async () => {
+      const f = await fixture(openContext());
+      const native = required(f.request.getMockImplementation());
+      f.request.mockImplementation(async (path, options) => {
+        if (path.endsWith("/financial-reauthentication"))
+          throw new ApiError(403, "RECENT_AUTH_REQUIRED");
+        return native(path, options);
+      });
+      try {
+        const { node } = await mount(f, false);
+        await act(async () => confirmButton(node).click());
+        await submitPassword();
+        expect(posts(f)).toHaveLength(0);
+        expect(text(required(dialog() as HTMLElement))).toContain(
+          "Senha incorreta",
+        );
+      } finally {
+        f.cleanup();
+      }
+    });
+
+    it("creates one withdrawal for a double submit", async () => {
+      const f = await fixture(openContext());
+      const created = deferred<unknown>();
+      serve(f, () => created.promise);
+      try {
+        const { node } = await mount(f, false);
+        await act(async () => confirmButton(node).click());
+        const input = required(
+          document.querySelector<HTMLInputElement>(
+            '[role="dialog"] input[type="password"]',
+          ),
+        );
+        const form = required(input.closest("form"));
+        input.value = "synthetic-password";
+        // Two submits before the first one settles.
+        await act(async () => {
+          form.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          );
+          form.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          );
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(calls(f)).toEqual(["password", "create"]);
+        expect(posts(f)).toHaveLength(1);
+        created.resolve({
+          requestId: "request-a",
+          withdrawal: existing().withdrawal,
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(posts(f)).toHaveLength(1);
+      } finally {
+        f.cleanup();
+      }
+    });
+
+    it("resumes a withdrawal with one button and the password dialog, no checkbox", async () => {
+      const neverSent = existing(open("request-c"));
+      const f = await fixture({
+        ...context("2"),
+        recoverableRequests: [neverSent],
+      });
+      f.setRequest(neverSent);
+      serve(f, async () => settle(f, processing, "request-c"));
+      try {
+        const { node } = await mount(f, false);
+        await act(async () =>
+          confirmButton(node, "Retomar este saque").click(),
+        );
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(node.querySelector('input[type="checkbox"]')).toBeNull();
+        await act(async () => confirmButton(node, "Retomar saque").click());
+        await submitPassword();
+        expect(calls(f)).toEqual(["password", "create"]);
+        expect(posts(f)[0]?.[1]?.body).toMatchObject({
+          action: "RECOVER_EXISTING",
+        });
+        expect(text(node)).toContain("Saque confirmado: R$ 97,50");
+      } finally {
+        f.cleanup();
+      }
+    });
   });
 });
 
@@ -4406,27 +4540,18 @@ describe("actual React withdrawal DOM", () => {
           new Event("submit", { bubbles: true, cancelable: true }),
         ),
       );
+      // The dialog closes once its one submit verified and confirmed.
       expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(
-        f.request.mock.calls.filter(([path]) =>
-          path.endsWith("/financial-reauthentication"),
-        ),
-      ).toHaveLength(1);
-      expect(f.request.mock.calls.some(([path]) => path === "/v1/me")).toBe(
-        true,
+      const paths = f.request.mock.calls.map(
+        ([path, options]) => `${options?.method ?? "GET"} ${path}`,
       );
-      await act(async () =>
-        required(
-          node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-        ).click(),
+      const verified = paths.indexOf(
+        "POST /v1/sites/wedding-a/financial-reauthentication",
       );
-      await act(async () =>
-        required(
-          [...node.querySelectorAll("button")].find(
-            (button) => button.textContent === "Confirmar saque",
-          ),
-        ).click(),
-      );
+      const sent = paths.indexOf("POST /v1/sites/wedding-a/withdrawals");
+      // The fresh session comparison sits between the proof and its use.
+      expect(verified).toBeGreaterThanOrEqual(0);
+      expect(paths.slice(verified + 1, sent).includes("GET /v1/me")).toBe(true);
       expect(
         f.request.mock.calls.filter(
           ([path, options]) =>
@@ -4499,14 +4624,15 @@ describe("actual React withdrawal DOM", () => {
           ).toBe(true);
           expect(
             buttons().some(
-              (button) => button.textContent === "Confirmar senha",
+              (button) => button.textContent === "Confirmar saque",
             ),
           ).toBe(false);
           expect(node.querySelector('input[type="checkbox"]')).toBeNull();
           expect(node.textContent).not.toContain("Retomar saque");
           expect(document.querySelector('input[type="password"]')).toBeNull();
         } else {
-          expect(node.querySelector('input[type="checkbox"]')).not.toBeNull();
+          // Resuming asks only the password, in the dialog its button opens.
+          expect(node.querySelector('input[type="checkbox"]')).toBeNull();
           expect(node.textContent).toContain("Retomar saque");
           expect(node.textContent).toContain(
             "Continuamos esta mesma solicitação. Se a transferência já foi enviada, apenas estamos verificando o andamento.",
@@ -4531,31 +4657,30 @@ describe("actual React withdrawal DOM", () => {
       }
     },
   );
-  it("requires native withdrawal terms before the confirmation form submits", async () => {
+  it("requires a native password before the confirmation dialog submits", async () => {
     const f = await fixture(openContext());
     try {
-      const { node } = await mount(f);
-      const box = node.querySelector<HTMLInputElement>(
-        'input[type="checkbox"]',
+      await mount(f);
+      const input = required(
+        document.querySelector<HTMLInputElement>(
+          '[role="dialog"] input[type="password"]',
+        ),
       );
-      expect(box?.required).toBe(true);
-      expect(box?.getAttribute("aria-required")).toBe("true");
-      const form = box?.closest("form");
-      expect(form).toBeTruthy();
-      expect(form?.checkValidity()).toBe(false);
+      expect(input.required).toBe(true);
+      const form = required(input.closest("form"));
+      expect(form.checkValidity()).toBe(false);
       const before = f.request.mock.calls.length;
       await act(async () =>
-        form?.dispatchEvent(
+        form.dispatchEvent(
           new Event("submit", { bubbles: true, cancelable: true }),
         ),
       );
-      expect(f.request).toHaveBeenCalledTimes(before);
       expect(
-        f.request.mock.calls.some(
-          ([path, options]) =>
-            path.endsWith("/withdrawals") && options?.method === "POST",
-        ),
-      ).toBe(false);
+        f.request.mock.calls
+          .slice(before)
+          .filter(([, options]) => options?.method === "POST"),
+      ).toEqual([]);
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     } finally {
       f.cleanup();
     }
@@ -4827,13 +4952,9 @@ describe("actual React withdrawal DOM", () => {
         (value) => value.textContent === "Confirmar saque",
       ),
     ).toBe(false);
-    expect(node.textContent).not.toContain("Confirmo este saque");
+    expect(node.querySelector('input[type="checkbox"]')).toBeNull();
+    // The password dialog that mount opened closes with the preview.
     expect(document.querySelector('input[type="password"]')).toBeNull();
-    expect(
-      [...node.querySelectorAll("button")].some(
-        (button) => button.textContent === "Confirmar senha",
-      ),
-    ).toBe(false);
     expect(
       node.querySelector(".text-admin-danger-text")?.textContent,
     ).toContain("Prévia expirada");
@@ -4841,27 +4962,13 @@ describe("actual React withdrawal DOM", () => {
     f.cleanup();
   });
   describe("payout account confirmation", () => {
-    // "Confirmar saque" also waits for the password proof.
-    async function verifyPassword(f: Awaited<ReturnType<typeof fixture>>) {
-      const native = required(f.request.getMockImplementation());
-      f.request.mockImplementation(async (path, options) =>
-        path.endsWith("/financial-reauthentication")
-          ? {
-              reauthenticationToken: `fr1.cHJvb2Y.${"A".repeat(43)}`,
-              expiresAt: new Date(start + 300000).toISOString(),
-            }
-          : native(path, options),
+    // Whether "Confirmar saque" opened the password dialog.
+    const dialogOpen = () =>
+      document.querySelector('[role="dialog"] input[type="password"]') !== null;
+    const reauthentications = (f: Awaited<ReturnType<typeof fixture>>) =>
+      f.request.mock.calls.filter(([path]) =>
+        path.endsWith("/financial-reauthentication"),
       );
-      const input = required(
-        document.querySelector<HTMLInputElement>('input[type="password"]'),
-      );
-      input.value = "synthetic-password";
-      await act(async () =>
-        required(input.closest("form")).dispatchEvent(
-          new Event("submit", { bubbles: true, cancelable: true }),
-        ),
-      );
-    }
     const button = (node: HTMLElement, label: string) =>
       required(
         [...node.querySelectorAll("button")].find(
@@ -4878,8 +4985,7 @@ describe("actual React withdrawal DOM", () => {
       const f = await fixture(openContext());
       f.setDestination(payoutDestination(true));
       try {
-        const { node } = await mount(f);
-        await verifyPassword(f);
+        const { node } = await mount(f, false);
         const text = node.textContent ?? "";
         expect(text).toContain("Confira a conta antes do primeiro saque");
         expect(text).toContain("Nubank (260)");
@@ -4890,12 +4996,18 @@ describe("actual React withdrawal DOM", () => {
         expect(text).toContain(
           "Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de R$\u00a02,50 do saque não é devolvida.",
         );
-        await act(async () => checkbox(node, "Confirmo este saque").click());
-        expect(button(node, "Confirmar saque").disabled).toBe(true);
+        // Unticked, the button asks for the check instead of the password.
+        await act(async () => button(node, "Confirmar saque").click());
+        expect(dialogOpen()).toBe(false);
+        expect(node.textContent).toContain(
+          "Marque a conferência da conta para confirmar o saque.",
+        );
         await act(async () =>
           checkbox(node, "Conferi banco, agência, conta").click(),
         );
-        expect(button(node, "Confirmar saque").disabled).toBe(false);
+        await act(async () => button(node, "Confirmar saque").click());
+        expect(dialogOpen()).toBe(true);
+        expect(reauthentications(f)).toHaveLength(0);
       } finally {
         f.cleanup();
       }
@@ -4917,8 +5029,11 @@ describe("actual React withdrawal DOM", () => {
         Date.now(),
       );
       try {
-        const { node } = await mount(f);
-        await verifyPassword(f);
+        const { node } = await mount(f, false);
+        // The stored review is read asynchronously.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
         // One line instead of the same review twice in a row.
         expect(node.textContent).toContain(
           "Você já conferiu esta conta no app do banco: Nubank (260), agência 0001, conta 12345678-9.",
@@ -4932,8 +5047,9 @@ describe("actual React withdrawal DOM", () => {
           ),
         ).toEqual([]);
         expect(node.textContent).not.toContain("Conferi banco, agência");
-        await act(async () => checkbox(node, "Confirmo este saque").click());
-        expect(button(node, "Confirmar saque").disabled).toBe(false);
+        expect(node.querySelector('input[type="checkbox"]')).toBeNull();
+        await act(async () => button(node, "Confirmar saque").click());
+        expect(dialogOpen()).toBe(true);
       } finally {
         f.cleanup();
       }
@@ -4965,11 +5081,11 @@ describe("actual React withdrawal DOM", () => {
     it("asks nothing for an account already paid out", async () => {
       const f = await fixture(openContext());
       try {
-        const { node } = await mount(f);
-        await verifyPassword(f);
+        const { node } = await mount(f, false);
         expect(node.textContent).not.toContain("Confira a conta antes");
-        await act(async () => checkbox(node, "Confirmo este saque").click());
-        expect(button(node, "Confirmar saque").disabled).toBe(false);
+        expect(node.querySelector('input[type="checkbox"]')).toBeNull();
+        await act(async () => button(node, "Confirmar saque").click());
+        expect(dialogOpen()).toBe(true);
       } finally {
         f.cleanup();
       }
@@ -4989,11 +5105,13 @@ describe("actual React withdrawal DOM", () => {
       const f = await fixture(openContext());
       f.setDestination(value);
       try {
-        const { node } = await mount(f);
+        const { node } = await mount(f, false);
         expect(node.textContent).toContain(message);
         expect(node.textContent).not.toContain("Conferi banco, agência");
-        await act(async () => checkbox(node, "Confirmo este saque").click());
         expect(button(node, "Confirmar saque").disabled).toBe(true);
+        await act(async () => button(node, "Confirmar saque").click());
+        expect(dialogOpen()).toBe(false);
+        expect(reauthentications(f)).toHaveLength(0);
       } finally {
         f.cleanup();
       }
@@ -5084,16 +5202,20 @@ describe("actual React withdrawal DOM", () => {
       path.endsWith("/seal") ? { request: sealed } : native(path, options),
     );
     const { node } = await mount(f, false);
-    expect(document.querySelector('input[type="password"]')).toBeNull();
-    expect(
-      node.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked,
-    ).toBe(false);
-    await act(async () => vi.advanceTimersByTimeAsync(60000));
-    expect(node.textContent).toContain("Prévia expirada");
+    // Never confirmed: the password dialog was not even opened.
     expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(
       [...node.querySelectorAll("button")].some(
-        (button) => button.textContent === "Confirmar senha",
+        (button) => button.textContent === "Confirmar saque",
+      ),
+    ).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(60000));
+    expect(node.textContent).toContain("Prévia expirada");
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    // Nothing left that could ask for the password.
+    expect(
+      [...node.querySelectorAll("button")].some(
+        (button) => button.textContent === "Confirmar saque",
       ),
     ).toBe(false);
     await act(async () => {
@@ -5239,13 +5361,19 @@ describe("actual React withdrawal DOM", () => {
       fresh.resolve(actor);
     });
     expect(document.querySelector('input[type="password"]')).toBeNull();
+    // The quarantined proof never reached a withdrawal.
+    expect(
+      f.request.mock.calls.filter(
+        ([path, options]) => options && path.endsWith("/withdrawals"),
+      ),
+    ).toHaveLength(0);
     expect(node.innerHTML).not.toContain(response.reauthenticationToken);
     expect([...f.storage.data.values()].join()).not.toContain(
       response.reauthenticationToken,
     );
     f.cleanup();
   });
-  it("requires actual terms consent and sends one proof-only confirmation", async () => {
+  it("takes the password dialog submit as consent and sends one proof-only confirmation", async () => {
     const changed = vi.fn();
     const f = await fixture(openContext(), changed);
     const token = `fr1.cHJvb2Y.${"A".repeat(43)}`;
@@ -5259,30 +5387,31 @@ describe("actual React withdrawal DOM", () => {
         : native(path, options),
     );
     const { node } = await mount(f);
-    const input = document.querySelector(
-      'input[type="password"]',
-    ) as HTMLInputElement;
+    // The open dialog alone consents to nothing.
+    expect(
+      f.request.mock.calls.filter(([, options]) => options?.method === "POST"),
+    ).toEqual([]);
+    const input = required(
+      document.querySelector<HTMLInputElement>(
+        '[role="dialog"] input[type="password"]',
+      ),
+    );
     input.value = "synthetic-password";
+    // Its submit is the consent: twice before settling still sends one.
     await act(async () => {
-      required(input.closest("form")).dispatchEvent(
+      const form = required(input.closest("form"));
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+      form.dispatchEvent(
         new Event("submit", { bubbles: true, cancelable: true }),
       );
     });
-    const button = required(
-      [...node.querySelectorAll("button")].find(
-        (value) => value.textContent === "Confirmar saque",
+    expect(
+      f.request.mock.calls.filter(([path]) =>
+        path.endsWith("/financial-reauthentication"),
       ),
-    );
-    expect(button.disabled).toBe(true);
-    await act(async () => {
-      (
-        node.querySelector('input[type="checkbox"]') as HTMLInputElement
-      ).click();
-    });
-    await act(async () => {
-      button.click();
-      button.click();
-    });
+    ).toHaveLength(1);
     expect(
       f.request.mock.calls.filter(
         ([path, options]) => options && path.endsWith("/withdrawals"),
@@ -6785,28 +6914,19 @@ describe("withdrawal confirmation refused before any reservation", () => {
       f.cleanup();
     }
   });
+  // The password dialog's submit is the confirmation.
   async function confirmInDom(f: Awaited<ReturnType<typeof fixture>>) {
     const { node } = await mount(f);
     const input = required(
-      document.querySelector<HTMLInputElement>('input[type="password"]'),
+      document.querySelector<HTMLInputElement>(
+        '[role="dialog"] input[type="password"]',
+      ),
     );
     input.value = "synthetic-password";
     await act(async () =>
       required(input.closest("form")).dispatchEvent(
         new Event("submit", { bubbles: true, cancelable: true }),
       ),
-    );
-    await act(async () =>
-      required(
-        node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
-      ).click(),
-    );
-    await act(async () =>
-      required(
-        [...node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Confirmar saque",
-        ),
-      ).click(),
     );
     return node;
   }

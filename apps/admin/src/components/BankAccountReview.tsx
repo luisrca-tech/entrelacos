@@ -1,3 +1,4 @@
+import { type Ref, useId } from "react";
 import { bankAccountCopy } from "./bankAccountHints";
 import { accountTypeLabel, bankLabel } from "./receivingBankAccountForm";
 
@@ -53,6 +54,8 @@ export function BankAccountReview({
   disabled,
   letterAsZero,
   title = bankAccountCopy.reviewTitle,
+  error,
+  checkboxRef,
 }: {
   account: BankAccountReviewData;
   /** The change names it the new account, apart from the one in use. */
@@ -62,7 +65,11 @@ export function BankAccountReview({
   confirmed: boolean;
   onConfirmedChange(value: boolean): void;
   disabled?: boolean;
+  /** Said next to the checkbox when the action was asked unticked. */
+  error?: string | null;
+  checkboxRef?: Ref<HTMLInputElement>;
 }) {
+  const errorId = useId();
   return (
     <div
       data-bank-review=""
@@ -85,14 +92,26 @@ export function BankAccountReview({
       </p>
       <label className="flex cursor-pointer items-start gap-2.5 text-sm font-semibold leading-[1.5] text-admin-text">
         <input
+          ref={checkboxRef}
           type="checkbox"
           checked={confirmed}
           disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(event) => onConfirmedChange(event.target.checked)}
           className="mt-0.5 size-5 shrink-0 accent-admin-accent"
         />
         {bankAccountCopy.reviewConfirm}
       </label>
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="m-0 text-[13px] font-semibold text-admin-danger-text"
+        >
+          {error}
+        </p>
+      )}
     </div>
   );
 }

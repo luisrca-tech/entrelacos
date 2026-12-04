@@ -1168,13 +1168,15 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
         cookie: null,
       }),
     );
-    expect(f.container.querySelector('input[name="password"]')).not.toBeNull();
+    expect(nominationTrigger(f.container)?.disabled).toBe(false);
+    expect(dialogPassword()).toBeNull();
     expect(f.state.activity).toBe(1);
   });
   it("reserves one original account and operation from mounted password/proof and explicit nomination", async () => {
     const f = await receivingHttpBridge();
-    await submitPassword(f.container);
-    await f.settle();
+    await nominate(f.container);
+    await settleChain(f);
+    expect(f.tables.operations).toHaveLength(1);
     expect(f.responses).toContainEqual(
       expect.objectContaining({
         path: "/v1/sites/wedding-a/financial-reauthentication",
@@ -1182,8 +1184,6 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
         status: 200,
       }),
     );
-    await confirmNomination(f.container);
-    await f.settle();
     expect(f.tables.accounts).toHaveLength(1);
     expect(f.tables.operations).toHaveLength(1);
     expect(f.tables.operations[0]).toMatchObject({
@@ -1197,7 +1197,8 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
         "Verificação do provedor pendente",
       );
     });
-    expect(f.container.querySelector('input[name="password"]')).toBeNull();
+    expect(nominationTrigger(f.container)).toBeUndefined();
+    expect(dialogPassword()).toBeNull();
     const body = f.request.mock.calls.find(
       ([path, options]) =>
         path.endsWith("/receiving/nomination") && options?.method === "POST",
@@ -1228,8 +1229,8 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(f.tables.accounts).toEqual(original.accounts);
-    expect(f.container.innerHTML).not.toContain("fr1.");
-    expect(f.container.innerHTML).not.toContain("fictional-password");
+    expect(document.body.innerHTML).not.toContain("fr1.");
+    expect(document.body.innerHTML).not.toContain("fictional-password");
   });
   it.each([
     "cookie",
@@ -1279,9 +1280,12 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
       expect(f.tables).toEqual({ accounts: [], operations: [], counters: [] });
       expect(f.responses.at(-1)?.cookie).toBeNull();
       if (kind !== "foreignSite") {
-        await submitPassword(f.container);
+        await nominate(f.container);
         await f.settle();
-        expect(f.container.querySelector('input[name="password"]')).toBeNull();
+        expect(dialogPassword()).toBeNull();
+        expect(posts(f.request, "/receiving/nomination")).toHaveLength(0);
+        expect(f.tables.accounts).toHaveLength(0);
+        expect(f.tables.operations).toHaveLength(0);
       }
     },
   );
@@ -1305,11 +1309,10 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
   });
   it("keeps a lost committed nomination and explicitly consults its original pending identity without another POST", async () => {
     const f = await receivingHttpBridge();
-    await submitPassword(f.container);
-    await f.settle();
     f.state.commitLost = true;
-    await confirmNomination(f.container);
-    await f.settle();
+    await nominate(f.container);
+    await settleChain(f);
+    expect(posts(f.request, "/receiving/nomination")).toHaveLength(1);
     expect(f.tables.accounts).toHaveLength(1);
     expect(f.tables.operations).toHaveLength(1);
     const original = structuredClone(f.tables.operations[0]);
@@ -1322,7 +1325,8 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
     expect(f.container.textContent).toContain(
       "Verificação do provedor pendente",
     );
-    expect(f.container.querySelector('input[name="password"]')).toBeNull();
+    expect(nominationTrigger(f.container)).toBeUndefined();
+    expect(dialogPassword()).toBeNull();
     expect(f.tables.operations[0]).toEqual(original);
     expect(
       f.request.mock.calls.filter(
@@ -1363,20 +1367,19 @@ describe("receiving setup mounted consumer through actual private HTTP", () => {
     expect(f.owner.getSnapshot()).toBe(replacement);
     await f.render({ ...f.scope, sessionEpoch: replacement.sessionEpoch });
     await f.settle();
-    expect(f.container.querySelector('input[name="password"]')).not.toBeNull();
+    expect(nominationTrigger(f.container)?.disabled).toBe(false);
   });
   it("mounts the original pending nomination under changed policy and rejects conflicting replay", async () => {
     const original = await receivingHttpBridge();
-    await submitPassword(original.container);
-    await original.settle();
-    await confirmNomination(original.container);
-    await original.settle();
+    await nominate(original.container);
+    await settleChain(original);
+    expect(original.tables.operations).toHaveLength(1);
     const body = original.request.mock.calls.find(
       ([path, options]) =>
         path.endsWith("/receiving/nomination") && options?.method === "POST",
     )?.[1]?.body;
     const f = await receivingHttpBridge("bridge-policy-b", original.tables);
-    expect(f.container.querySelector('input[name="password"]')).toBeNull();
+    expect(nominationTrigger(f.container)).toBeUndefined();
     expect(f.container.textContent).toContain("bridge-policy-a");
     await expect(
       f.request("/v1/sites/wedding-a/receiving/nomination-context"),
@@ -1845,11 +1848,33 @@ async function mountedFixture(
     },
   };
 }
-async function submitPassword(container: HTMLElement) {
-  const input = container.querySelector<HTMLInputElement>(
-    'input[name="password"]',
+// The nomination is one page button that opens a password dialog, portaled
+// to document.body; submitting the verified password is the self-indication.
+function nominationTrigger(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) =>
+      button.textContent === "Confirmar minha indicação" ||
+      button.textContent === "Verificar esta indicação",
   );
-  if (!input) throw new Error("Expected mounted password field");
+}
+function nominationDialog() {
+  return document.querySelector<HTMLElement>('[role="dialog"]');
+}
+function dialogPassword() {
+  return document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[name="password"]',
+  );
+}
+async function openNomination(container: HTMLElement) {
+  const trigger = nominationTrigger(container);
+  if (!trigger) throw new Error("Expected the nomination button");
+  expect(trigger.disabled).toBe(false);
+  await act(async () => trigger.click());
+  if (!dialogPassword()) throw new Error("Expected the password dialog");
+}
+async function submitDialogPassword() {
+  const input = dialogPassword();
+  if (!input) throw new Error("Expected the password dialog");
   const form = input.closest("form");
   if (!form) throw new Error("Expected password form");
   await act(async () => {
@@ -1861,19 +1886,19 @@ async function submitPassword(container: HTMLElement) {
   expect(input.value).toBe("");
   return input;
 }
-async function confirmNomination(container: HTMLElement) {
-  const checkbox = container.querySelector<HTMLElement>('[role="checkbox"]');
-  if (!checkbox) throw new Error("Expected explicit self-confirmation");
-  await act(async () => checkbox.click());
-  const form = container.querySelector<HTMLFormElement>(
-    'form[action$="/receiving/nomination"]',
-  );
-  if (!form) throw new Error("Expected nomination form");
-  await act(async () =>
-    form.dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    ),
-  );
+// Drains the password -> fresh comparison -> nomination chain without moving
+// the fake clock: the bridge's server time checks read the system time.
+async function settleChain(f: { settle(): Promise<unknown> }) {
+  for (let round = 0; round < 20; round++) {
+    await f.settle();
+    await act(async () => {
+      for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+    });
+  }
+}
+async function nominate(container: HTMLElement) {
+  await openNomination(container);
+  return submitDialogPassword();
 }
 function posts(
   request: Awaited<ReturnType<typeof fixture>>["request"],
@@ -1907,11 +1932,11 @@ describe("receiving setup actual React DOM with injected transport", () => {
       }
       throw new Error("Unexpected synthetic request");
     });
-    await submitPassword(f.container);
-    await confirmNomination(f.container);
+    await nominate(f.container);
     expect(f.container.textContent).toContain(
       "Não foi possível verificar o resultado",
     );
+    expect(dialogPassword()).toBeNull();
     const first = posts(f.request, "/receiving/nomination")[0]?.[1]?.body;
     const retry = [...f.container.querySelectorAll("button")].find(
       (button) => button.textContent === "Verificar situação",
@@ -1919,12 +1944,21 @@ describe("receiving setup actual React DOM with injected transport", () => {
     expect(retry).toBeDefined();
     await act(async () => retry?.click());
     expect(f.container.textContent).toContain("resultado anterior");
-    expect(f.container.querySelector('input[name="password"]')).not.toBeNull();
-    await confirmNomination(f.container);
+    expect(nominationTrigger(f.container)?.textContent).toBe(
+      "Verificar esta indicação",
+    );
+    // The replay is only reachable through a new password: opening the
+    // dialog and cancelling it sends nothing.
+    await openNomination(f.container);
+    const cancel = [
+      ...(nominationDialog()?.querySelectorAll("button") ?? []),
+    ].find((button) => button.textContent === "Cancelar");
+    expect(cancel).toBeDefined();
+    await act(async () => cancel?.click());
+    expect(dialogPassword()).toBeNull();
     expect(posts(f.request, "/receiving/nomination")).toHaveLength(1);
-    expect(f.container.textContent).toContain("Confirme sua senha novamente");
-    await submitPassword(f.container);
-    await confirmNomination(f.container);
+    expect(posts(f.request, "/financial-reauthentication")).toHaveLength(1);
+    await nominate(f.container);
     expect(posts(f.request, "/receiving/nomination")).toHaveLength(2);
     const firstInput = receivingNominationInputSchema.parse(first);
     const secondInput = receivingNominationInputSchema.parse(
@@ -1945,8 +1979,11 @@ describe("receiving setup actual React DOM with injected transport", () => {
   });
   it("mounts guarded AVAILABLE forms through StrictMode without background reads", async () => {
     const f = await mountedFixture();
-    expect(f.container.querySelector('input[name="password"]')).not.toBeNull();
-    expect(f.container.textContent).toContain("Confirmar minha indicação");
+    expect(nominationTrigger(f.container)?.textContent).toBe(
+      "Confirmar minha indicação",
+    );
+    expect(nominationTrigger(f.container)?.disabled).toBe(false);
+    expect(dialogPassword()).toBeNull();
     const reads = f.request.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(60000));
     expect(f.request).toHaveBeenCalledTimes(reads);
@@ -1975,28 +2012,33 @@ describe("receiving setup actual React DOM with injected transport", () => {
       if (options?.method === "POST") return proof;
       return { context: available };
     });
-    await submitPassword(f.container);
-    expect(f.container.textContent).toContain("Confirmando sua senha");
-    expect(f.container.textContent).not.toContain(
-      "Senha confirmada para esta finalidade",
-    );
-    expect(f.container.innerHTML).not.toContain(proof.reauthenticationToken);
-    expect(f.container.innerHTML).not.toContain("fictional-password");
-    await act(async () => me.resolve(actor));
-    expect(f.container.textContent).toContain(
-      "Senha confirmada para esta finalidade",
-    );
+    await nominate(f.container);
+    // The proof arrived, but the fresh me comparison is still pending.
+    expect(posts(f.request, "/financial-reauthentication")).toHaveLength(1);
+    expect(nominationDialog()?.textContent).toContain("Confirmando…");
+    expect(document.body.innerHTML).not.toContain(proof.reauthenticationToken);
+    expect(document.body.innerHTML).not.toContain("fictional-password");
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(posts(f.request, "/nomination")).toHaveLength(0);
+    await act(async () => me.resolve(actor));
+    expect(posts(f.request, "/nomination")).toHaveLength(1);
+    expect(posts(f.request, "/nomination")[0]?.[1]?.body).toMatchObject({
+      reauthenticationToken: proof.reauthenticationToken,
+    });
+    expect(nominationDialog()).toBeNull();
+    expect(document.body.innerHTML).not.toContain(proof.reauthenticationToken);
     f.cleanup();
   });
   it("requires explicit self-confirmation and posts the retained server identity exactly once", async () => {
     const f = await mountedFixture();
-    await submitPassword(f.container);
-    const button = [
-      ...f.container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((entry) => entry.textContent === "Confirmar minha indicação");
-    expect(button?.disabled).toBe(true);
-    await confirmNomination(f.container);
+    // Opening the dialog alone is not a self-indication.
+    await openNomination(f.container);
+    expect(nominationDialog()?.textContent).toContain(
+      "Você se indica como recebedor deste casamento.",
+    );
+    expect(posts(f.request, "/financial-reauthentication")).toHaveLength(0);
+    expect(posts(f.request, "/receiving/nomination")).toHaveLength(0);
+    await submitDialogPassword();
     expect(posts(f.request, "/receiving/nomination")).toHaveLength(1);
     expect(posts(f.request, "/receiving/nomination")[0]?.[1]?.body).toEqual({
       requestId: available.requestId,
@@ -2007,8 +2049,9 @@ describe("receiving setup actual React DOM with injected transport", () => {
     expect(f.container.textContent).toContain(
       "Verificação do provedor pendente",
     );
-    expect(f.container.querySelector('input[name="password"]')).toBeNull();
-    expect(f.container.innerHTML).not.toContain(proof.reauthenticationToken);
+    expect(nominationTrigger(f.container)).toBeUndefined();
+    expect(dialogPassword()).toBeNull();
+    expect(document.body.innerHTML).not.toContain(proof.reauthenticationToken);
     f.cleanup();
   });
   it("rejects a proof that expires while its fresh comparison is pending", async () => {
@@ -2017,17 +2060,15 @@ describe("receiving setup actual React DOM with injected transport", () => {
     f.request.mockImplementation(async (path, options) =>
       path === "/v1/me" ? me.promise : options ? proof : { context: available },
     );
-    await submitPassword(f.container);
+    await nominate(f.container);
     await act(async () => vi.advanceTimersByTimeAsync(180000));
     await act(async () => me.resolve(actor));
-    expect(f.container.textContent).toContain(
+    expect(nominationDialog()?.textContent).toContain(
       "Esta confirmação não está mais válida",
     );
-    expect(f.container.textContent).not.toContain(
-      "Senha confirmada para esta finalidade",
-    );
-    await confirmNomination(f.container);
+    expect(dialogPassword()?.value).toBe("");
     expect(posts(f.request, "/nomination")).toHaveLength(0);
+    expect(document.body.innerHTML).not.toContain(proof.reauthenticationToken);
     f.cleanup();
   });
   it.each([true, false])(
@@ -2074,7 +2115,7 @@ describe("receiving setup actual React DOM with injected transport", () => {
             ? proof
             : { context: available },
       );
-      await submitPassword(f.container);
+      await nominate(f.container);
       await act(async () => {
         f.owner.invalidate(false);
         await f.owner.load();
@@ -2086,12 +2127,13 @@ describe("receiving setup actual React DOM with injected transport", () => {
         else me.reject(new ApiError(401, "UNAUTHORIZED"));
       });
       expect(f.owner.getSnapshot()).toBe(current);
-      expect(
-        f.container.querySelector<HTMLInputElement>('input[name="password"]')
-          ?.value,
-      ).toBe("");
-      expect(f.container.textContent).not.toContain(
-        "Senha confirmada para esta finalidade",
+      // The replaced owner closed the dialog and dropped its proof: the
+      // fresh form needs a new password.
+      expect(nominationDialog()).toBeNull();
+      expect(nominationTrigger(f.container)?.disabled).toBe(false);
+      expect(posts(f.request, "/financial-reauthentication")).toHaveLength(1);
+      expect(document.body.innerHTML).not.toContain(
+        proof.reauthenticationToken,
       );
       expect(posts(f.request, "/nomination")).toHaveLength(0);
       f.cleanup();
@@ -2103,11 +2145,12 @@ describe("receiving setup actual React DOM with injected transport", () => {
     f.request.mockImplementation(async (path, options) =>
       path === "/v1/me" ? me.promise : options ? proof : { context: available },
     );
-    await submitPassword(f.container);
+    await nominate(f.container);
     await act(async () => {
       f.entry.root.unmount();
       f.entry.active = false;
     });
+    expect(nominationDialog()).toBeNull();
     const next = {
       root: createRoot(f.container),
       container: f.container,
@@ -2123,13 +2166,10 @@ describe("receiving setup actual React DOM with injected transport", () => {
       );
     });
     await act(async () => me.resolve(actor));
-    expect(f.container.textContent).not.toContain(
-      "Senha confirmada para esta finalidade",
-    );
-    expect(
-      f.container.querySelector<HTMLInputElement>('input[name="password"]')
-        ?.value,
-    ).toBe("");
+    // The fresh form starts closed: a nomination needs a new password.
+    expect(nominationTrigger(f.container)?.disabled).toBe(false);
+    expect(nominationDialog()).toBeNull();
+    expect(posts(f.request, "/financial-reauthentication")).toHaveLength(1);
     expect(posts(f.request, "/nomination")).toHaveLength(0);
     f.cleanup();
   });
@@ -2151,11 +2191,12 @@ describe("receiving setup actual React DOM with injected transport", () => {
       f.request.mockImplementation(async (path, options) =>
         path === "/v1/me" ? fresh : options ? proof : { context: available },
       );
-      await submitPassword(f.container);
+      await nominate(f.container);
       expect(f.owner.getSnapshot().sessionEpoch).toBeNull();
-      expect(f.container.querySelector('input[name="password"]')).toBeNull();
-      expect(f.container.textContent).not.toContain(
-        "Senha confirmada para esta finalidade",
+      expect(nominationTrigger(f.container)).toBeUndefined();
+      expect(dialogPassword()).toBeNull();
+      expect(document.body.innerHTML).not.toContain(
+        proof.reauthenticationToken,
       );
       expect(posts(f.request, "/nomination")).toHaveLength(0);
       f.cleanup();
@@ -2163,8 +2204,7 @@ describe("receiving setup actual React DOM with injected transport", () => {
   );
   it("uses authoritative PENDING after a real React remount without creating a replacement operation", async () => {
     const f = await mountedFixture();
-    await submitPassword(f.container);
-    await confirmNomination(f.container);
+    await nominate(f.container);
     const original = posts(f.request, "/receiving/nomination")[0]?.[1]?.body;
     await act(async () => {
       f.entry.root.unmount();
