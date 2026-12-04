@@ -7,7 +7,9 @@ import {
   getGiftCardCetBasisPoints,
   getGiftTariff,
   getGiftTariffTier,
+  isScheduledTariffVersion,
   LEGACY_TARIFF_VERSIONS,
+  SETTLEMENT_DAYS_TARIFF_VERSIONS,
 } from "./giftTariffs";
 import {
   addCivilDays,
@@ -29,16 +31,40 @@ export interface GiftV2Schedule {
 
 export interface GiftV2AnticipationSchedule {
   readonly pricedOn: string;
-  /** D+2 settlement days: when the couple receives the anticipation. */
+  /**
+   * Start of the priced window: the earliest plausible anticipation (D+1
+   * settlement day; D+2 on a settlement-days version).
+   */
   readonly anticipatedOn: string;
-  /** Installment i is due on the next settlement day from D + 30·i. */
+  /**
+   * End of the priced window per installment: one settlement day after the
+   * next settlement day from D + 30·i (that day itself on a settlement-days
+   * version).
+   */
   readonly dueOn: readonly string[];
-  /** Effective days per installment: max(real days, 30·i − 2). */
+  /**
+   * Effective days per installment: the window, floored at the
+   * settlement-days prediction (itself floored at 30·i − 2).
+   */
   readonly anticipationDays: readonly number[];
 }
 
-/** Settlement days between the capture and the automatic anticipation. */
+/**
+ * Settlement days between the capture and the automatic anticipation, as
+ * predicted by the settlement-days versions.
+ */
 export const GIFT_ANTICIPATION_SETTLEMENT_DAYS = 2;
+
+/**
+ * Worst-case window buffer of the current version, frozen with it. Pagar.me
+ * anticipated a real charge on D+2 although the recipient is set to D+1, and
+ * charged one day more than predicted on a 2x installment (a municipal
+ * holiday or a cutoff the calendar does not know). The window therefore
+ * starts on the configured D+1 and ends one settlement day after the
+ * predicted due date: at least 2 days above the prediction per installment.
+ */
+export const GIFT_WORST_CASE_ANTICIPATION_SETTLEMENT_DAYS = 1;
+export const GIFT_WORST_CASE_DUE_EXTRA_SETTLEMENT_DAYS = 1;
 
 export interface GiftV2Quote {
   method: GiftV2PaymentMethod;
@@ -75,15 +101,15 @@ function referenceAnticipationDays(installment: number): number {
 }
 
 /**
- * Per-installment anticipation schedule of a card purchase priced on
- * `pricedOn`. Days are floored at the reference 30·i − 2 so a calendar error
- * can only price higher, never short the couple.
+ * Predicted schedule of the settlement-days versions: anticipated on D+2
+ * settlement days, installment i due on the next settlement day from
+ * D + 30·i, days floored at the reference 30·i − 2 so a calendar error can
+ * only price higher, never short the couple.
  */
-export function getGiftV2AnticipationSchedule(
+function settlementDaysSchedule(
   pricedOn: string,
   installmentCount: number,
 ): GiftV2AnticipationSchedule {
-  assertCardInstallmentCount(installmentCount);
   const anticipatedOn = addSettlementDays(
     pricedOn,
     GIFT_ANTICIPATION_SETTLEMENT_DAYS,
@@ -103,14 +129,51 @@ export function getGiftV2AnticipationSchedule(
   return { pricedOn, anticipatedOn, dueOn, anticipationDays };
 }
 
+/**
+ * Per-installment anticipation schedule of a card purchase priced on
+ * `pricedOn` under `tariffVersion`. The current version prices the
+ * worst-case window (`GIFT_WORST_CASE_*`), floored at the settlement-days
+ * prediction; a settlement-days version keeps its predicted schedule. A
+ * legacy version has no schedule.
+ */
+export function getGiftV2AnticipationSchedule(
+  pricedOn: string,
+  installmentCount: number,
+  tariffVersion: string = GIFT_PLATFORM_TARIFFS.version,
+): GiftV2AnticipationSchedule {
+  assertCardInstallmentCount(installmentCount);
+  if (isLegacyTariff(tariffVersion))
+    throw new RangeError("Legacy gift tariff has no settlement schedule");
+  const predicted = settlementDaysSchedule(pricedOn, installmentCount);
+  if (SETTLEMENT_DAYS_TARIFF_VERSIONS.includes(tariffVersion)) return predicted;
+  const anticipatedOn = addSettlementDays(
+    pricedOn,
+    GIFT_WORST_CASE_ANTICIPATION_SETTLEMENT_DAYS,
+  );
+  const dueOn = predicted.dueOn.map((due) =>
+    addSettlementDays(due, GIFT_WORST_CASE_DUE_EXTRA_SETTLEMENT_DAYS),
+  );
+  const anticipationDays = dueOn.map((due, index) =>
+    Math.max(
+      civilDaysBetween(anticipatedOn, due),
+      predicted.anticipationDays[index],
+    ),
+  );
+  return { pricedOn, anticipatedOn, dueOn, anticipationDays };
+}
+
 /** Effective `days_i`: the schedule's, or the reference 30·i − 2. */
 function anticipationDaysOf(
   installmentCount: number,
   schedule: GiftV2Schedule | undefined,
+  tariffVersion: string,
 ): readonly number[] {
   return schedule
-    ? getGiftV2AnticipationSchedule(schedule.pricedOn, installmentCount)
-        .anticipationDays
+    ? getGiftV2AnticipationSchedule(
+        schedule.pricedOn,
+        installmentCount,
+        tariffVersion,
+      ).anticipationDays
     : Array.from({ length: installmentCount }, (_, index) =>
         referenceAnticipationDays(index + 1),
       );
@@ -120,12 +183,14 @@ function anticipationDaysOf(
 function anticipationDayTotals(
   installmentCount: number,
   schedule: GiftV2Schedule | undefined,
+  tariffVersion: string,
 ) {
   let reference = 0n;
   let days = 0n;
   for (const [index, day] of anticipationDaysOf(
     installmentCount,
     schedule,
+    tariffVersion,
   ).entries()) {
     reference += BigInt(referenceAnticipationDays(index + 1));
     days += BigInt(day);
@@ -222,7 +287,7 @@ export function modelCardSettlementNets(
  */
 function isLegacyTariff(tariffVersion: string): boolean {
   if (LEGACY_TARIFF_VERSIONS.includes(tariffVersion)) return true;
-  if (tariffVersion !== GIFT_PLATFORM_TARIFFS.version)
+  if (!isScheduledTariffVersion(tariffVersion))
     throw new RangeError("Unknown gift tariff version");
   return false;
 }
@@ -284,6 +349,7 @@ function grossUpRate(
   method: GiftV2PaymentMethod,
   installmentCount: number,
   schedule: GiftV2Schedule | undefined,
+  tariffVersion: string,
 ): { rate: bigint; denominator: bigint } {
   if (method === "PIX")
     return {
@@ -291,7 +357,11 @@ function grossUpRate(
       denominator: BASIS,
     };
   const n = BigInt(installmentCount);
-  const { extraDays } = anticipationDayTotals(installmentCount, schedule);
+  const { extraDays } = anticipationDayTotals(
+    installmentCount,
+    schedule,
+    tariffVersion,
+  );
   const mdr = BigInt(
     getGiftTariff(getGiftTariffTier(method, installmentCount)).mdrBasisPoints,
   );
@@ -332,7 +402,12 @@ export function getGiftV2TotalCents(
   if (legacy) schedule = undefined;
   const commissionCents = getGiftCommissionCents(nominalCents);
   const base = BigInt(nominalCents + commissionCents + fixedCents(method));
-  const { rate, denominator } = grossUpRate(method, installmentCount, schedule);
+  const { rate, denominator } = grossUpRate(
+    method,
+    installmentCount,
+    schedule,
+    tariffVersion,
+  );
   const closedForm = toCents(ceilDiv(base * denominator, denominator - rate));
   if (method === "PIX" || legacy) return closedForm;
   const coupleSplitCents = getGiftV2CoupleSplitCents(
@@ -340,8 +415,9 @@ export function getGiftV2TotalCents(
     method,
     installmentCount,
     schedule,
+    tariffVersion,
   );
-  const days = anticipationDaysOf(installmentCount, schedule);
+  const days = anticipationDaysOf(installmentCount, schedule, tariffVersion);
   for (
     let total = Math.max(closedForm, coupleSplitCents);
     total <= closedForm + totalGuardLimit(installmentCount, closedForm);
@@ -357,9 +433,9 @@ export function getGiftV2TotalCents(
 
 /**
  * Couple split C. Pix is never anticipated, so C = V. On card, closed form
- * C = ceil(V / (1 − ANT[n])) with ANT[n] = m · Σdays_i / (30·n): installment
- * i is anticipated from its due date to D+2 (without a schedule,
- * days_i = 30·i − 2). Rounding guard: C then rises cent by cent until the
+ * C = ceil(V / (1 − ANT[n])) with ANT[n] = m · Σdays_i / (30·n), days_i
+ * from the version's schedule (`getGiftV2AnticipationSchedule`; without a
+ * schedule, days_i = 30·i − 2). Rounding guard: C then rises cent by cent until the
  * couple nets V with each installment's anticipation fee rounded up, under
  * either remainder convention (`modelCardSettlementNets`).
  */
@@ -376,7 +452,11 @@ export function getGiftV2CoupleSplitCents(
   if (legacy) schedule = undefined;
   if (method === "PIX") return nominalCents;
   const n = BigInt(installmentCount);
-  const { days } = anticipationDayTotals(installmentCount, schedule);
+  const { days } = anticipationDayTotals(
+    installmentCount,
+    schedule,
+    tariffVersion,
+  );
   // ANT = m · days / (10000 · 30 · n)
   const denominator = BASIS * 30n * n;
   const anticipation =
@@ -385,7 +465,11 @@ export function getGiftV2CoupleSplitCents(
     ceilDiv(BigInt(nominalCents) * denominator, denominator - anticipation),
   );
   if (legacy) return closedForm;
-  const perInstallmentDays = anticipationDaysOf(installmentCount, schedule);
+  const perInstallmentDays = anticipationDaysOf(
+    installmentCount,
+    schedule,
+    tariffVersion,
+  );
   for (
     let couple = closedForm;
     couple <= closedForm + installmentCount + 5;
@@ -418,7 +502,7 @@ export function couplesSplitAmountCents(
 
 /**
  * Prices a gift. Card prices follow the settlement schedule of `pricedOn`
- * when given; without it they use the reference schedule (30·i − 2 days),
+ * under `tariffVersion` when given; without it they use the reference schedule (30·i − 2 days),
  * the minimum card price shown on previews. Pix ignores the schedule.
  * `tariffVersion` re-prices a frozen quote: legacy versions use the closed
  * form on the reference schedule, without the rounding guard.
@@ -458,6 +542,7 @@ export function quoteGiftV2(
       method,
       installmentCount,
       undefined,
+      tariffVersion,
     );
     platformNetCents =
       totalCents -
@@ -468,7 +553,7 @@ export function quoteGiftV2(
     platformNetCents = modelCardSettlementNets(
       totalCents,
       coupleSplitCents,
-      anticipationDaysOf(installmentCount, cardSchedule),
+      anticipationDaysOf(installmentCount, cardSchedule, tariffVersion),
     ).platformNetCents;
   const offered =
     nominalCents > 0 &&
