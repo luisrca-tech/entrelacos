@@ -1,22 +1,32 @@
-import type { SiteAccess, WithdrawalIntent } from "@entrelacos/contracts";
+import type {
+  SiteAccess,
+  WithdrawalIntent,
+  WithdrawalNotReceivedReport,
+} from "@entrelacos/contracts";
 import { showSandboxNotice } from "@entrelacos/ui";
 import { RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { supportWhatsAppUrl } from "../lib/supportContact";
 import { canReadFinancialOverview } from "./financialOverview";
 import { LoadMoreButton } from "./LoadMoreButton";
 import {
   readyCard,
   readyCardTitle,
   readyQuietButton,
+  receivingLink,
   ToneBadge,
   type ToneName,
 } from "./receivingUi";
+import { useSupportSite } from "./SupportLink";
 import {
   WithdrawalResultDetail,
   withdrawalResultCopy,
 } from "./WithdrawalResultNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
-import { withdrawalDispatchLine } from "./withdrawalDispatchCopy";
+import {
+  withdrawalDispatchCopy,
+  withdrawalDispatchNotice,
+} from "./withdrawalDispatchCopy";
 import { withdrawalFlowCopy } from "./withdrawalFlowCopy";
 import type { WithdrawalHistoryResult } from "./withdrawalHistory";
 import { parseWithdrawalHistory } from "./withdrawalHistory";
@@ -71,18 +81,110 @@ export function WithdrawalStateBadge({
   return <ToneBadge tone={tone}>{label}</ToneBadge>;
 }
 
+type ReportNotReceived = (
+  withdrawalId: string,
+) => Promise<WithdrawalNotReceivedReport>;
+
+const noticeLink = `${receivingLink} cursor-pointer border-0 bg-transparent p-0 text-[13px] disabled:cursor-wait disabled:opacity-60`;
+
+/**
+ * The one line under a late withdrawal, outside the record's summary so its
+ * action never toggles the details: "Não recebi" until the couple tells the
+ * team, then the day they did and a WhatsApp link with the same data.
+ */
+function LateNotice({
+  withdrawal,
+  reported,
+  onReport,
+}: {
+  withdrawal: WithdrawalIntent;
+  reported: { on: string; report: WithdrawalNotReceivedReport } | null;
+  onReport?: () => Promise<void>;
+}) {
+  const site = useSupportSite();
+  const [state, setState] = useState<"idle" | "sending" | "failed">("idle");
+  if (reported) {
+    const { on, report } = reported;
+    return (
+      <p className="m-0 mt-0.5 text-[13px] text-admin-text-secondary">
+        {withdrawalDispatchCopy.reported(on)}{" "}
+        <a
+          href={supportWhatsAppUrl(site, {
+            topic: "withdrawal_not_received",
+            withdrawal: {
+              netCents: withdrawal.netCents,
+              requestedAt: new Date(withdrawal.createdAt),
+              transferReference: report.transferReference,
+            },
+          })}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={noticeLink}
+        >
+          {withdrawalDispatchCopy.whatsApp}
+        </a>
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="m-0 mt-0.5 text-[13px] text-admin-text-secondary">
+        {withdrawalDispatchCopy.late}
+        {onReport && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className={noticeLink}
+              disabled={state === "sending"}
+              aria-busy={state === "sending" || undefined}
+              onClick={async () => {
+                setState("sending");
+                try {
+                  await onReport();
+                  setState("idle");
+                } catch {
+                  setState("failed");
+                }
+              }}
+            >
+              {withdrawalDispatchCopy.notReceived}
+            </button>
+          </>
+        )}
+      </p>
+      {state === "failed" && (
+        <p role="alert" className="m-0 mt-1 text-[13px] text-admin-danger-text">
+          {withdrawalDispatchCopy.reportFailed}
+        </p>
+      )}
+    </>
+  );
+}
+
 function WithdrawalRecord({
   withdrawal,
   now,
+  onReportNotReceived,
 }: {
   withdrawal: WithdrawalIntent;
   now: number;
+  onReportNotReceived?: ReportNotReceived;
 }) {
   const result = withdrawalResultCopy(withdrawal);
+  // The answer of a click, until the next history read carries it.
+  const [reported, setReported] = useState<WithdrawalNotReceivedReport>();
+  const report = withdrawal.notReceivedReport ?? reported;
+  const notice = withdrawalDispatchNotice(
+    { ...withdrawal, notReceivedReport: report },
+    now,
+  );
   const dispatch =
     withdrawal.state === "UNKNOWN"
       ? withdrawalFlowCopy.waitVerification
-      : withdrawalDispatchLine(withdrawal, now);
+      : notice?.kind === "text"
+        ? notice.text
+        : null;
   return (
     <li className="border-t border-admin-subtle px-6 py-4 [@media(max-width:760px)]:px-5">
       <details className="group">
@@ -171,6 +273,20 @@ function WithdrawalRecord({
           )}
         </div>
       </details>
+      {(notice?.kind === "late" || notice?.kind === "reported") && (
+        <LateNotice
+          withdrawal={withdrawal}
+          reported={
+            notice.kind === "reported" && report
+              ? { on: notice.reportedOn, report }
+              : null
+          }
+          onReport={
+            onReportNotReceived &&
+            (async () => setReported(await onReportNotReceived(withdrawal.id)))
+          }
+        />
+      )}
     </li>
   );
 }
@@ -236,6 +352,7 @@ export function WithdrawalHistoryView({
   loadingMore,
   pageError,
   now = Date.now,
+  onReportNotReceived,
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -246,6 +363,8 @@ export function WithdrawalHistoryView({
   pageError?: boolean;
   /** Clock for the dispatch forecast; read once per render. */
   now?: () => number;
+  /** "Não recebi" on a late withdrawal; absent for read-only viewers. */
+  onReportNotReceived?: ReportNotReceived;
 }) {
   const { authorized, withdrawals, invalid } = readWithdrawals(
     siteId,
@@ -289,6 +408,7 @@ export function WithdrawalHistoryView({
               key={withdrawal.id}
               withdrawal={withdrawal}
               now={renderedAt}
+              onReportNotReceived={onReportNotReceived}
             />
           ))}
         </ul>

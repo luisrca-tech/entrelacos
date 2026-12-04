@@ -48,6 +48,7 @@ import {
   WithdrawalHistoryView,
 } from "./WithdrawalHistoryView";
 import { WithdrawalSetup } from "./WithdrawalSetup";
+import { reportWithdrawalNotReceived } from "./withdrawalClient";
 import {
   loadWithdrawalHistory,
   type WithdrawalHistoryResult,
@@ -381,6 +382,12 @@ export function FinanceSection({
         onLoadMore={loadMoreHistory}
         loadingMore={nextHistoryState === "loading"}
         pageError={nextHistoryState === "error"}
+        onReportNotReceived={
+          access?.membershipRole === "SITE_ADMIN"
+            ? (withdrawalId) =>
+                reportWithdrawalNotReceived(siteId, withdrawalId)
+            : undefined
+        }
       />
     </div>
   );

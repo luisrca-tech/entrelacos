@@ -3,6 +3,7 @@ import {
   formatDispatchDate,
   withdrawalDispatchCopy,
   withdrawalDispatchLine,
+  withdrawalDispatchNotice,
 } from "./withdrawalDispatchCopy";
 
 const at = (iso: string) => Date.parse(iso);
@@ -77,4 +78,64 @@ describe("withdrawal dispatch copy", () => {
       ),
     ).toBeNull();
   });
+});
+
+describe("withdrawal dispatch notice", () => {
+  // Requested Friday 04/12 09:00 in São Paulo: forecast Friday, late Monday
+  // 07/12 10:00 (13:00 UTC).
+  const processing = {
+    state: "PROCESSING" as const,
+    createdAt: "2026-12-04T12:00:00.000Z",
+  };
+
+  it("keeps the forecast line within the deadline", () => {
+    expect(
+      withdrawalDispatchNotice(processing, at("2026-12-04T15:00:00Z")),
+    ).toEqual({ kind: "text", text: "Previsão de envio: sexta, 04/12" });
+    expect(
+      withdrawalDispatchNotice(processing, at("2026-12-07T12:59:59.999Z")),
+    ).toEqual({ kind: "text", text: withdrawalDispatchCopy.sentToBank });
+  });
+
+  it("offers the not-received report from the late threshold on", () => {
+    expect(
+      withdrawalDispatchNotice(processing, at("2026-12-07T13:00:00Z")),
+    ).toEqual({ kind: "late" });
+    expect(withdrawalDispatchCopy.late).toBe(
+      "O banco pode já ter creditado; a confirmação às vezes atrasa.",
+    );
+    expect(withdrawalDispatchCopy.notReceived).toBe("Não recebi");
+  });
+
+  it("states the day the team was told, from the stored report", () => {
+    expect(
+      withdrawalDispatchNotice(
+        {
+          ...processing,
+          notReceivedReport: {
+            // 07/12 23:30 in São Paulo is already 08/12 in UTC.
+            reportedAt: "2026-12-08T02:30:00.000Z",
+            transferReference: "544417786",
+          },
+        },
+        at("2026-12-09T13:00:00Z"),
+      ),
+    ).toEqual({ kind: "reported", reportedOn: "07/12" });
+    expect(withdrawalDispatchCopy.reported("07/12")).toBe(
+      "Avisamos nossa equipe em 07/12.",
+    );
+    expect(withdrawalDispatchCopy.whatsApp).toBe("Falar no WhatsApp");
+  });
+
+  it.each(["COMPLETED", "FAILED", "CANCELLED", "UNKNOWN"] as const)(
+    "shows nothing once the withdrawal is %s",
+    (state) => {
+      expect(
+        withdrawalDispatchNotice(
+          { ...processing, state },
+          at("2026-12-09T13:00:00Z"),
+        ),
+      ).toBeNull();
+    },
+  );
 });

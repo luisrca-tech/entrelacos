@@ -28,10 +28,24 @@ export type AnticipationPendingGift = {
   reference: string;
 };
 
-/** A topic that carries the context support needs to act on one gift. */
+/**
+ * A withdrawal still processing that the couple says has not arrived. Only
+ * these fields reach the message: never bank, branch, account, CPF/CNPJ or
+ * holder name.
+ */
+export type NotReceivedWithdrawal = {
+  /** What the couple expects in their account. */
+  netCents: number;
+  requestedAt: Date;
+  /** The Pagar.me transfer id, when the provider returned one. */
+  transferReference: string | null;
+};
+
+/** A topic that carries the context support needs to act on one record. */
 export type SupportRequest =
   | SupportTopic
-  | { topic: "anticipation_pending"; gift: AnticipationPendingGift };
+  | { topic: "anticipation_pending"; gift: AnticipationPendingGift }
+  | { topic: "withdrawal_not_received"; withdrawal: NotReceivedWithdrawal };
 
 const amount = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -70,6 +84,23 @@ function anticipationPendingMessage(
   return `Olá! ${who} O presente "${gift.name}", de ${amount.format(gift.netCents / 100).replace(/\s/g, " ")}, pago em ${paidDate.format(gift.paidAt)}, não foi antecipado no prazo${releaseStatus(gift)}. Podem verificar? Referência: ${gift.reference}`;
 }
 
+const dayMonth = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+});
+
+function withdrawalNotReceivedMessage(
+  site: string | null,
+  withdrawal: NotReceivedWithdrawal,
+): string {
+  const who = site ? ` Sou do site ${site}.` : "";
+  const transfer = withdrawal.transferReference
+    ? ` (transferência ${withdrawal.transferReference})`
+    : "";
+  return `Olá!${who} Meu saque de ${amount.format(withdrawal.netCents / 100).replace(/\s/g, " ")}, pedido em ${dayMonth.format(withdrawal.requestedAt)}${transfer}, ainda não chegou na minha conta.`;
+}
+
 const topicMessages: Record<
   SupportTopic,
   { withSite: (label: string) => string; withoutSite: string }
@@ -105,8 +136,11 @@ export function supportMessage(
   const name = site?.displayName?.trim();
   const host = site && name ? liveSiteHost(site) : null;
   const label = name ? (host ? `${name} (${host})` : name) : null;
+  // The site name alone: the transfer already identifies the account.
   if (typeof request !== "string")
-    return anticipationPendingMessage(label, request.gift);
+    return request.topic === "withdrawal_not_received"
+      ? withdrawalNotReceivedMessage(name || null, request.withdrawal)
+      : anticipationPendingMessage(label, request.gift);
   const messages = topicMessages[request];
   return label ? messages.withSite(label) : messages.withoutSite;
 }
