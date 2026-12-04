@@ -17,6 +17,7 @@ import {
 } from "./WithdrawalResultNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
 import { withdrawalDispatchLine } from "./withdrawalDispatchCopy";
+import { withdrawalFlowCopy } from "./withdrawalFlowCopy";
 import type { WithdrawalHistoryResult } from "./withdrawalHistory";
 import { parseWithdrawalHistory } from "./withdrawalHistory";
 
@@ -78,7 +79,10 @@ function WithdrawalRecord({
   now: number;
 }) {
   const result = withdrawalResultCopy(withdrawal);
-  const dispatch = withdrawalDispatchLine(withdrawal, now);
+  const dispatch =
+    withdrawal.state === "UNKNOWN"
+      ? withdrawalFlowCopy.waitVerification
+      : withdrawalDispatchLine(withdrawal, now);
   return (
     <li className="border-t border-admin-subtle px-6 py-4 [@media(max-width:760px)]:px-5">
       <details className="group">

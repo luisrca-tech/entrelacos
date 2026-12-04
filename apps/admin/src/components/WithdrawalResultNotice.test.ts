@@ -58,7 +58,7 @@ describe("withdrawal result copy", () => {
         netCents: 1630,
       })?.detail,
     ).toBe(
-      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me. Voltaram R$\u00a016,30 para o saldo disponível.",
+      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar. Voltaram R$\u00a016,30 para o saldo disponível.",
     );
   });
 

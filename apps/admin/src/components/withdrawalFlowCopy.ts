@@ -10,8 +10,19 @@ export const withdrawalFlowCopy = {
   recoverCheck: "Confirmo que quero retomar este saque.",
   confirm: "Confirmar saque",
   recover: "Retomar saque",
-  confirmed: (net: string, destination: string, forecast: string) =>
-    `Saque solicitado: ${net} para ${destination}. Previsão de envio: ${forecast}.`,
+  confirmed: (net: string, destination: string, forecast: string | null) =>
+    `Saque solicitado: ${net} para ${destination}.${forecast ? ` Previsão de envio: ${forecast}.` : ""}`,
+  completed: (net: string, destination: string) =>
+    `Saque concluído: ${net} para ${destination}.`,
+  cancelled: "Saque cancelado.",
+  failed: "Saque não concluído.",
+  anyAccount: "a conta cadastrada",
+  passwordNeeded: "Confirme a senha para continuar.",
+  checkNeeded: "Marque “Confirmo este saque.” para continuar.",
+  changeAmount: "Mudar o valor",
+  restartExpired: "Fazer nova prévia",
+  // History: the one pending state where the couple must wait.
+  waitVerification: "Aguarde a verificação antes de pedir outro saque.",
   afterConfirmed:
     "Acompanhe em Histórico de saques. Um novo saque é outra transferência, com outra tarifa.",
   // The request may or may not have reached the bank: the same request is

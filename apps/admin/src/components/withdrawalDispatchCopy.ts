@@ -27,6 +27,15 @@ export function formatDispatchDate(date: string): string {
 const forecast = (date: string) =>
   `Previsão de envio: ${formatDispatchDate(date)}`;
 
+/** "sexta, 04/12" for a request instant, or null when it is unreadable. */
+export function dispatchForecastLabel(requestedAt: string): string | null {
+  try {
+    return formatDispatchDate(withdrawalDispatchDate(requestedAt));
+  } catch {
+    return null;
+  }
+}
+
 export const withdrawalDispatchCopy = {
   beforeConfirm: (requestedAt: number) =>
     `Saques pedidos até as ${WITHDRAWAL_DISPATCH_CUTOFF_HOUR}h (horário de Brasília) em dias úteis são enviados no mesmo dia. Depois disso, no próximo dia útil. ${forecast(withdrawalDispatchDate(new Date(requestedAt)))}.`,

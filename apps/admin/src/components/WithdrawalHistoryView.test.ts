@@ -185,20 +185,20 @@ describe("withdrawal history view", () => {
     [
       "FAILED",
       "PROVIDER_FAILED",
-      "A Pagar.me não concluiu a transferência.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
+      "A transferência não foi concluída.",
+      "Problema do nosso lado, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
     ],
     [
       "CANCELLED",
       "PROVIDER_CANCELLED",
       "A transferência foi cancelada.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
+      "Problema do nosso lado, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
     ],
     [
       "FAILED",
       "PROVIDER_REJECTED",
-      "A Pagar.me recusou o pedido de transferência.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Nada foi debitado do seu saldo.",
+      "O pedido de transferência foi recusado.",
+      "Problema do nosso lado, não nos seus dados — vamos verificar. Nada foi debitado do seu saldo.",
     ],
   ] as const)(
     "tells the couple %s/%s is on our side",
@@ -224,7 +224,7 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("O banco recusou a transferência.");
     expect(html).toContain(
-      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida.",
+      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida.",
     );
     expect(html).not.toContain("não nos seus dados");
   });
@@ -241,9 +241,7 @@ describe("withdrawal history view", () => {
       ],
     });
 
-    expect(html).toContain(
-      "A Pagar.me ainda não liberou esse valor para saque.",
-    );
+    expect(html).toContain("Esse valor ainda não foi liberado para saque.");
     expect(html).toContain(
       "Não houve problema nos seus dados. Nada foi debitado do seu saldo. Tente de novo mais tarde.",
     );
@@ -499,6 +497,10 @@ describe("dispatch forecast in the history", () => {
     expect(html).toMatch(/">Em verificação</);
     expect(html).toMatch(/">Solicitado</);
     expect(text(html)).not.toContain("Previsão de envio");
+    // The one case where the couple must wait, said under the date.
+    expect(text(html)).toContain(
+      "Aguarde a verificação antes de pedir outro saque.",
+    );
   });
 
   it("shows no forecast for completed or failed withdrawals", () => {

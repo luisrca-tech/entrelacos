@@ -14,11 +14,10 @@ const summaries: Record<WithdrawalFailureReason, string> = {
   DESTINATION_HOLDER_MISMATCH:
     "O banco recusou a transferência: a conta de destino não está no CPF ou CNPJ de quem recebe.",
   BANK_REJECTED: "O banco recusou a transferência.",
-  PROVIDER_FAILED: "A Pagar.me não concluiu a transferência.",
+  PROVIDER_FAILED: "A transferência não foi concluída.",
   PROVIDER_CANCELLED: "A transferência foi cancelada.",
-  PROVIDER_BALANCE_UNAVAILABLE:
-    "A Pagar.me ainda não liberou esse valor para saque.",
-  PROVIDER_REJECTED: "A Pagar.me recusou o pedido de transferência.",
+  PROVIDER_BALANCE_UNAVAILABLE: "Esse valor ainda não foi liberado para saque.",
+  PROVIDER_REJECTED: "O pedido de transferência foi recusado.",
   NOT_SENT: "O saque não foi enviado.",
 };
 
@@ -69,7 +68,7 @@ const checking =
  */
 const sides: Partial<Record<WithdrawalFailureReason, string>> = {
   BANK_REJECTED:
-    "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me.",
+    "Não conseguimos identificar o motivo informado pelo banco; vamos verificar.",
   PROVIDER_BALANCE_UNAVAILABLE: "Não houve problema nos seus dados.",
   NOT_SENT: "Não houve problema nos seus dados; você pode solicitar de novo.",
 };
@@ -110,7 +109,7 @@ export function withdrawalResultCopy(
     sides[reason] ??
     (outcome.attribution === "COUPLE"
       ? "Precisa de ajuste nos seus dados bancários."
-      : "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar.");
+      : "Problema do nosso lado, não nos seus dados — vamos verificar.");
   const balance = neverDebited.has(reason)
     ? nothingDebited
     : bankRefused.has(reason)
