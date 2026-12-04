@@ -3,6 +3,7 @@ import type { SiteAccess, WithdrawalIntent } from "@entrelacos/contracts";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "../lib/apiClient";
 import { WithdrawalHistoryView } from "./WithdrawalHistoryView";
 
 const access: SiteAccess = {
@@ -51,6 +52,7 @@ afterEach(async () => {
 
 async function renderLate(
   onReportNotReceived: (id: string) => Promise<unknown>,
+  onRefresh?: () => void,
 ) {
   await act(async () =>
     root.render(
@@ -60,6 +62,7 @@ async function renderLate(
         result: { status: "ready", withdrawals: [withdrawal] },
         now: () => Date.parse("2026-12-07T13:00:00Z"),
         onReportNotReceived: onReportNotReceived as never,
+        onRefresh,
       }),
     ),
   );
@@ -99,3 +102,19 @@ it("keeps the action and says so when the report fails", async () => {
   );
   expect(notReceived().disabled).toBe(false);
 });
+
+it.each([404, 409])(
+  "reloads the history when the server answers %i instead of asking to retry",
+  async (status) => {
+    const refresh = vi.fn();
+    await renderLate(
+      vi
+        .fn()
+        .mockRejectedValue(new ApiError(status, "WITHDRAWAL_NOT_PROCESSING")),
+      refresh,
+    );
+    await act(async () => notReceived().click());
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  },
+);

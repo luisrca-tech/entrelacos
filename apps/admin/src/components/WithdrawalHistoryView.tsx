@@ -6,6 +6,7 @@ import type {
 import { showSandboxNotice } from "@entrelacos/ui";
 import { RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { ApiError } from "../lib/apiClient";
 import { supportWhatsAppUrl } from "../lib/supportContact";
 import { canReadFinancialOverview } from "./financialOverview";
 import { LoadMoreButton } from "./LoadMoreButton";
@@ -85,7 +86,7 @@ type ReportNotReceived = (
   withdrawalId: string,
 ) => Promise<WithdrawalNotReceivedReport>;
 
-const noticeLink = `${receivingLink} cursor-pointer border-0 bg-transparent p-0 text-[13px] disabled:cursor-wait disabled:opacity-60`;
+const noticeLink = `${receivingLink} cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 text-[13px] disabled:cursor-wait disabled:opacity-60`;
 
 /**
  * The one line under a late withdrawal, outside the record's summary so its
@@ -96,17 +97,20 @@ function LateNotice({
   withdrawal,
   reported,
   onReport,
+  onStale,
 }: {
   withdrawal: WithdrawalIntent;
   reported: { on: string; report: WithdrawalNotReceivedReport } | null;
   onReport?: () => Promise<void>;
+  /** Reads the history again when the withdrawal changed under the click. */
+  onStale?: () => void;
 }) {
   const site = useSupportSite();
   const [state, setState] = useState<"idle" | "sending" | "failed">("idle");
   if (reported) {
     const { on, report } = reported;
     return (
-      <p className="m-0 mt-0.5 text-[13px] text-admin-text-secondary">
+      <p className="m-0 mt-1 text-[13px] text-admin-text-secondary">
         {withdrawalDispatchCopy.reported(on)}{" "}
         <a
           href={supportWhatsAppUrl(site, {
@@ -128,7 +132,7 @@ function LateNotice({
   }
   return (
     <>
-      <p className="m-0 mt-0.5 text-[13px] text-admin-text-secondary">
+      <p className="m-0 mt-1 text-[13px] text-admin-text-secondary">
         {withdrawalDispatchCopy.late}
         {onReport && (
           <>
@@ -143,8 +147,17 @@ function LateNotice({
                 try {
                   await onReport();
                   setState("idle");
-                } catch {
-                  setState("failed");
+                } catch (error) {
+                  // Settled meanwhile, or not late by the server clock:
+                  // retrying cannot help, the fresh history can.
+                  if (
+                    onStale &&
+                    error instanceof ApiError &&
+                    (error.status === 404 || error.status === 409)
+                  ) {
+                    setState("idle");
+                    onStale();
+                  } else setState("failed");
                 }
               }}
             >
@@ -166,10 +179,12 @@ function WithdrawalRecord({
   withdrawal,
   now,
   onReportNotReceived,
+  onRefresh,
 }: {
   withdrawal: WithdrawalIntent;
   now: number;
   onReportNotReceived?: ReportNotReceived;
+  onRefresh?: () => void;
 }) {
   const result = withdrawalResultCopy(withdrawal);
   // The answer of a click, until the next history read carries it.
@@ -285,6 +300,7 @@ function WithdrawalRecord({
             onReportNotReceived &&
             (async () => setReported(await onReportNotReceived(withdrawal.id)))
           }
+          onStale={onRefresh}
         />
       )}
     </li>
@@ -409,6 +425,7 @@ export function WithdrawalHistoryView({
               withdrawal={withdrawal}
               now={renderedAt}
               onReportNotReceived={onReportNotReceived}
+              onRefresh={onRefresh}
             />
           ))}
         </ul>
