@@ -116,7 +116,8 @@ export interface WithdrawalReservationLockedState {
   currentSession: FinancialActor | null;
   context: WithdrawalReservationContext | null;
   existingReservation: WithdrawalReservationRecord | null;
-  // Authoritative SUM of HELD commitments, including UNKNOWN, under account lock.
+  // Authoritative SUM, under account lock, of the HELD commitments the observed
+  // balance does not reflect yet (withdrawalBalanceHolds), including UNKNOWN.
   heldCents: bigint | null;
   unresolvedFinancialEventCount: number | null;
   // Authoritative account-locked count of completed withdrawals/debits at or
@@ -143,6 +144,13 @@ export interface WithdrawalReservationRepository {
     currentAuthorization: WithdrawalReservationCurrentAuthorization,
     confirmation?: WithdrawalConfirmationReference,
   ): Promise<WithdrawalReservationRecord>;
+  // The same SUM as the locked `heldCents`, read before the lock so a request
+  // the locked check would refuse fails early with the same answer. The locked
+  // SUM stays authoritative.
+  readOutstandingHoldCents?(
+    scope: Pick<WithdrawalFeeScope, "siteId" | "accountId" | "environment">,
+    balanceObservedAt: string,
+  ): Promise<bigint>;
   readRequest?(
     attempt: WithdrawalRequestReadAttempt,
   ): Promise<WithdrawalRequestStatus>;
@@ -1244,6 +1252,8 @@ export function createWithdrawalReservationService(
     const readRequest = options.repository.readRequest?.bind(
       options.repository,
     );
+    const readOutstandingHoldCents =
+      options.repository.readOutstandingHoldCents?.bind(options.repository);
     const readContext = options.repository.readContext?.bind(
       options.repository,
     );
@@ -1697,7 +1707,24 @@ export function createWithdrawalReservationService(
               created,
               freshnessMs,
             );
-            if (balance.balanceCents < input.amountCents)
+            // The balance minus the holds it does not reflect yet: the same
+            // rule and figure the locked check applies.
+            if (!readOutstandingHoldCents)
+              return deny("WITHDRAWAL_UNAVAILABLE");
+            const outstanding = await readOutstandingHoldCents(
+              {
+                siteId: scope.siteId,
+                accountId: scope.accountId,
+                environment: scope.environment,
+              },
+              balance.observedAt,
+            );
+            if (typeof outstanding !== "bigint" || outstanding < 0n)
+              return deny("WITHDRAWAL_UNAVAILABLE");
+            if (
+              BigInt(balance.balanceCents) - outstanding <
+              BigInt(input.amountCents)
+            )
               return deny("INSUFFICIENT_FUNDS", 409);
             const createdAt = new Date(created).toISOString();
             const intent: WithdrawalIntent = {

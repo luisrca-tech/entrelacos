@@ -51,6 +51,7 @@ import {
   type ReceivingTransaction,
 } from "./receivingRepository";
 import { resolveSiteAccess, SiteAccessDeniedError } from "./siteAccess";
+import { outstandingWithdrawalHoldCentsSql } from "./withdrawalBalanceHolds";
 import {
   captureWithdrawalPresentation,
   hashWithdrawalConsentSnapshot,
@@ -1295,6 +1296,9 @@ export function createWithdrawalReservationRepository(
         async reserveWithdrawal() {
           return fail("PROVIDER_MODE_UNAVAILABLE", 409);
         },
+        async readOutstandingHoldCents() {
+          return fail("PROVIDER_MODE_UNAVAILABLE", 409);
+        },
         async readRequest() {
           return fail("PROVIDER_MODE_UNAVAILABLE", 409);
         },
@@ -1736,6 +1740,29 @@ export function createWithdrawalReservationRepository(
           const found = await find(db, siteId, requestId, databaseNow);
           clockTime(now());
           return found;
+        } catch (error) {
+          return safeError(error);
+        }
+      },
+      async readOutstandingHoldCents(scope, balanceObservedAt) {
+        try {
+          const observed =
+            typeof balanceObservedAt === "string"
+              ? new Date(balanceObservedAt)
+              : null;
+          if (
+            !observed ||
+            !Number.isFinite(observed.getTime()) ||
+            observed.toISOString() !== balanceObservedAt
+          )
+            return fail();
+          if (scope.environment !== mode)
+            return fail("PROVIDER_MODE_UNAVAILABLE", 409);
+          const held = await db.execute(
+            sql`SELECT ${outstandingWithdrawalHoldCentsSql({ siteId: siteIdSchema.parse(scope.siteId), accountId: id(scope.accountId), environment: mode, balanceObservedAt: observed })} AS "heldCents"`,
+          );
+          if (held.rows.length !== 1) return fail();
+          return count(held.rows[0].heldCents);
         } catch (error) {
           return safeError(error);
         }
@@ -2301,7 +2328,7 @@ export function createWithdrawalReservationRepository(
               freshSnapshot(databaseNow);
               await requireResolvedOwnScope();
               const totals = await execute(sql`SELECT
-                COALESCE((SELECT SUM(w.reserved_cents)::text FROM ${withdrawalIntent} w WHERE w.site_id=${actor.siteId} AND w.account_id=${snapshot.accountId} AND w.environment=${mode} AND w.reservation_state='HELD' AND w.state IN ('REQUESTED','AWAITING_AUTHORIZATION','PROCESSING','UNKNOWN')),'0') AS "heldCents",
+                ${outstandingWithdrawalHoldCentsSql({ siteId: actor.siteId, accountId: snapshot.accountId, environment: mode, balanceObservedAt: new Date(snapshot.balance.observedAt) })} AS "heldCents",
                 ((SELECT COUNT(*) FROM ${financialEventInbox} ev WHERE ev.site_id=${actor.siteId} AND ev.account_id=${snapshot.accountId} AND ev.environment=${mode} AND ev.authenticated_at IS NOT NULL AND ev.state<>'PROCESSED' AND ev.event_type ~ '^(PAYMENT|CHECKOUT|TRANSFER|REFUND|ORDER|CHARGE)_') +
                 (SELECT COUNT(*) FROM ${financialOperation} op WHERE op.site_id=${actor.siteId} AND op.account_id=${snapshot.accountId} AND op.environment=${mode} AND op.state='UNKNOWN') +
                 (SELECT COUNT(*) FROM ${giftPaymentRecord} p WHERE p.site_id=${actor.siteId} AND p.account_id=${snapshot.accountId} AND p.environment=${mode} AND ${unresolvedGiftPaymentSql}))::text AS "unresolvedFinancialEventCount",

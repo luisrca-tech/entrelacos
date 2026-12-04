@@ -138,6 +138,13 @@ function fixture() {
   const findByRequest = vi.fn().mockResolvedValue(null);
   const quoteWithdrawal = vi.fn().mockResolvedValue(fee);
   const getBalance = vi.fn().mockResolvedValue(balance);
+  // Before the lock the repository reads the same SUM the lock then holds.
+  const readOutstandingHoldCents = vi.fn(
+    async (
+      _scope: { siteId: string; accountId: string; environment: string },
+      _balanceObservedAt: string,
+    ) => locked.heldCents ?? 0n,
+  );
   const reserveWithdrawal = vi.fn(
     async (
       snapshot: WithdrawalReservationSnapshot,
@@ -235,7 +242,12 @@ function fixture() {
     loadVerifiedPresentation: loadPresentation,
     feeQuotes: { quoteWithdrawal },
     balance: { getBalance },
-    repository: { findByRequest, reserveWithdrawal, findConsent },
+    repository: {
+      findByRequest,
+      reserveWithdrawal,
+      findConsent,
+      readOutstandingHoldCents,
+    },
     destinationPaidOut,
   };
   return {
@@ -253,6 +265,7 @@ function fixture() {
     findByRequest,
     quoteWithdrawal,
     getBalance,
+    readOutstandingHoldCents,
     reserveWithdrawal,
     consent,
     confirmation,
@@ -1661,6 +1674,8 @@ describe("withdrawal reservations", () => {
     "rechecks $field under the reservation lock",
     async ({ mutate, code, status }) => {
       const values = fixture();
+      // Whatever passed before the lock, the locked state decides.
+      values.readOutstandingHoldCents.mockResolvedValue(0n);
       mutate(values);
       await rejected(create(values), code, status);
       expect(values.quoteWithdrawal).toHaveBeenCalledOnce();
@@ -2106,6 +2121,80 @@ describe("Pagar.me fixed withdrawal fee", () => {
     await v.preview(10_000);
     await rejected(v.confirm(), "INSUFFICIENT_FUNDS", 409);
     expect(v.getConsent()?.state).toBe("OPEN");
+  });
+
+  describe("a withdrawal already in flight (demo-wedding, 2026-12-04)", () => {
+    // Pagar.me reported R$ 16,30 after creating transfer 544417786 for an
+    // earlier R$ 10,00 withdrawal; the couple then asked for R$ 8,00.
+    it("allows the request when that transfer is already out of the balance", async () => {
+      const v = pagarme(1_630);
+      // The repository leaves a created transfer out of both SUMs.
+      v.locked.heldCents = 0n;
+      await v.preview(800);
+      await expect(v.confirm()).resolves.toMatchObject({
+        amountCents: 800,
+        feeCents: 367,
+        netCents: 433,
+        state: "REQUESTED",
+      });
+      expect(v.readOutstandingHoldCents).toHaveBeenCalledOnce();
+      expect(v.readOutstandingHoldCents.mock.calls[0]).toEqual([
+        { siteId: "site-1", accountId: "account-1", environment: "sandbox" },
+        v.reserveWithdrawal.mock.calls[0]?.[0].balance.observedAt,
+      ]);
+    });
+
+    it("refuses before the lock when Pagar.me has not received the earlier one", async () => {
+      const v = pagarme(1_630);
+      // REQUESTED or AWAITING_AUTHORIZATION: 1630 - 1000 = 630 < 800.
+      v.locked.heldCents = 1_000n;
+      await v.preview(800);
+      await rejected(v.confirm(), "INSUFFICIENT_FUNDS", 409);
+      expect(v.readOutstandingHoldCents).toHaveBeenCalledOnce();
+      expect(v.reserveWithdrawal).not.toHaveBeenCalled();
+      expect(v.getConsent()?.state).toBe("OPEN");
+    });
+
+    it("gives the same answer under the lock if the holds grew meanwhile", async () => {
+      const v = pagarme(1_630);
+      v.readOutstandingHoldCents.mockResolvedValueOnce(0n);
+      v.locked.heldCents = 1_000n;
+      await v.preview(800);
+      await rejected(v.confirm(), "INSUFFICIENT_FUNDS", 409);
+      expect(v.reserveWithdrawal).toHaveBeenCalledOnce();
+      expect(v.getConsent()?.state).toBe("OPEN");
+    });
+
+    it.each([
+      { name: "missing", value: undefined },
+      { name: "negative", value: -1n },
+      { name: "not a bigint", value: 0 },
+    ])(
+      "fails closed when the outstanding holds are $name",
+      async ({ value }) => {
+        const v = pagarme(1_630);
+        if (value === undefined)
+          delete (
+            v.options.repository as { readOutstandingHoldCents?: unknown }
+          ).readOutstandingHoldCents;
+        else v.readOutstandingHoldCents.mockResolvedValueOnce(value as bigint);
+        const service = createWithdrawalReservationService(v.options);
+        await service.createPreview({
+          ...v.attempt,
+          input: {
+            requestId: v.input.requestId,
+            amountCents: 800,
+            scopeRevision: "0",
+          },
+        });
+        await rejected(
+          service.confirmNew({ ...v.attempt, recentAuth: v.recentAuth }),
+          "WITHDRAWAL_UNAVAILABLE",
+          503,
+        );
+        expect(v.reserveWithdrawal).not.toHaveBeenCalled();
+      },
+    );
   });
 });
 

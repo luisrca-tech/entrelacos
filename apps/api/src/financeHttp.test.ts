@@ -1249,6 +1249,7 @@ describe("finance HTTP disabled boundary", () => {
         return status();
       }),
       recoverWithdrawal: vi.fn(async () => stored),
+      readOutstandingHoldCents: vi.fn(async () => locked.heldCents ?? 0n),
       reserveWithdrawal: vi.fn(
         async (snapshot, authorize, _authorization, confirmation) => {
           if (
