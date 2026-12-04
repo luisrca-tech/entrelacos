@@ -5,6 +5,7 @@ import {
   ledgerBalanceGapAlert,
   listedOperatorAlertKind,
   WITHDRAWAL_FAILED_ALERT_PREFIX,
+  WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX,
 } from "./financialOperatorAlertRepository";
 
 describe("listedOperatorAlertKind", () => {
@@ -36,6 +37,15 @@ describe("listedOperatorAlertKind", () => {
         `${LEDGER_BALANCE_GAP_ALERT_PREFIX}site-1:account-1`,
       ),
     ).toBe("LEDGER_BALANCE_GAP");
+    expect(
+      listedOperatorAlertKind(
+        "WITHDRAWAL_UNRESOLVED",
+        `${WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX}withdrawal-1`,
+      ),
+    ).toBe("WITHDRAWAL_NOT_RECEIVED");
+    expect(WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX).toBe(
+      "withdrawal-not-received:",
+    );
   });
 
   it("never lists a prefix under a different stored kind", () => {

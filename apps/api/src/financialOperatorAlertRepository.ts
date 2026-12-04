@@ -31,11 +31,22 @@ export const CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX = "card-shortfall:";
  * by site and account.
  */
 export const LEDGER_BALANCE_GAP_ALERT_PREFIX = "ledger-gap:";
+/**
+ * The couple says a withdrawal still processing past its late threshold has
+ * not reached their bank. Stored as WITHDRAWAL_UNRESOLVED, keyed by the
+ * withdrawal, and resolved when the provider settles it.
+ */
+export const WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX = "withdrawal-not-received:";
 
 const listedByPrefix: readonly [
   FinancialOperatorAlertKind,
   string,
-  "WITHDRAWAL_FAILED" | "CARD_RECEIVABLE_SHORTFALL" | "LEDGER_BALANCE_GAP",
+  (
+    | "WITHDRAWAL_FAILED"
+    | "CARD_RECEIVABLE_SHORTFALL"
+    | "LEDGER_BALANCE_GAP"
+    | "WITHDRAWAL_NOT_RECEIVED"
+  ),
 ][] = [
   [
     "WITHDRAWAL_UNRESOLVED",
@@ -51,6 +62,11 @@ const listedByPrefix: readonly [
     "WITHDRAWAL_UNRESOLVED",
     LEDGER_BALANCE_GAP_ALERT_PREFIX,
     "LEDGER_BALANCE_GAP",
+  ],
+  [
+    "WITHDRAWAL_UNRESOLVED",
+    WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX,
+    "WITHDRAWAL_NOT_RECEIVED",
   ],
 ];
 

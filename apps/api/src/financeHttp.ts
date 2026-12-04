@@ -6,6 +6,8 @@ import {
   withdrawalCreateInputSchema,
   withdrawalDestinationResponseSchema,
   withdrawalListResponseSchema,
+  withdrawalNotReceivedInputSchema,
+  withdrawalNotReceivedResponseSchema,
   withdrawalPageQuerySchema,
   withdrawalPageResponseSchema,
   withdrawalPreviewInputSchema,
@@ -34,6 +36,7 @@ import {
 import { ReceivingBankAccountChangeError } from "./receivingBankAccountChange";
 import { ReceivingReadinessServiceError } from "./receivingReadiness";
 import { resolveSiteAccess } from "./siteAccess";
+import { WithdrawalNotReceivedError } from "./withdrawalNotReceived";
 import {
   type WithdrawalReservationService,
   WithdrawalReservationServiceError,
@@ -51,6 +54,8 @@ export interface FinanceHttpReadPorts {
     siteId: string,
     query: WithdrawalPageQuery,
   ): Promise<unknown>;
+  /** "Não recebi": opens (or returns) the operator alert of a late withdrawal. */
+  reportNotReceived?(siteId: string, withdrawalId: string): Promise<unknown>;
 }
 /** The holder's full payout account, for the confirmation before a payout. */
 export interface WithdrawalDestinationReader {
@@ -142,6 +147,9 @@ const actionFailureStatuses = {
   REAUTHENTICATION_RATE_LIMITED: 429,
   REAUTHENTICATION_UNAVAILABLE: 503,
   RECEIVING_NOT_READY: 409,
+  WITHDRAWAL_NOT_FOUND: 404,
+  WITHDRAWAL_NOT_PROCESSING: 409,
+  WITHDRAWAL_NOT_LATE: 409,
 } as const;
 
 export function createFinanceHttpRouter(options: FinanceHttpOptions) {
@@ -196,7 +204,8 @@ export function createFinanceHttpRouter(options: FinanceHttpOptions) {
       (error instanceof FinancialAuthorizationError ||
         error instanceof FinancialReauthenticationError ||
         error instanceof ReceivingReadinessServiceError ||
-        error instanceof WithdrawalReservationServiceError)
+        error instanceof WithdrawalReservationServiceError ||
+        error instanceof WithdrawalNotReceivedError)
     ) {
       if (Object.hasOwn(actionFailureStatuses, error.code)) {
         const status =
@@ -539,5 +548,34 @@ export function createFinanceHttpRouter(options: FinanceHttpOptions) {
       );
     return context.json(result.data, 200, { "Cache-Control": "no-store" });
   });
+  // Any financial site admin may report; the server clock and the stored
+  // withdrawal decide whether it is late, never the browser.
+  router.post(
+    `${WITHDRAWALS_PATH}/:withdrawalId/not-received`,
+    async (context) => {
+      const withdrawalId =
+        withdrawalNotReceivedResponseSchema.shape.withdrawalId.safeParse(
+          context.req.param("withdrawalId"),
+        );
+      const input = withdrawalNotReceivedInputSchema.safeParse(
+        await readWithdrawalBody(context.req.raw),
+      );
+      if (!withdrawalId.success || !input.success)
+        return problem(400, "VALIDATION_ERROR", "Invalid withdrawal payload");
+      const report = options.finance?.reportNotReceived;
+      if (!report) return providerUnavailable();
+      const actor = context.get("financialActor");
+      const result = withdrawalNotReceivedResponseSchema.safeParse(
+        await report.call(options.finance, actor.siteId, withdrawalId.data),
+      );
+      if (!result.success || result.data.withdrawalId !== withdrawalId.data)
+        return problem(
+          503,
+          "SERVICE_UNAVAILABLE",
+          "Financial service unavailable",
+        );
+      return context.json(result.data, 200, { "Cache-Control": "no-store" });
+    },
+  );
   return router;
 }

@@ -215,6 +215,38 @@ describe("OwnerFinance screen", () => {
     );
   });
 
+  it("labels a withdrawal the couple reported as not received", async () => {
+    const fallback = request.getMockImplementation();
+    request.mockImplementation(async (path, options) =>
+      path.startsWith("/v1/owner/finance/alerts?")
+        ? {
+            alerts: [
+              {
+                ...alert,
+                id: "alert-2",
+                kind: "WITHDRAWAL_NOT_RECEIVED",
+                severity: "warning",
+                paymentReference: "withdrawal-not-received:withdrawal-1",
+                amountCents: 9633,
+                dueAt: null,
+                providerPaymentUrl: null,
+                providerTransferReference: "544417786",
+              },
+            ],
+            nextCursor: null,
+            openCount: 1,
+            criticalOpenCount: 0,
+          }
+        : fallback?.(path, options),
+    );
+    await act(async () => root.render(createElement(OwnerFinance)));
+    await act(async () => button("Alertas").click());
+    const row = container.querySelector("tbody tr")?.textContent ?? "";
+    expect(row).toContain("Saque não recebido pelo casal");
+    expect(row).toContain(formatCents(9633));
+    expect(row).toContain("Transferência 544417786");
+  });
+
   it("lists alerts in their own tab and resolves one with a note", async () => {
     await act(async () => root.render(createElement(OwnerFinance)));
     await act(async () => button("Alertas").click());
