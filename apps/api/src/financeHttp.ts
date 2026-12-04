@@ -4,6 +4,7 @@ import {
   siteIdSchema,
   type WithdrawalPageQuery,
   withdrawalCreateInputSchema,
+  withdrawalDestinationResponseSchema,
   withdrawalListResponseSchema,
   withdrawalPageQuerySchema,
   withdrawalPageResponseSchema,
@@ -50,8 +51,13 @@ export interface FinanceHttpReadPorts {
     query: WithdrawalPageQuery,
   ): Promise<unknown>;
 }
+/** The holder's full payout account, for the confirmation before a payout. */
+export interface WithdrawalDestinationReader {
+  read(actor: FinancialActor): Promise<unknown>;
+}
 export type FinanceHttpOptions = AuthHttpOptions & {
   finance?: FinanceHttpReadPorts;
+  withdrawalDestination?: WithdrawalDestinationReader;
   financialReauthentication?: FinancialReauthentication;
   withdrawalReservation?: WithdrawalReservationService;
   readAdministrativeSession?: (
@@ -130,6 +136,7 @@ const actionFailureStatuses = {
   PROVIDER_BALANCE_UNAVAILABLE: 409,
   FINANCIAL_EVENTS_UNRESOLVED: 409,
   INSUFFICIENT_FUNDS: 409,
+  DESTINATION_CONFIRMATION_REQUIRED: 409,
   WITHDRAWAL_UNAVAILABLE: 503,
   REAUTHENTICATION_RATE_LIMITED: 429,
   REAUTHENTICATION_UNAVAILABLE: 503,
@@ -361,6 +368,10 @@ export function createFinanceHttpRouter(options: FinanceHttpOptions) {
     const actor = context.get("financialActor");
     const access = context.get("financialAccess");
     const { reauthenticationToken, requestId } = body.data;
+    const confirmedDestinationVersion =
+      body.data.action === "CONFIRM_NEW"
+        ? body.data.confirmedDestinationVersion
+        : undefined;
     const recentAuth = readProof(
       actor,
       "REQUEST_WITHDRAWAL",
@@ -370,7 +381,15 @@ export function createFinanceHttpRouter(options: FinanceHttpOptions) {
     // HTTP must not replace original commitments with current destination gates.
     const result = withdrawalResponseSchema.safeParse({
       requestId,
-      withdrawal: await action({ actor, access, recentAuth, requestId }),
+      withdrawal: await action({
+        actor,
+        access,
+        recentAuth,
+        requestId,
+        ...(confirmedDestinationVersion === undefined
+          ? {}
+          : { confirmedDestinationVersion }),
+      }),
     });
     if (
       !result.success ||
@@ -378,6 +397,22 @@ export function createFinanceHttpRouter(options: FinanceHttpOptions) {
       (result.data.withdrawal.mode !== "sandbox" &&
         result.data.withdrawal.mode !== "live")
     )
+      return problem(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "Financial service unavailable",
+      );
+    return context.json(result.data, 200, { "Cache-Control": "no-store" });
+  });
+  // Only the receiving holder gets it: the reader checks the binding.
+  router.get(`${WITHDRAWALS_PATH}/destination`, async (context) => {
+    const reader = options.withdrawalDestination;
+    if (!reader || !readSession) return providerUnavailable();
+    const actor = context.get("financialActor");
+    const result = withdrawalDestinationResponseSchema.safeParse({
+      destination: await reader.read(actor),
+    });
+    if (!result.success || result.data.destination.siteId !== actor.siteId)
       return problem(
         503,
         "SERVICE_UNAVAILABLE",

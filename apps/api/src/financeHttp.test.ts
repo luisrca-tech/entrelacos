@@ -356,6 +356,118 @@ describe("finance HTTP disabled boundary", () => {
       expect(JSON.stringify(method.mock.calls)).not.toContain("fr1");
     },
   );
+  describe("payout account confirmation", () => {
+    const post = (v: ReturnType<typeof discoveryFixture>, body: object) =>
+      createFinanceHttpRouter(v.options).request(
+        request(withdrawalsPath, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestId: "request-one",
+            reauthenticationToken: withdrawal.reauthenticationToken,
+            ...body,
+          }),
+        }),
+      );
+    it("hands the confirmed destination version to the new withdrawal", async () => {
+      const v = discoveryFixture();
+      v.service.confirmNew.mockResolvedValue({
+        id: "withdrawal-one",
+        siteId: "site-one",
+        mode: "sandbox",
+        amountCents: 10000,
+        feeCents: 500,
+        netCents: 9500,
+        currency: "BRL",
+        destinationVersion: 1,
+        state: "REQUESTED",
+        createdAt: v.open.observedAt,
+        updatedAt: v.open.observedAt,
+      } as never);
+      const response = await post(v, {
+        action: "CONFIRM_NEW",
+        confirmedDestinationVersion: 1,
+      });
+      expect(response.status).toBe(200);
+      expect(v.service.confirmNew).toHaveBeenCalledExactlyOnceWith({
+        actor: v.actor,
+        access: access(),
+        requestId: "request-one",
+        recentAuth: expect.objectContaining({ userId: v.actor.userId }),
+        confirmedDestinationVersion: 1,
+      });
+    });
+    it("refuses a destination confirmation on a recovery", async () => {
+      const v = discoveryFixture();
+      const response = await post(v, {
+        action: "RECOVER_EXISTING",
+        confirmedDestinationVersion: 1,
+      });
+      expect(response.status).toBe(400);
+      expect(v.service.recoverExisting).not.toHaveBeenCalled();
+    });
+    it("answers 409 when the account still needs the holder's confirmation", async () => {
+      const v = discoveryFixture();
+      v.service.confirmNew.mockRejectedValue(
+        new WithdrawalReservationServiceError(
+          409,
+          "DESTINATION_CONFIRMATION_REQUIRED",
+        ),
+      );
+      const response = await post(v, { action: "CONFIRM_NEW" });
+      expect(response.status).toBe(409);
+      expect((await response.json()).code).toBe(
+        "DESTINATION_CONFIRMATION_REQUIRED",
+      );
+    });
+    const destination = {
+      siteId: "site-one",
+      mode: "sandbox",
+      destinationVersion: 2,
+      confirmationRequired: true,
+      account: {
+        bankCode: "260",
+        branchNumber: "0001",
+        branchCheckDigit: null,
+        accountNumber: "12345678",
+        accountCheckDigit: "9",
+        type: "checking",
+        holderName: "TITULAR FICTICIO",
+      },
+    };
+    it("reads the full destination for the confirmation step, with the read session", async () => {
+      const v = discoveryFixture();
+      const read = vi.fn(async () => destination);
+      const response = await createFinanceHttpRouter({
+        ...v.options,
+        withdrawalDestination: { read },
+      }).request(request(`${withdrawalsPath}/destination`));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ destination });
+      expect(read).toHaveBeenCalledExactlyOnceWith(v.actor);
+      expect(mocks.requireAdminSession).not.toHaveBeenCalled();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    });
+    it.each([
+      ["another site", { ...destination, siteId: "site-two" }],
+      ["a malformed account", { ...destination, account: { bankCode: "x" } }],
+    ])("hides a destination read for %s", async (_case, value) => {
+      const v = discoveryFixture();
+      const response = await createFinanceHttpRouter({
+        ...v.options,
+        withdrawalDestination: { read: async () => value },
+      }).request(request(`${withdrawalsPath}/destination`));
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain("12345678");
+    });
+    it("keeps the destination unavailable without its reader", async () => {
+      const v = discoveryFixture();
+      const response = await createFinanceHttpRouter(v.options).request(
+        request(`${withdrawalsPath}/destination`),
+      );
+      expect(response.status).toBe(409);
+    });
+  });
   it("rejects the old four-field first-create bypass before proof or service", async () => {
     const v = discoveryFixture();
     const response = await createFinanceHttpRouter(v.options).request(
@@ -1186,6 +1298,8 @@ describe("finance HTTP disabled boundary", () => {
       feeQuotes: { quoteWithdrawal: fee },
       balance: { getBalance: balance },
       repository,
+      // An account already paid once: no confirmation step in these cases.
+      destinationPaidOut: async () => true,
     });
     const create = vi.spyOn(service, "confirmNew");
     const proof = createFinancialReauthentication({

@@ -3,6 +3,7 @@ import type { DatabaseConnection } from "@entrelacos/database";
 import { site } from "@entrelacos/database/schema";
 import { eq } from "drizzle-orm";
 import type { AuthInstance } from "./authHttp";
+import type { WithdrawalDestinationReader } from "./financeHttp";
 import { createFinancialPasswordVerifier } from "./financialPasswordVerifier";
 import { createFinancialReauthenticationRateLimit } from "./financialReauthenticationRateLimit";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
@@ -51,6 +52,7 @@ export interface ReceivingSetupComposition {
       ReceivingBankAccountChangeService,
       "read" | "change"
     >;
+    withdrawalDestination?: WithdrawalDestinationReader;
   };
   refreshReceiving?(siteId: string): Promise<void>;
   close(): Promise<void>;
@@ -269,6 +271,9 @@ export function createReceivingSetupComposition(
     receivingBankAccount: {
       read: (...args) => own(() => bankAccount.read(...args)),
       change: (...args) => own(() => bankAccount.change(...args)),
+    },
+    withdrawalDestination: {
+      read: (actor) => own(() => bankAccount.readPayoutDestination(actor)),
     },
     receivingSetup: {
       read: (...args) => own(() => setup.read(...args)),

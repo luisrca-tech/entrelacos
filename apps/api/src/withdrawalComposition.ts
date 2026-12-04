@@ -36,6 +36,7 @@ import {
   type ProviderBalanceObservation,
   readPagarmeBalanceObservation,
 } from "./pagarmeWithdrawalClient";
+import { readDestinationPaidOut } from "./receivingBankAccountChangeRepository";
 import { evaluateReceivingReadiness } from "./receivingReadiness";
 import {
   loadReceivingContextInTransaction,
@@ -390,6 +391,7 @@ export function createWithdrawalComposition(
     },
     loadVerifiedPresentation: (scope) =>
       db.transaction((tx) => loadPresentation(tx, scope)),
+    destinationPaidOut: (scope) => readDestinationPaidOut(db, scope),
     feeQuotes: {
       async quoteWithdrawal(scope) {
         return quotePagarmeWithdrawalFee(scope, now());

@@ -7,6 +7,8 @@ import {
   type ReceivingProviderRejection,
   receivingBankAccountChangeAccountSchema,
   receivingBankAccountViewSchema,
+  type WithdrawalDestination,
+  withdrawalDestinationSchema,
 } from "@entrelacos/contracts";
 import type { FinancialActor } from "./financialAuthorization";
 import { logObservabilityEvent } from "./observability";
@@ -59,6 +61,8 @@ export interface ReceivingBankAccountState {
     readonly bankReference: string;
     readonly maskedDescriptor: string | null;
     readonly bankState: ReceivingBankAccountView["bankState"];
+    /** A withdrawal to this version has completed. */
+    readonly paidOut: boolean;
   } | null;
   readonly changeBlock: ReceivingBankAccountChangeBlock | null;
 }
@@ -451,6 +455,49 @@ export function createReceivingBankAccountChangeService(
           });
         }
       return view(state, actor, profile);
+    },
+    /**
+     * The current payout account in full, for the receiving holder only, to
+     * confirm before the first withdrawal to this version. Read only: an
+     * account Pagar.me holds under another id is not shown (nor adopted).
+     */
+    async readPayoutDestination(
+      actor: FinancialActor,
+    ): Promise<WithdrawalDestination> {
+      const state = await repository.read(actor.siteId);
+      const destination = state?.destination;
+      if (!state || !destination)
+        throw new ReceivingBankAccountChangeError(
+          409,
+          "RECEIVING_ACCOUNT_REQUIRED",
+        );
+      if (
+        state.holderUserId !== actor.userId ||
+        state.operatorUserId !== actor.userId
+      )
+        throw new ReceivingBankAccountChangeError(403, "RECIPIENT_REQUIRED");
+      const profile = await readProfile(state);
+      const bank =
+        profile?.recipient.bankAccount?.id === destination.bankReference
+          ? profile.bankAccount
+          : null;
+      return withdrawalDestinationSchema.parse({
+        siteId: state.siteId,
+        mode,
+        destinationVersion: destination.version,
+        confirmationRequired: !destination.paidOut,
+        account: bank
+          ? {
+              bankCode: bank.bank,
+              branchNumber: bank.branchNumber,
+              branchCheckDigit: bank.branchCheckDigit?.toUpperCase() ?? null,
+              accountNumber: bank.accountNumber,
+              accountCheckDigit: bank.accountCheckDigit.toUpperCase(),
+              type: bank.type,
+              holderName: bank.holderName,
+            }
+          : null,
+      });
     },
     async change(
       actor: FinancialActor,
