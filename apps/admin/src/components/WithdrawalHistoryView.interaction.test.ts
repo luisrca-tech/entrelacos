@@ -103,14 +103,15 @@ it("keeps the action and says so when the report fails", async () => {
   expect(notReceived().disabled).toBe(false);
 });
 
-it.each([404, 409])(
-  "reloads the history when the server answers %i instead of asking to retry",
-  async (status) => {
+it.each([
+  [404, "WITHDRAWAL_NOT_FOUND"],
+  [409, "WITHDRAWAL_NOT_PROCESSING"],
+] as const)(
+  "reloads the history when the server answers %i %s instead of asking to retry",
+  async (status, code) => {
     const refresh = vi.fn();
     await renderLate(
-      vi
-        .fn()
-        .mockRejectedValue(new ApiError(status, "WITHDRAWAL_NOT_PROCESSING")),
+      vi.fn().mockRejectedValue(new ApiError(status, code)),
       refresh,
     );
     await act(async () => notReceived().click());
@@ -118,3 +119,14 @@ it.each([404, 409])(
     expect(container.querySelector('[role="alert"]')).toBeNull();
   },
 );
+
+it("does not reload in a loop when only the browser clock thinks it is late", async () => {
+  const refresh = vi.fn();
+  await renderLate(
+    vi.fn().mockRejectedValue(new ApiError(409, "WITHDRAWAL_NOT_LATE")),
+    refresh,
+  );
+  await act(async () => notReceived().click());
+  expect(refresh).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+});

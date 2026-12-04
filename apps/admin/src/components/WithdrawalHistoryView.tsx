@@ -148,12 +148,14 @@ function LateNotice({
                   await onReport();
                   setState("idle");
                 } catch (error) {
-                  // Settled meanwhile, or not late by the server clock:
-                  // retrying cannot help, the fresh history can.
+                  // Settled or gone meanwhile: retrying cannot help, the
+                  // fresh history can. "Not late yet" by the server clock
+                  // stays an error, or a fast browser clock would loop.
                   if (
                     onStale &&
                     error instanceof ApiError &&
-                    (error.status === 404 || error.status === 409)
+                    (error.code === "WITHDRAWAL_NOT_FOUND" ||
+                      error.code === "WITHDRAWAL_NOT_PROCESSING")
                   ) {
                     setState("idle");
                     onStale();
