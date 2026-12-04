@@ -58,6 +58,7 @@ export function WithdrawalDestinationCheck({
   reviewStorage,
   userId,
   error,
+  errorKey,
   checkboxRef,
 }: {
   siteId: string;
@@ -71,6 +72,8 @@ export function WithdrawalDestinationCheck({
   userId?: string | null;
   /** Said next to the checkbox when the confirmation was asked unticked. */
   error?: string | null;
+  /** Changes on every unticked attempt, so the alert is announced again. */
+  errorKey?: number;
   checkboxRef?: Ref<HTMLInputElement>;
 }) {
   const errorId = useId();
@@ -232,6 +235,7 @@ export function WithdrawalDestinationCheck({
       </label>
       {error && (
         <p
+          key={errorKey}
           id={errorId}
           role="alert"
           className="m-0 text-[13px] font-semibold text-admin-danger-text"

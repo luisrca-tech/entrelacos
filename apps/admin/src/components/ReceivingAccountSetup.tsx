@@ -774,9 +774,7 @@ export function ReceivingAccountSetup(
             props.onReadinessChange?.();
         });
       }}
-      onDesignate={(id, token) => {
-        void controller.current?.designate(id, token);
-      }}
+      onDesignate={(id, token) => controller.current?.designate(id, token)}
       onReconcile={() => {
         void controller.current?.reconcile();
       }}
@@ -843,7 +841,7 @@ export function ReceivingAccountSetupView({
   onDesignate?: (
     holderUserId: string,
     reauthenticationToken?: string | null,
-  ) => void;
+  ) => unknown;
   onVerifyIncoming?: () => void;
   onReconcile?: () => void;
   form?: React.RefObject<HTMLFormElement | null>;

@@ -34,6 +34,7 @@ import {
 import {
   WithdrawalDestinationCheck,
   type WithdrawalDestinationGate,
+  withdrawalDestinationCopy,
 } from "./WithdrawalDestinationCheck";
 import {
   WithdrawalResultDetail,
@@ -2597,13 +2598,14 @@ function WithdrawalActions({
 }) {
   const [destinationGate, setDestinationGate] =
     useState<WithdrawalDestinationGate>({ ready: false });
-  // "Confirmar saque" was clicked with the account check still unticked.
-  const [checkMissing, setCheckMissing] = useState(false);
+  // Clicks on "Confirmar saque" with the account check still unticked; each
+  // one announces the error again.
+  const [checkMissing, setCheckMissing] = useState(0);
   const accountCheck = useRef<HTMLInputElement | null>(null);
   const changeDestinationGate = useCallback(
     (gate: WithdrawalDestinationGate) => {
       setDestinationGate(gate);
-      if (!gate.awaitingCheck) setCheckMissing(false);
+      if (gate.ready) setCheckMissing(0);
     },
     [],
   );
@@ -2678,6 +2680,7 @@ function WithdrawalActions({
           reviewStorage={ports?.storage ?? browserReviewStorage()}
           userId={scope.access?.userId}
           error={checkMissing ? withdrawalFlowCopy.accountCheckNeeded : null}
+          errorKey={checkMissing}
           checkboxRef={accountCheck}
         />
       )}
@@ -2696,6 +2699,7 @@ function WithdrawalActions({
                 : withdrawalFlowCopy.recover
             }
             busyLabel="Processando…"
+            busy={state.busy}
             triggerClassName={receivingPrimaryAction}
             disabled={
               state.busy ||
@@ -2716,9 +2720,7 @@ function WithdrawalActions({
                   </p>
                   {terms.feeCents > 0 && (
                     <p className="m-0 text-admin-text-secondary">
-                      {withdrawalFlowCopy.feeKept(
-                        money.format(terms.feeCents / 100),
-                      )}
+                      {withdrawalDestinationCopy.feeWarning(terms.feeCents)}
                     </p>
                   )}
                 </>
@@ -2727,26 +2729,29 @@ function WithdrawalActions({
             beforeOpen={() => {
               if (action !== "CONFIRM_NEW") return true;
               if (destinationGate.awaitingCheck) {
-                setCheckMissing(true);
+                setCheckMissing((count) => count + 1);
                 accountCheck.current?.focus();
                 return false;
               }
               return destinationGate.ready;
             }}
             onVerified={(consumeProof) =>
-              controller
-                .act(
-                  action,
-                  consumeProof,
-                  // The click in the password dialog is the confirmation.
-                  true,
-                  action === "CONFIRM_NEW"
-                    ? destinationGate.confirmedDestinationVersion
-                    : undefined,
-                )
-                .then((done) => {
-                  if (done) onConfirmed?.();
-                })
+              // The account read again while the dialog was open.
+              action === "CONFIRM_NEW" && !destinationGate.ready
+                ? undefined
+                : controller
+                    .act(
+                      action,
+                      consumeProof,
+                      // The click in the password dialog is the confirmation.
+                      true,
+                      action === "CONFIRM_NEW"
+                        ? destinationGate.confirmedDestinationVersion
+                        : undefined,
+                    )
+                    .then((done) => {
+                      if (done) onConfirmed?.();
+                    })
             }
           />
         </div>

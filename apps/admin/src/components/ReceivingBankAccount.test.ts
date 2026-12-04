@@ -238,7 +238,9 @@ describe("receiving settings bank account", () => {
       expect(order(request)).toEqual([]);
       await act(async () => box.click());
       await act(async () => button("Confirmar troca").click());
-      expect(dialog()?.textContent).toContain("conta final 6125-0");
+      expect(dialog()?.textContent).toContain(
+        "Nubank (260), agência 0001, conta 5216125, dígito 0.",
+      );
       await submitDialogPassword();
       await vi.waitFor(() => expect(changes()).toHaveLength(1));
       expect(order(request)).toEqual(["password", "change"]);

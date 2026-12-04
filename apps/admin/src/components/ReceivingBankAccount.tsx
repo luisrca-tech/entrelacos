@@ -18,7 +18,7 @@ import {
 } from "react";
 import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
-import { BankAccountReview } from "./BankAccountReview";
+import { BankAccountReview, bankAccountReviewRows } from "./BankAccountReview";
 import { bankAccountCopy } from "./bankAccountHints";
 import {
   type BankAccountReviewStorage,
@@ -33,7 +33,6 @@ import {
   type BankAccountFieldErrors,
   bankAccountChangeBlockedText,
   bankAccountChangeProblem,
-  bankLabel,
   changedTo,
   describeCurrentAccount,
   readBankAccountChange,
@@ -610,7 +609,22 @@ export function ReceivingBankAccount({
                   label="Confirmar troca"
                   summary={
                     <p className="m-0">
-                      {`A conta de recebimento passa a ser ${bankLabel(pending.account.bank)}, agência ${pending.account.branchNumber}, conta final ${pending.account.accountNumber.slice(-4)}-${pending.account.accountCheckDigit}.`}
+                      {/* The same digits the review above shows. */}
+                      {`A conta de recebimento passa a ser ${bankAccountReviewRows(
+                        pending.account,
+                        true,
+                      )
+                        .filter(([label]) =>
+                          ["Banco", "Agência", "Conta", "Dígito"].includes(
+                            label,
+                          ),
+                        )
+                        .map(([label, value]) =>
+                          label === "Banco"
+                            ? value
+                            : `${label.toLowerCase()} ${value}`,
+                        )
+                        .join(", ")}.`}
                     </p>
                   }
                   beforeOpen={() => {

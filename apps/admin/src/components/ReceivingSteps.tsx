@@ -121,7 +121,7 @@ export type ReceivingStepsContext = {
   onDesignate?: (
     holderUserId: string,
     reauthenticationToken?: string | null,
-  ) => void;
+  ) => unknown;
   onVerifyIncoming?: () => void;
   /** "Verificar situação" consults Pagar.me; set only for the holder. */
   onReconcile?: () => void;
@@ -646,11 +646,15 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
                 }
                 // The select says what is missing before the password.
                 beforeOpen={() =>
-                  designation.current?.reportValidity() ?? false
+                  (designation.current?.reportValidity() ?? false) && !!chosen
                 }
-                onVerified={(consumeProof) => {
-                  if (selected) context.onDesignate?.(selected, consumeProof());
-                }}
+                // Only a current candidate is sent; the dialog stays busy
+                // until the designation answers.
+                onVerified={(consumeProof) =>
+                  chosen
+                    ? context.onDesignate?.(chosen.userId, consumeProof())
+                    : undefined
+                }
               />
             )}
           </>

@@ -2565,6 +2565,23 @@ describe("simple withdrawal flow", () => {
       }
     });
 
+    it("closes the password dialog when the preview expires, sending nothing", async () => {
+      const f = await fixture(openContext());
+      try {
+        const { node } = await mount(f, false);
+        await act(async () => confirmButton(node).click());
+        expect(dialog()).not.toBeNull();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(61_000);
+        });
+        expect(dialog()).toBeNull();
+        expect(text(node)).toContain("Prévia expirada");
+        expect(calls(f)).toEqual([]);
+      } finally {
+        f.cleanup();
+      }
+    });
+
     it("resumes a withdrawal with one button and the password dialog, no checkbox", async () => {
       const neverSent = existing(open("request-c"));
       const f = await fixture({
@@ -5030,13 +5047,13 @@ describe("actual React withdrawal DOM", () => {
       );
       try {
         const { node } = await mount(f, false);
-        // The stored review is read asynchronously.
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(0);
-        });
+        // The stored review is hashed and read asynchronously (Web Crypto
+        // answers on real event-loop turns, not on fake timers).
         // One line instead of the same review twice in a row.
-        expect(node.textContent).toContain(
-          "Você já conferiu esta conta no app do banco: Nubank (260), agência 0001, conta 12345678-9.",
+        await vi.waitFor(() =>
+          expect(node.textContent).toContain(
+            "Você já conferiu esta conta no app do banco: Nubank (260), agência 0001, conta 12345678-9.",
+          ),
         );
         // The fee warning stays with the short line.
         expect(node.textContent).toContain("tarifa de R$");
@@ -5070,8 +5087,10 @@ describe("actual React withdrawal DOM", () => {
       );
       try {
         const { node } = await mount(f);
-        expect(node.textContent).toContain(
-          "Confira a conta antes do primeiro saque",
+        await vi.waitFor(() =>
+          expect(node.textContent).toContain(
+            "Confira a conta antes do primeiro saque",
+          ),
         );
         expect(node.textContent).not.toContain("Você conferiu esta conta");
       } finally {

@@ -296,25 +296,83 @@ describe("financial password confirmation form", () => {
       });
     },
   );
-  it("keeps a pending password check open on Cancelar or Escape and runs the action once it resolves", async () => {
+  it.each(["Cancelar", "Escape"])(
+    "closes a pending password check on %s and never runs the action with its late proof",
+    async (way) => {
+      await mount(async ({ node, root }) => {
+        let resolve!: (value: unknown) => void;
+        const request = vi.fn(
+          () =>
+            new Promise((resolveValue) => {
+              resolve = resolveValue;
+            }),
+        );
+        const onVerified = vi.fn();
+        await act(async () =>
+          root.render(
+            createElement(FinancialReauthenticationForm, {
+              ...scope,
+              guard,
+              request,
+              now: () => now,
+              label,
+              onVerified,
+            }),
+          ),
+        );
+        await act(async () => findTrigger(node).click());
+        await submitPassword();
+        // Only the password is being checked: no action was sent yet.
+        if (way === "Cancelar") {
+          const cancel = [...document.querySelectorAll("button")].find(
+            (button) => button.textContent === "Cancelar",
+          );
+          expect(cancel?.disabled).toBe(false);
+          await act(async () => cancel?.click());
+        } else
+          await act(async () =>
+            document
+              .querySelector('[role="dialog"] input[type="password"]')
+              ?.dispatchEvent(
+                new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+              ),
+          );
+        await vi.waitFor(() => expect(dialogElement()).toBeNull());
+        await act(async () =>
+          resolve({
+            reauthenticationToken: token,
+            expiresAt: new Date(now + 180000).toISOString(),
+          }),
+        );
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(onVerified).not.toHaveBeenCalled();
+        // A new attempt starts clean and asks for the password again.
+        await act(async () => findTrigger(node).click());
+        expect(
+          document.querySelector<HTMLInputElement>('input[type="password"]')
+            ?.value,
+        ).toBe("");
+      });
+    },
+  );
+  it("keeps the dialog open while the confirmed action runs, then closes", async () => {
     await mount(async ({ node, root }) => {
-      let resolve!: (value: unknown) => void;
-      const request = vi.fn(
+      let finish!: () => void;
+      const onVerified = vi.fn(
         () =>
-          new Promise((resolveValue) => {
-            resolve = resolveValue;
+          new Promise<void>((resolveValue) => {
+            finish = resolveValue;
           }),
       );
-      const seen: (string | null)[] = [];
-      const onVerified = vi.fn((consume: () => string | null) => {
-        seen.push(consume(), consume());
-      });
       await act(async () =>
         root.render(
           createElement(FinancialReauthenticationForm, {
             ...scope,
             guard,
-            request,
+            request: async () => ({
+              reauthenticationToken: token,
+              expiresAt: new Date(now + 180000).toISOString(),
+            }),
             now: () => now,
             label,
             onVerified,
@@ -323,11 +381,11 @@ describe("financial password confirmation form", () => {
       );
       await act(async () => findTrigger(node).click());
       await submitPassword();
+      expect(onVerified).toHaveBeenCalledTimes(1);
       const cancel = [...document.querySelectorAll("button")].find(
         (button) => button.textContent === "Cancelar",
       );
       expect(cancel?.disabled).toBe(true);
-      await act(async () => cancel?.click());
       await act(async () =>
         document
           .querySelector('[role="dialog"] input[type="password"]')
@@ -336,22 +394,8 @@ describe("financial password confirmation form", () => {
           ),
       );
       expect(dialogElement()).not.toBeNull();
-      expect(onVerified).not.toHaveBeenCalled();
-      await act(async () =>
-        resolve({
-          reauthenticationToken: token,
-          expiresAt: new Date(now + 180000).toISOString(),
-        }),
-      );
-      expect(request).toHaveBeenCalledTimes(1);
-      expect(onVerified).toHaveBeenCalledTimes(1);
-      expect(seen).toEqual([token, null]);
+      await act(async () => finish());
       await vi.waitFor(() => expect(dialogElement()).toBeNull());
-      await act(async () => findTrigger(node).click());
-      expect(
-        document.querySelector<HTMLInputElement>('input[type="password"]')
-          ?.value,
-      ).toBe("");
     });
   });
   it("never runs the action with a late proof after its owner unmounts", async () => {

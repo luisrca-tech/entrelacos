@@ -48,6 +48,7 @@ function setup(
     request?: (path: string) => Promise<unknown>;
     onVerified?: (consumeProof: () => string | null) => Promise<unknown>;
     beforeOpen?: () => boolean;
+    guard?: typeof guard;
   } = {},
 ) {
   const events: string[] = [];
@@ -70,7 +71,7 @@ function setup(
     events,
     request,
     onVerified,
-    render: () =>
+    render: (disabled = false) =>
       act(async () =>
         root.render(
           createElement(FinancialReauthenticationForm, {
@@ -78,7 +79,8 @@ function setup(
             access,
             action: "REQUEST_WITHDRAWAL",
             sessionEpoch: 1,
-            guard,
+            guard: options.guard ?? guard,
+            disabled,
             request,
             now: () => now,
             label: "Confirmar saque",
@@ -185,5 +187,67 @@ describe("financial password dialog that runs the action", () => {
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(f.request).not.toHaveBeenCalled();
     expect(f.onVerified).not.toHaveBeenCalled();
+  });
+
+  it("closes after an action that fails, and a new attempt asks for the password again", async () => {
+    const f = setup({
+      onVerified: async () => {
+        throw new Error("Fictitious failure");
+      },
+    });
+    await f.render();
+    await open();
+    await submit();
+    expect(dialog()).toBeNull();
+    expect(trigger().disabled).toBe(false);
+    await open();
+    expect(password().value).toBe("");
+    expect(password().disabled).toBe(false);
+  });
+
+  it("never runs the action for a context that changed during the check, and says why", async () => {
+    let current = true;
+    const f = setup({
+      guard: { ...guard, isCurrent: () => current },
+      request: async () => {
+        current = false;
+        return {
+          reauthenticationToken: token,
+          expiresAt: new Date(now + 240_000).toISOString(),
+        };
+      },
+    });
+    await f.render();
+    await open();
+    await submit();
+    expect(f.onVerified).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("Acesso financeiro restrito");
+    const cancel = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancelar",
+    );
+    expect(cancel?.disabled).toBe(false);
+  });
+
+  it("closes when what it restates stops holding before the submit", async () => {
+    const f = setup();
+    await f.render();
+    await open();
+    await f.render(true);
+    expect(dialog()).toBeNull();
+    expect(f.request).not.toHaveBeenCalled();
+    expect(trigger().disabled).toBe(true);
+  });
+
+  it("puts focus back on the password after a wrong one", async () => {
+    const f = setup({
+      request: async () => {
+        throw new ApiError(403, "RECENT_AUTH_REQUIRED");
+      },
+    });
+    await f.render();
+    await open();
+    await submit();
+    expect(document.activeElement).toBe(password());
+    expect(password().getAttribute("aria-invalid")).toBe("true");
   });
 });

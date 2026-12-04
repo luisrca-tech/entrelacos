@@ -14,6 +14,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -43,6 +44,8 @@ type Props = FinancialReauthenticationScope & {
   /** Replaces the admin primary button style of the page button. */
   triggerClassName?: string;
   disabled?: boolean;
+  /** The caller's action is in flight (shows `busyLabel` on the page button). */
+  busy?: boolean;
   /** What the action does, restated in the dialog above the password. */
   summary?: ReactNode;
   /** Runs on the page button; false keeps the dialog closed. */
@@ -101,7 +104,14 @@ function FinancialReauthenticationRuntime(props: Props) {
   const [generation, setGeneration] = useState(0);
   // One password check and one action at a time, from submit to close.
   const running = useRef(false);
+  // The action itself started: from then on nothing may close the dialog.
+  const acting = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState(false);
+  // The action and guard of the latest render: a password check may rerender
+  // the caller (fresh context) before the action runs.
+  const latest = useRef(props);
+  latest.current = props;
   const scope = useRef(props).current;
   const controller = useRef<ReturnType<
     typeof createFinancialReauthenticationController
@@ -130,6 +140,9 @@ function FinancialReauthenticationRuntime(props: Props) {
     };
   }, [scope, updateState, props.guard, props.request, props.now, generation]);
   function close() {
+    // A password check still pending is abandoned: its controller is gone.
+    running.current = false;
+    setBusy(false);
     if (input.current) input.current.value = "";
     // Drops any unspent proof: the next action asks for the password again.
     controller.current?.dispose();
@@ -142,7 +155,7 @@ function FinancialReauthenticationRuntime(props: Props) {
   function changeOpen(next: boolean) {
     if (!next) {
       // Escape or Cancelar never interrupt an action already sent.
-      if (!running.current) close();
+      if (!acting.current) close();
       return;
     }
     if (props.beforeOpen && !props.beforeOpen()) return;
@@ -156,28 +169,45 @@ function FinancialReauthenticationRuntime(props: Props) {
       return;
     running.current = true;
     setBusy(true);
-    let ran = false;
+    let done = false;
     void submitFinancialPassword(active, input.current)
       .then(async () => {
-        if (
-          controller.current !== active ||
-          !props.guard?.isCurrent() ||
-          active.getState().status !== "verified"
-        )
-          return;
-        ran = true;
-        await props.onVerified(() => active.consumeProof());
+        // Closed while the password was checked: nothing else to do.
+        if (controller.current !== active) return;
+        const verified = active.getState().status === "verified";
+        // A failed password stays in the dialog with its message.
+        if (!verified) return;
+        done = true;
+        // Verified for a context that changed meanwhile: drop the proof.
+        if (!latest.current.guard?.isCurrent()) return;
+        acting.current = true;
+        setLocked(true);
+        await latest.current.onVerified(() => active.consumeProof());
       })
       .catch(() => {
         // The caller reports its own failure on the page.
       })
       .finally(() => {
+        acting.current = false;
+        setLocked(false);
+        if (controller.current !== active) return;
         running.current = false;
         setBusy(false);
-        // The proof is spent: the caller's result is on the page.
-        if (ran) close();
+        // The proof is spent or void: the caller's result is on the page.
+        if (done) close();
       });
   }
+  const { disabled } = props;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a change to disabled closes the dialog.
+  useEffect(() => {
+    // What the dialog restates no longer holds (e.g. the account changed).
+    if (disabled && open && !acting.current) close();
+  }, [disabled]);
+  const failed = failedStatuses.includes(state.status);
+  useEffect(() => {
+    // After a refused password, the field is where to try again.
+    if (open && !busy && failed) input.current?.focus();
+  }, [open, busy, failed]);
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger
@@ -186,19 +216,21 @@ function FinancialReauthenticationRuntime(props: Props) {
             <button
               type="button"
               className={props.triggerClassName}
-              disabled={!ready || props.disabled || busy}
+              disabled={!ready || props.disabled || busy || props.busy}
             />
           ) : (
             <AdminButton
               type="button"
               tone="primary"
               className="w-fit"
-              disabled={!ready || props.disabled || busy}
+              disabled={!ready || props.disabled || busy || props.busy}
             />
           )
         }
       >
-        {busy && props.busyLabel ? props.busyLabel : props.label}
+        {(busy || props.busy) && props.busyLabel
+          ? props.busyLabel
+          : props.label}
       </DialogTrigger>
       <AdminDialogContent>
         <FinancialReauthenticationView
@@ -206,6 +238,7 @@ function FinancialReauthenticationRuntime(props: Props) {
           state={state}
           ready={ready}
           busy={busy}
+          locked={locked}
           dialog
           label={props.label}
           summary={props.summary}
@@ -219,6 +252,14 @@ function FinancialReauthenticationRuntime(props: Props) {
   );
 }
 
+const failedStatuses: readonly FinancialReauthenticationState["status"][] = [
+  "error",
+  "invalid_password",
+  "password_too_long",
+  "denied",
+  "session_expired",
+  "rate_limited",
+];
 const messages: Record<
   Exclude<FinancialReauthenticationState["status"], "verified" | "idle">,
   string
@@ -252,6 +293,7 @@ export function FinancialReauthenticationView({
   label,
   summary,
   busy = false,
+  locked = false,
 }: {
   scope: FinancialReauthenticationScope;
   state: FinancialReauthenticationState;
@@ -266,6 +308,8 @@ export function FinancialReauthenticationView({
   summary?: ReactNode;
   /** The password check or the confirmed action is in flight. */
   busy?: boolean;
+  /** The confirmed action runs: the dialog can no longer be cancelled. */
+  locked?: boolean;
 }) {
   const id = useId();
   const allowed = financialReauthenticationScopeKey(scope) !== null;
@@ -293,14 +337,30 @@ export function FinancialReauthenticationView({
     current.status === "idle" ||
     current.status === "verified" ||
     (dialog && (current.status === "loading" || current.status === "consumed"));
-  const failed = [
-    "error",
-    "invalid_password",
-    "password_too_long",
-    "denied",
-    "session_expired",
-    "rate_limited",
-  ].includes(current.status);
+  const failed = failedStatuses.includes(current.status);
+  const status = !quiet && (
+    <p
+      id={`${id}-status`}
+      role={failed ? "alert" : "status"}
+      className={
+        failed && dialog
+          ? "m-0 text-sm font-semibold text-admin-danger-text"
+          : "m-0 text-admin-text-secondary"
+      }
+    >
+      {messages[current.status as keyof typeof messages]}
+    </p>
+  );
+  const cancel = onCancel && (
+    <AdminButton
+      type="button"
+      tone="secondary"
+      disabled={locked}
+      onClick={onCancel}
+    >
+      Cancelar
+    </AdminButton>
+  );
   return (
     <section
       aria-labelledby={dialog ? undefined : `${id}-title`}
@@ -322,17 +382,15 @@ export function FinancialReauthenticationView({
       )}
       {!restricted &&
         (dialog ? (
-          <>
-            {summary && (
-              <DialogDescription
-                id={`${id}-hint`}
-                render={<div />}
-                className="grid gap-2 text-sm leading-[1.5] text-admin-text"
-              >
-                {summary}
-              </DialogDescription>
-            )}
-          </>
+          summary && (
+            <DialogDescription
+              id={`${id}-hint`}
+              render={<div />}
+              className="grid gap-2 text-sm leading-[1.5] text-admin-text"
+            >
+              {summary}
+            </DialogDescription>
+          )
         ) : (
           <>
             <p className="m-0 text-admin-text-secondary">
@@ -349,19 +407,9 @@ export function FinancialReauthenticationView({
             </p>
           </>
         ))}
-      {!quiet && (
-        <p
-          id={`${id}-status`}
-          role={failed ? "alert" : "status"}
-          className={
-            failed && dialog
-              ? "m-0 text-sm font-semibold text-admin-danger-text"
-              : "m-0 text-admin-text-secondary"
-          }
-        >
-          {messages[current.status as keyof typeof messages]}
-        </p>
-      )}
+      {/* In the dialog a password error sits under its field. */}
+      {(!dialog || restricted) && status}
+      {restricted && cancel}
       {!restricted && (
         <form
           method="post"
@@ -391,6 +439,7 @@ export function FinancialReauthenticationView({
               }
             />
           </div>
+          {dialog && status}
           <div className="flex flex-wrap gap-3">
             <AdminButton
               tone="primary"
@@ -400,16 +449,7 @@ export function FinancialReauthenticationView({
             >
               {loading ? "Confirmando…" : (label ?? "Confirmar senha")}
             </AdminButton>
-            {onCancel && (
-              <AdminButton
-                type="button"
-                tone="secondary"
-                disabled={busy}
-                onClick={onCancel}
-              >
-                Cancelar
-              </AdminButton>
-            )}
+            {cancel}
           </div>
         </form>
       )}
