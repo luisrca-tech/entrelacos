@@ -29,6 +29,12 @@ describe("WeddingLayout landmarks", () => {
     );
   });
 
+  it("hides gift links while the gift section is hidden", () => {
+    expect(source).toContain(
+      "[&:has([data-gift-section][hidden])_a[href='#gifts']]:hidden",
+    );
+  });
+
   it("uses a compact utility-driven header bar", () => {
     expect(source).toContain("py-[0.65rem]");
     expect(source).toContain("px-[var(--template-page-inset)]");

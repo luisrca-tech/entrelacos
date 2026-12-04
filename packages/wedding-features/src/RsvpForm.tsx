@@ -38,11 +38,11 @@ const rsvpReadonlyClass =
   "border-l-[3px] border-l-[#9c713f] bg-[rgba(156,113,63,0.12)] px-4 py-3";
 const rsvpMembersClass = "my-6 grid gap-3";
 const rsvpMemberClass =
-  "flex items-center justify-between gap-4 border-b border-template-line py-3 [@media(max-width:560px)]:items-stretch [@media(max-width:560px)]:flex-col";
-const rsvpMemberDetailsClass = "grid gap-[0.2rem]";
+  "grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-center gap-4 border-b border-template-line py-3 [@media(max-width:560px)]:grid-cols-1 [@media(max-width:560px)]:gap-3";
+const rsvpMemberDetailsClass = "grid min-w-0 gap-[0.2rem] break-words";
 const rsvpMemberNoteClass = "text-template-muted";
 const rsvpSelectClass =
-  "min-h-11 w-full rounded-xl border border-[var(--template-input-line,rgba(37,53,43,0.25))] bg-[var(--template-paper,#fffdf8)] px-4 py-3 text-base text-template-ink font-[inherit] transition-[border-color,box-shadow] duration-200 focus:border-template-olive focus:outline-2 focus:outline-offset-2 focus:outline-template-olive motion-reduce:transition-none w-auto [@media(max-width:560px)]:w-full";
+  "min-h-11 w-full rounded-xl border border-[var(--template-input-line,rgba(37,53,43,0.25))] bg-[var(--template-paper,#fffdf8)] px-4 py-3 text-base text-template-ink font-[inherit] transition-[border-color,box-shadow] duration-200 focus:border-template-olive focus:outline-2 focus:outline-offset-2 focus:outline-template-olive motion-reduce:transition-none";
 const rsvpActionsClass =
   "flex items-center justify-start gap-4 flex-wrap [@media(max-width:560px)]:items-stretch [@media(max-width:560px)]:flex-col";
 const rsvpButtonClass =
@@ -135,7 +135,7 @@ export function RsvpForm({
                 disabled={busy}
                 onClick={onConfirmAll}
               >
-                Confirmar todos
+                {guests.length === 1 ? "Confirmar" : "Confirmar todos"}
               </button>
             )}
             <button

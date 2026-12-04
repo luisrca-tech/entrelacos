@@ -19,6 +19,7 @@ import {
   readGuestSession,
   writeGuestSession,
 } from "./guestAccess";
+import { invitationSummaryCopy } from "./invitationSummary";
 import { RsvpForm } from "./RsvpForm";
 import {
   confirmAllDraft,
@@ -351,6 +352,7 @@ export function GuestAccess({
         ),
       );
       retryRequest.current = null;
+      setRsvpOpen(false);
       toast.success(
         saved.result === "NO_CHANGE"
           ? "As respostas já estavam atualizadas."
@@ -382,6 +384,9 @@ export function GuestAccess({
   }
 
   const showingInvitation = phase === "authenticated" && session;
+  const summary = session
+    ? invitationSummaryCopy(session.invitationName, session.guests.length)
+    : null;
 
   return (
     <section
@@ -495,10 +500,8 @@ export function GuestAccess({
             data-template-reveal-item
             data-template-reveal-kind="group"
           >
-            <h3 className={guestAccessSubheadingClass}>
-              {session.invitationName}
-            </h3>
-            <p className="m-0 text-template-muted">Convidados neste convite</p>
+            <h3 className={guestAccessSubheadingClass}>{summary?.heading}</h3>
+            <p className="m-0 text-template-muted">{summary?.caption}</p>
             <ul className="m-0 grid list-none gap-2 p-0">
               {session.guests.map((guest) => (
                 <li

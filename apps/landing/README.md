@@ -63,7 +63,8 @@ Guest-management and mural diagrams have no invented customer identity and are
 explicitly illustrative.
 
 Lenis 1.3.26 matches the existing Botanical version. It smooths wheel input with
-lerp 0.085 and wheel multiplier 0.85, preserves touch scrolling and internal anchors,
+lerp 0.14 and wheel multiplier 1.1, so the commercial page keeps pace with the
+visitor, scrolls internal anchors in 0.7 seconds, preserves touch scrolling,
 and is destroyed when the visitor pauses animations or requests reduced motion.
 Sections reveal once with 650ms transitions and a maximum 160ms group stagger.
 The introductory bands meet over 1.6 seconds; no overlay, timeout or scroll lock

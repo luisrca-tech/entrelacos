@@ -14,7 +14,7 @@ const timeline = buildIntroTimeline(frames.length);
 ---
 
 <div
-  class="group/intro hidden [[data-template-js=true]_&]:fixed [[data-template-js=true]_&]:inset-0 [[data-template-js=true]_&]:z-30 data-[template-intro-active=true]:grid [[data-template-js=true]_&]:place-items-center [[data-template-js=true]_&]:overflow-hidden [[data-template-js=true]_&]:bg-template-ivory [[data-template-js=true]_&]:text-template-ink [[data-template-js=true]_&]:opacity-100 data-[template-intro-phase=fade]:opacity-0 data-[template-intro-phase=fade]:[transition:opacity_500ms_ease] data-[template-intro-phase=dismiss]:pointer-events-none data-[template-intro-phase=dismiss]:opacity-0 data-[template-intro-phase=dismiss]:[transition:opacity_500ms_ease] motion-reduce:hidden"
+  class="group/intro hidden [[data-template-js=true]_&]:fixed [[data-template-js=true]_&]:inset-0 [[data-template-js=true]_&]:z-30 data-[template-intro-active=true]:grid [[data-template-intro-preload=true]_&]:grid [[data-template-js=true]_&]:place-items-center [[data-template-js=true]_&]:overflow-hidden [[data-template-js=true]_&]:bg-template-ivory [[data-template-js=true]_&]:text-template-ink [[data-template-js=true]_&]:opacity-100 data-[template-intro-phase=fade]:opacity-0 data-[template-intro-phase=fade]:[transition:opacity_500ms_ease] data-[template-intro-phase=dismiss]:pointer-events-none data-[template-intro-phase=dismiss]:opacity-0 data-[template-intro-phase=dismiss]:[transition:opacity_500ms_ease] motion-reduce:hidden"
   data-template-home-intro
   data-split-at={timeline.splitAt}
   data-reveal-at={timeline.revealAt.join(",")}
@@ -155,6 +155,7 @@ const timeline = buildIntroTimeline(frames.length);
       document.documentElement.style.overflow = previousHtmlOverflow;
       document.body.style.overflow = previousBodyOverflow;
       document.documentElement.dataset.templateIntroComplete = "true";
+      delete document.documentElement.dataset.templateIntroPreload;
       intro.remove();
 
       if (motionQuery?.matches) {
@@ -269,7 +270,13 @@ const timeline = buildIntroTimeline(frames.length);
   });
 
   // Native scroll restoration is settled by the frame following pageshow.
+  // A preloaded intro already covers the page from the top, so it starts at
+  // once instead of waiting for every image and video to load.
   const afterRestoration = () => window.requestAnimationFrame(initializeIntro);
-  if (document.readyState === "complete") afterRestoration();
+  if (
+    document.readyState === "complete" ||
+    document.documentElement.dataset.templateIntroPreload === "true"
+  )
+    afterRestoration();
   else window.addEventListener("pageshow", afterRestoration, { once: true });
 </script>

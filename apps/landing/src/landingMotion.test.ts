@@ -127,8 +127,8 @@ describe("landing motion lifecycle", () => {
     expect(createSmooth).toHaveBeenCalledWith(
       expect.objectContaining({
         autoRaf: true,
-        lerp: 0.07,
-        wheelMultiplier: 0.65,
+        lerp: 0.14,
+        wheelMultiplier: 1.1,
         smoothWheel: true,
         syncTouch: false,
         anchors: false,
