@@ -149,6 +149,23 @@ describe("site home", () => {
     expect(html).toContain("Domingo, ");
     expect(html).toContain("Como o painel e o site do casal se conectam");
   });
+  it("opens the couple site through the admin recognition handoff", () => {
+    const html = renderToStaticMarkup(
+      createElement(SiteHomeView, {
+        site,
+        access,
+        owner: false,
+        readiness,
+        loading: false,
+        failed: false,
+        onRetry: vi.fn(),
+      }),
+    );
+    expect(html).toMatch(
+      /<a href="https:\/\/wedding\.example\.test\/#panel"[^>]*>Abrir site<\/a>/,
+    );
+    expect(html).toContain("https://wedding.example.test</p>");
+  });
   it("keeps finance and owner guidance out of assistant orientation", () => {
     const assistant = {
       ...access,
