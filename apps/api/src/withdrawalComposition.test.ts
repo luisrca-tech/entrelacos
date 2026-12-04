@@ -12,6 +12,7 @@ import {
   verifyPagarmeWithdrawalDispatchBudget,
 } from "./withdrawalComposition";
 import type { OriginalWithdrawal } from "./withdrawalExecution";
+import * as repairModule from "./withdrawalFailedFeeRepair";
 import * as reservationModule from "./withdrawalReservations";
 
 const now = new Date("2026-11-18T12:00:00.000Z");
@@ -236,6 +237,30 @@ describe("withdrawal composition", () => {
       expect(fetch).not.toHaveBeenCalled();
     } finally {
       await composition.close();
+    }
+  });
+
+  it("repairs failed-withdrawal fees once when it starts", async () => {
+    const loop = {
+      start: vi.fn(async () => {}),
+      wake: vi.fn(),
+      stop: vi.fn(async () => {}),
+    };
+    const repair = vi
+      .spyOn(repairModule, "repairFailedWithdrawalFees")
+      .mockResolvedValue({ repaired: 1, skipped: 0 });
+    const composition = createWithdrawalComposition(config, {
+      db: { execute: vi.fn(), transaction: vi.fn() } as never,
+      createWorkerLoop: vi.fn(() => loop),
+    });
+    try {
+      composition.start();
+      composition.start();
+      await vi.waitFor(() => expect(repair).toHaveBeenCalledOnce());
+      expect(repair.mock.calls[0]?.[0]).toMatchObject({ mode: config.mode });
+    } finally {
+      await composition.close();
+      repair.mockRestore();
     }
   });
 
@@ -477,11 +502,15 @@ describe("withdrawal refused by the destination bank", () => {
     },
     holderBinding: {},
   };
-  function failedDatabase(reference: string | null) {
+  function failedDatabase(reference: string | null, keptFeeCents?: number) {
     const statements: { sql: string; params: unknown[] }[] = [];
     const execute = vi.fn(async (query: SQL) => {
       const compiled = new PgDialect().sqlToQuery(query);
       statements.push({ sql: compiled.sql, params: compiled.params });
+      if (compiled.sql.includes("WITHDRAWAL_FAILED_FEE"))
+        return {
+          rows: keptFeeCents === undefined ? [] : [{ keptFeeCents }],
+        };
       if (compiled.sql.includes("withdrawal_provider_observation"))
         return {
           rows: [{ payload: { original, fence: { leaseOwner: "worker" } } }],
@@ -534,6 +563,36 @@ describe("withdrawal refused by the destination bank", () => {
       expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
     } finally {
       await composition.close();
+    }
+  });
+
+  it("exposes the fee Pagar.me kept, as debited to the couple", async () => {
+    const spy = withFailureReason("DESTINATION_ACCOUNT_INVALID");
+    const { db, statements } = failedDatabase(
+      `pagarme-withdrawal:${"a".repeat(64)}`,
+      367,
+    );
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      const decorated = await composition.decorateIntent(failed);
+      expect(decorated).toEqual({
+        ...failed,
+        feeSemantics: "MAXIMUM",
+        failureReason: "DESTINATION_ACCOUNT_INVALID",
+        keptFeeCents: 367,
+      });
+      expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
+      const read = statements.find((statement) =>
+        statement.sql.includes("WITHDRAWAL_FAILED_FEE"),
+      );
+      expect(read?.params).toEqual(
+        expect.arrayContaining([failed.id, failed.siteId]),
+      );
+    } finally {
+      await composition.close();
+      spy.mockRestore();
     }
   });
 

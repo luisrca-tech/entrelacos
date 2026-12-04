@@ -55,6 +55,7 @@ import {
   type WithdrawalCompletionProof,
   type WithdrawalTerminalFailureProof,
   withdrawalCompletedEffectKey,
+  withdrawalFailedFeeEffectKey,
 } from "./withdrawalExecution";
 
 export type FinancialOverviewRepositoryDatabase = Pick<
@@ -889,6 +890,8 @@ function aggregate(
   // Held withdrawals never sent to Pagar.me: still inside its available amount.
   let unsentWithdrawals = 0n;
   const completedWithdrawals = new Set<string>();
+  // The fee Pagar.me kept on each failed transfer, debited once.
+  const keptFees = new Map<string, number>();
   for (const op of data.operations.values())
     if (op.kind === "REFUND") return unavailable();
   for (const event of data.events.values())
@@ -959,6 +962,41 @@ function aggregate(
         return unavailable();
       completedWithdrawals.add(String(w.id));
       sums.withdrawnCents += BigInt(proof.totalDebitCents);
+      continue;
+    }
+    if (entry.kind === "WITHDRAWAL_FAILED_FEE") {
+      const w = data.withdrawals.get(String(entry.withdrawalIntentId));
+      const op = data.operations.get(String(entry.operationId));
+      if (
+        !w ||
+        !op ||
+        keptFees.has(String(w.id)) ||
+        w.state !== "FAILED" ||
+        op.kind !== "WITHDRAWAL" ||
+        op.state !== "FAILED" ||
+        op.withdrawalIntentId !== w.id ||
+        entry.direction !== "DEBIT" ||
+        entry.currency !== "BRL" ||
+        entry.paymentId !== null ||
+        entry.eventId !== null ||
+        entry.compensatesEntryId !== null ||
+        entry.effectKey !==
+          withdrawalFailedFeeEffectKey({
+            siteId: String(w.siteId),
+            accountId: String(w.accountId),
+            environment: w.environment as "sandbox" | "live",
+            withdrawalId: String(w.id),
+            operationId: String(op.id),
+          }) ||
+        cents(entry.amountCents, true) > cents(w.feeCents)
+      )
+        return unavailable();
+      after(
+        storedTime(entry.createdAt, observedAt),
+        storedTime(w.createdAt, observedAt),
+      );
+      keptFees.set(String(w.id), cents(entry.amountCents, true));
+      sums.withdrawnCents += BigInt(cents(entry.amountCents, true));
       continue;
     }
     if (reversalKinds[String(entry.kind)]) {
@@ -1097,7 +1135,11 @@ function aggregate(
         !c ||
         !op ||
         proof.outcome !== w.state ||
-        proof.feeCents !== 0 ||
+        !Number.isSafeInteger(proof.feeCents) ||
+        proof.feeCents < 0 ||
+        // A proven kept fee has exactly its debit. A failure recorded before
+        // fees were read proves 0 and may carry the debit its repair posted.
+        (proof.feeCents > 0 && keptFees.get(String(w.id)) !== proof.feeCents) ||
         proof.custody !== "immutable-durable" ||
         proof.verification !== "verified" ||
         proof.provenance !== "provider" ||

@@ -890,6 +890,7 @@ describe("Pagar.me recipient client", () => {
       amountCents: 9633,
       status: "pending_transfer",
       updatedAt: "2026-11-20T10:00:00.000Z",
+      feeCents: 367,
     });
   });
 
@@ -1051,6 +1052,32 @@ describe("Pagar.me recipient client", () => {
     expect(withdrawal.status).toBe("transferred");
   });
 
+  describe("fee of a transfer", () => {
+    const withFee = (fee: unknown) =>
+      JSON.stringify({ ...JSON.parse(fixture("transfer-failed")), fee });
+
+    it("keeps the fee Pagar.me charged on the transfer", async () => {
+      const fetch = respond([200, withFee(367)]);
+      const withdrawal = await createPagarmeRecipientClient({
+        secretKey,
+        fetch,
+      }).getWithdrawal("rp_fixtureRecipient01", "65485");
+      expect(withdrawal).toMatchObject({ status: "failed", feeCents: 367 });
+    });
+
+    it("omits a missing or unreadable fee without refusing the transfer", async () => {
+      for (const value of [undefined, null, -1, 1.5, "367", {}]) {
+        const fetch = respond([200, withFee(value)]);
+        const withdrawal = await createPagarmeRecipientClient({
+          secretKey,
+          fetch,
+        }).getWithdrawal("rp_fixtureRecipient01", "65485");
+        expect(withdrawal.status).toBe("failed");
+        expect(withdrawal).not.toHaveProperty("feeCents");
+      }
+    });
+  });
+
   describe("bank_response of a transfer", () => {
     const rejection =
       "A agência ou conta do destino estão incorretas. Por favor, confira os dados e tente novamente";
@@ -1192,6 +1219,7 @@ describe("Pagar.me recipient client", () => {
         amountCents: 9633,
         status: "pending_transfer",
         updatedAt: "2026-11-20T10:00:00.000Z",
+        feeCents: 367,
       },
     ]);
   });

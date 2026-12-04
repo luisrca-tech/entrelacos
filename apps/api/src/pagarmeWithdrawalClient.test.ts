@@ -856,6 +856,50 @@ describe("Pagar.me withdrawal failure reasons", () => {
     expect(s.failures).toEqual([{ reason: "DESTINATION_ACCOUNT_INVALID" }]);
   });
 
+  it("keeps the fee Pagar.me kept on a failed transfer and proves it", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(rejection), feeCents: 367 },
+    });
+    const reference = await lookedUp(s);
+    expect(storedObservation(s, reference).withdrawal).toMatchObject({
+      status: "failed",
+      feeCents: 367,
+    });
+    await expect(
+      s.custody.loadTerminalFailureInTransaction(
+        s.tx as never,
+        s.original,
+        s.fence,
+        reference,
+      ),
+    ).resolves.toMatchObject({ outcome: "FAILED", feeCents: 367 });
+  });
+
+  it("keeps no fee on a transfer that did not fail", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(), status: "canceled", feeCents: 367 },
+    });
+    const reference = await lookedUp(s, "PAGARME_WITHDRAWAL_CANCELLED");
+    expect(storedObservation(s, reference).withdrawal).not.toHaveProperty(
+      "feeCents",
+    );
+    await expect(
+      s.custody.loadTerminalFailureInTransaction(
+        s.tx as never,
+        s.original,
+        s.fence,
+        reference,
+      ),
+    ).resolves.toMatchObject({ outcome: "CANCELLED", feeCents: 0 });
+  });
+
+  it("refuses a kept fee above the fee quoted for the withdrawal", async () => {
+    const s = setup({ withdrawal: { ...bankFailed(), feeCents: 368 } });
+    await expect(
+      s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
+    ).resolves.toEqual({ outcome: "UNRESOLVED" });
+  });
+
   it("alerts a generic bank refusal and a failure without bank response", async () => {
     const refused = setup({ withdrawal: bankFailed("Recusado pelo banco") });
     await lookedUp(refused);

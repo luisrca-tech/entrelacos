@@ -916,6 +916,9 @@ export const withdrawalIntentSchema = z
     state: withdrawalStateSchema,
     // Why a FAILED or CANCELLED withdrawal ended; absent on older rows.
     failureReason: withdrawalFailureReasonSchema.optional(),
+    // The fee Pagar.me kept on a failed transfer and the couple paid; absent
+    // when it kept none or it is not known.
+    keptFeeCents: giftFields.nominalCents.optional(),
     createdAt: instant,
     updatedAt: instant,
     mode: receivingModeSchema,
@@ -924,6 +927,8 @@ export const withdrawalIntentSchema = z
   .refine(
     (value) =>
       value.netCents + value.feeCents === value.amountCents &&
+      (value.keptFeeCents === undefined ||
+        (value.state === "FAILED" && value.keptFeeCents <= value.feeCents)) &&
       (value.failureReason === undefined ||
         value.state ===
           (value.failureReason === "PROVIDER_CANCELLED"

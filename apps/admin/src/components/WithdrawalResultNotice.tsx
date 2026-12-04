@@ -43,14 +43,17 @@ const bankRefused = new Set<WithdrawalFailureReason>([
   "BANK_REJECTED",
 ]);
 /**
- * The reversed net and the fee not refunded, from the withdrawal's terms:
- * exact while Pagar.me transfers the gross minus its fixed fee
- * (pagarmeWithdrawalTransferCents in the API).
+ * The reversed net and the fee not refunded: the fee Pagar.me kept when the
+ * API read it, otherwise the withdrawal's terms, exact while Pagar.me
+ * transfers the gross minus its fixed fee (pagarmeWithdrawalTransferCents).
  */
-function reversed(withdrawal: Pick<WithdrawalIntent, "feeCents" | "netCents">) {
+function reversed(
+  withdrawal: Pick<WithdrawalIntent, "feeCents" | "netCents" | "keptFeeCents">,
+) {
   const back = `Voltaram ${money.format(withdrawal.netCents / 100)} para o saldo disponível.`;
-  return withdrawal.feeCents > 0
-    ? `${back} A tarifa de ${money.format(withdrawal.feeCents / 100)} do saque não é devolvida.`
+  const fee = withdrawal.keptFeeCents ?? withdrawal.feeCents;
+  return fee > 0
+    ? `${back} A tarifa de ${money.format(fee / 100)} foi cobrada pelo Pagar.me e não é devolvida.`
     : back;
 }
 // Without a bank refusal we do not know whether the fee was kept: the
@@ -94,7 +97,7 @@ export interface WithdrawalResultCopy {
 export function withdrawalResultCopy(
   withdrawal: Pick<
     WithdrawalIntent,
-    "state" | "failureReason" | "feeCents" | "netCents"
+    "state" | "failureReason" | "feeCents" | "netCents" | "keptFeeCents"
   >,
 ): WithdrawalResultCopy | null {
   if (withdrawal.state === "UNKNOWN")
@@ -102,8 +105,14 @@ export function withdrawalResultCopy(
   if (withdrawal.state !== "FAILED" && withdrawal.state !== "CANCELLED")
     return null;
   const reason = withdrawal.failureReason;
+  // The fee Pagar.me kept is read from the transfer: the amounts are known.
+  const known = withdrawal.keptFeeCents !== undefined;
   if (!reason)
-    return { summary: null, detail: balanceUnknown, editBankAccount: false };
+    return {
+      summary: null,
+      detail: known ? reversed(withdrawal) : balanceUnknown,
+      editBankAccount: false,
+    };
   const outcome = withdrawalFailureOutcome(reason);
   const side =
     sides[reason] ??
@@ -112,7 +121,7 @@ export function withdrawalResultCopy(
       : "Problema do nosso lado, não nos seus dados — vamos verificar.");
   const balance = neverDebited.has(reason)
     ? nothingDebited
-    : bankRefused.has(reason)
+    : known || bankRefused.has(reason)
       ? reversed(withdrawal)
       : balanceUnknown;
   const next = nextSteps[reason];
