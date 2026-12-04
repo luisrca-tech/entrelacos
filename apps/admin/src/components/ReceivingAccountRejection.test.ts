@@ -172,12 +172,32 @@ async function fill(entries: Record<string, string> = values) {
     if (!consent.checked) consent.click();
   });
 }
-async function submit() {
+function reviewCheck() {
+  return [...container.querySelectorAll("label")]
+    .find((label) =>
+      label.textContent?.includes("Conferi esses dados no app do meu banco"),
+    )
+    ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+}
+async function dispatchSubmit() {
   await act(async () => {
     container
       .querySelector("form")
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
+}
+/** Reviews the bank data, checks it and sends; stops at a field error. */
+async function submit() {
+  await dispatchSubmit();
+  const check = reviewCheck();
+  if (!check || !container.querySelector("[data-bank-review]")) return;
+  if (!check.checked) await act(async () => check.click());
+  await dispatchSubmit();
+}
+function sendButton() {
+  return [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Enviar cadastro à Pagar.me",
+  );
 }
 const holderRefusal = () =>
   new ApiError(422, "RECEIVING_PROVIDER_REJECTED", {
@@ -327,5 +347,76 @@ describe("Brazilian formats in the registration form", () => {
       ["zipCode", 9],
     ] as const)
       expect((field(name) as HTMLInputElement).maxLength).toBe(length);
+  });
+});
+
+describe("bank data review before the registration is sent", () => {
+  it("warns about the fee and says how to copy each field", async () => {
+    await renderPanel(async () => ({ state: "STORED" }));
+    const text = container.textContent ?? "";
+    expect(text).toContain(
+      "Confira com atenção. Se o banco, a agência ou a conta estiverem errados, o banco devolve o saque, mas a tarifa de transferência (hoje R$ 3,67) não volta.",
+    );
+    expect(text).toContain("Copie banco, agência e conta do app do seu banco.");
+    expect(text).toContain("sem o dígito. Não acrescente zeros.");
+    expect(text).toContain("Só o dígito.");
+  });
+
+  it("shows the bank data in full and sends nothing until it is checked", async () => {
+    const { posts } = await renderPanel(async () => ({ state: "STORED" }));
+    await fill();
+    await dispatchSubmit();
+    const review = container.querySelector("[data-bank-review]");
+    expect(
+      [...(review?.querySelectorAll("dl > div") ?? [])].map((row) => [
+        row.querySelector("dt")?.textContent,
+        row.querySelector("dd")?.textContent,
+      ]),
+    ).toEqual([
+      ["Banco", "Itaú (341)"],
+      ["Agência", "1234"],
+      ["Conta", "12345"],
+      ["Dígito", "1"],
+      ["Titular", "FIXTURE HOLDER"],
+    ]);
+    expect(sendButton()?.disabled).toBe(true);
+    // A submit that skips the disabled button is refused too.
+    await dispatchSubmit();
+    expect(posts()).toHaveLength(0);
+    await act(async () => reviewCheck()?.click());
+    expect(sendButton()?.disabled).toBe(false);
+    await dispatchSubmit();
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it("clears the confirmation when the holder goes back to edit", async () => {
+    const { posts } = await renderPanel(async () => ({ state: "STORED" }));
+    await fill();
+    await dispatchSubmit();
+    await act(async () => reviewCheck()?.click());
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Voltar e editar")
+        ?.click(),
+    );
+    expect(container.querySelector("[data-bank-review]")).toBeNull();
+    expect(field("accountNumber").value).toBe("12345");
+    await dispatchSubmit();
+    expect(reviewCheck()?.checked).toBe(false);
+    expect(sendButton()?.disabled).toBe(true);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("remembers the reviewed account for the first withdrawal, without its digits", async () => {
+    window.localStorage.clear();
+    const { posts } = await renderPanel(async () => ({ state: "STORED" }));
+    await fill();
+    await submit();
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
+    const stored = window.localStorage.getItem(
+      "entrelacos.bankAccountReview.v1:site-one:holder-one",
+    );
+    expect(stored).toBeTruthy();
+    expect(stored).not.toContain("12345");
   });
 });

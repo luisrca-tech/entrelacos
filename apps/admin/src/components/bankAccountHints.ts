@@ -3,6 +3,7 @@ import {
   type BankAccountRuleCode,
   bankAccountFormat,
   checkBankAccount,
+  PAGARME_WITHDRAWAL_FEE_CENTS,
 } from "@entrelacos/contracts";
 import { normalizeBankCode } from "./brazilianBanks";
 import { parseBranch } from "./receivingSetupForm";
@@ -26,20 +27,22 @@ export function bankAccountHints(bank: string) {
           : format.branchDigits === 4
             ? "4 números. Se tiver dígito, use hífen: 1234-5."
             : "Até 4 números. Se tiver dígito, use hífen: 1234-5.";
+  // Leading zeros beyond the bank's length make another account at the bank.
+  const noZeros = " Não acrescente zeros.";
   const account =
-    bank === "104"
+    (bank === "104"
       ? "Operação (3 números) + conta (8 números), ou a conta nova de 12 números."
       : bank === "341"
         ? "5 números, sem o dígito."
         : format.accountDigits !== null
           ? `Até ${format.accountDigits} números, sem o dígito.`
-          : "Até 13 números, sem o dígito.";
+          : "Até 13 números, sem o dígito.") + noZeros;
   const checkDigit =
     format.accountCheckDigit === "any"
-      ? "Número. Se for X, digite 0."
+      ? "Só o dígito. Se for X, digite 0."
       : letter
-        ? `Número. Se for ${letter}, digite 0.`
-        : "Número.";
+        ? `Só o dígito. Se for ${letter}, digite 0.`
+        : "Só o dígito.";
   return { branch, account, checkDigit };
 }
 
@@ -100,3 +103,23 @@ export function liveBankAccountIssues(typed: {
     accountCheckDigit: checkDigit,
   });
 }
+
+const money = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+/** pt-BR copy around the payout account, at registration and change. */
+export const bankAccountCopy = {
+  /** Above the bank fields: what a wrong account costs. */
+  feeNotice: (feeCents: number = PAGARME_WITHDRAWAL_FEE_CENTS) =>
+    `Confira com atenção. Se o banco, a agência ou a conta estiverem errados, o banco devolve o saque, mas a tarifa de transferência (hoje ${money.format(feeCents / 100)}) não volta.`,
+  /** Under the bank select. */
+  bankHint: "Copie banco, agência e conta do app do seu banco.",
+  reviewTitle: "Confira os dados bancários",
+  reviewConfirm: "Conferi esses dados no app do meu banco",
+  reviewEdit: "Voltar e editar",
+  /** The first withdrawal, when this account was reviewed at registration. */
+  reviewedBefore: (account: string) =>
+    `Você conferiu esta conta no app do banco ao cadastrá-la: ${account}.`,
+} as const;

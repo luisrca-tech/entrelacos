@@ -29,6 +29,11 @@ import {
 import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
 import {
+  BankAccountReview,
+  type BankAccountReviewData,
+} from "./BankAccountReview";
+import {
+  bankAccountCopy,
   bankAccountHints,
   bankRuleMessage,
   liveBankAccountIssues,
@@ -1022,9 +1027,12 @@ export function BankAccountFields({
     onChange: (value: string) => void;
     reentry: boolean;
   };
-  /** Under the bank select; null leaves it out. */
+  /** Under the bank select, after where to copy the data from. */
   bankHint?: string | null;
 }) {
+  const bankHintText = [bankAccountCopy.bankHint, bankHint]
+    .filter(Boolean)
+    .join(" ");
   const [bank, setBank] = useState("");
   const [bankCode, setBankCode] = useState("");
   const [branch, setBranch] = useState("");
@@ -1059,6 +1067,12 @@ export function BankAccountFields({
   const marked = reentry ? "" : undefined;
   return (
     <>
+      <p
+        role="note"
+        className="m-0 rounded-[10px] bg-admin-pending-subtle px-3.5 py-2.5 text-sm font-semibold leading-[1.5] text-admin-pending-text sm:col-span-2"
+      >
+        {bankAccountCopy.feeNotice()}
+      </p>
       <div data-reentry={marked} className="grid min-w-0 content-start gap-1.5">
         <label
           htmlFor={`${id}-bank`}
@@ -1073,10 +1087,7 @@ export function BankAccountFields({
           disabled={busy}
           aria-invalid={errors.bank ? true : undefined}
           aria-describedby={
-            [
-              bankHint ? bankHintId : null,
-              errors.bank ? `${id}-bank-error` : null,
-            ]
+            [bankHintId, errors.bank ? `${id}-bank-error` : null]
               .filter(Boolean)
               .join(" ") || undefined
           }
@@ -1091,7 +1102,7 @@ export function BankAccountFields({
           ))}
           <option value={otherBankValue}>Outro banco</option>
         </select>
-        <FieldHint id={id} name="bank" hint={bankHint ?? undefined} />
+        <FieldHint id={id} name="bank" hint={bankHintText} />
         <FieldError id={id} name="bank" error={errors.bank} />
         {reentry && <ReentryNote />}
         {otherBank && (
@@ -1243,8 +1254,21 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
   const [inputErrors, setInputErrors] = useState<
     Partial<Record<ReceivingFormField, string>>
   >({});
+  // The bank data under review before sending, and the holder's check of it.
+  const [review, setReview] = useState<BankAccountReviewData | null>(null);
+  const [reviewChecked, setReviewChecked] = useState(false);
+  const closeReview = () => {
+    setReview(null);
+    setReviewChecked(false);
+  };
   // Pagar.me's refusal points at inputs; what was checked here comes first.
   const rejection = canSubmit ? context.rejection : null;
+  // A refusal names inputs to fix: back to them, unchecked.
+  const [shownRejection, setShownRejection] = useState(rejection);
+  if (rejection !== shownRejection) {
+    setShownRejection(rejection);
+    if (rejection) closeReview();
+  }
   const errors = {
     ...(rejection ? rejectionFieldErrors(rejection) : {}),
     ...inputErrors,
@@ -1436,11 +1460,33 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
                   );
               setInputErrors(found);
               const first = Object.keys(found)[0];
-              if (first) {
+              if (first || !checked.success) {
                 event.preventDefault();
+                closeReview();
                 event.currentTarget
                   .querySelector<HTMLElement>(`[name="${first}"]`)
                   ?.focus();
+                return;
+              }
+              // First the bank data in full, then the send.
+              if (!review) {
+                event.preventDefault();
+                setReview(checked.data.bankAccount);
+                setReviewChecked(false);
+                return;
+              }
+              // What is sent must be what was checked; otherwise check again.
+              if (
+                JSON.stringify(checked.data.bankAccount) !==
+                JSON.stringify(review)
+              ) {
+                event.preventDefault();
+                setReview(checked.data.bankAccount);
+                setReviewChecked(false);
+                return;
+              }
+              if (!reviewChecked) {
+                event.preventDefault();
                 return;
               }
               context.onSubmit?.(event);
@@ -1454,6 +1500,7 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
             }}
             // Remount the bank fields so their local state follows reset().
             onReset={() => {
+              closeReview();
               setResetCount((count) => count + 1);
               setTypedName(null);
               setTypedHolderName(null);
@@ -1462,7 +1509,11 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
             className="grid gap-6"
             autoComplete="off"
           >
-            <div className="grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2">
+            <div
+              // Kept mounted under review so "Voltar e editar" keeps the data.
+              hidden={!!review}
+              className="grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2"
+            >
               {detailFields.map((field) => (
                 <DetailField
                   key={field.name}
@@ -1488,7 +1539,18 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
                 }}
               />
             </div>
-            <fieldset className="m-0 grid min-w-0 gap-3 rounded-[14px] border border-admin-border bg-admin-canvas p-5">
+            {review && (
+              <BankAccountReview
+                account={review}
+                confirmed={reviewChecked}
+                onConfirmedChange={setReviewChecked}
+                disabled={busy}
+              />
+            )}
+            <fieldset
+              hidden={!review}
+              className="m-0 grid min-w-0 gap-3 rounded-[14px] border border-admin-border bg-admin-canvas p-5"
+            >
               <legend className="sr-only">Autorizações</legend>
               <p className="m-0 text-[0.95rem] font-bold text-admin-text">
                 Ao continuar, você autoriza
@@ -1517,7 +1579,7 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
                 <input
                   type="checkbox"
                   name="consent"
-                  required
+                  required={!!review}
                   disabled={busy}
                   className="mt-0.5 size-5 shrink-0 accent-admin-accent"
                 />
@@ -1530,13 +1592,28 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
               <button
                 type="submit"
                 className={receivingPrimaryAction}
-                disabled={busy || !context.onSubmit}
+                disabled={
+                  busy || !context.onSubmit || (!!review && !reviewChecked)
+                }
               >
-                Enviar cadastro à Pagar.me
+                {review
+                  ? "Enviar cadastro à Pagar.me"
+                  : "Revisar dados bancários"}
               </button>
-              <p className="m-0 text-[0.82rem] text-admin-text-secondary">
-                Depois disso, é só acompanhar a ativação.
-              </p>
+              {review ? (
+                <AdminButton
+                  type="button"
+                  tone="secondary"
+                  disabled={busy}
+                  onClick={closeReview}
+                >
+                  {bankAccountCopy.reviewEdit}
+                </AdminButton>
+              ) : (
+                <p className="m-0 text-[0.82rem] text-admin-text-secondary">
+                  Antes de enviar, você confere os dados bancários.
+                </p>
+              )}
             </div>
           </form>
         )}

@@ -226,7 +226,7 @@ describe("verifying an uncertain registration", () => {
     expect(field("name").closest("[data-reentry]")).toBeNull();
     expect(
       [...container.querySelectorAll("button")].some(
-        (button) => button.textContent === "Enviar cadastro à Pagar.me",
+        (button) => button.textContent === "Revisar dados bancários",
       ),
     ).toBe(true);
     expect(owner.reportFailure).not.toHaveBeenCalled();
@@ -295,13 +295,27 @@ describe("verifying an uncertain registration", () => {
         type(field(name), value);
       (field("consent") as HTMLInputElement).click();
     });
-    await act(async () => {
-      container
-        .querySelector("form")
-        ?.dispatchEvent(
-          new Event("submit", { bubbles: true, cancelable: true }),
-        );
-    });
+    const send = async () =>
+      act(async () => {
+        container
+          .querySelector("form")
+          ?.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          );
+      });
+    // Review the bank data, check it, then send.
+    await send();
+    await act(async () =>
+      [...container.querySelectorAll("label")]
+        .find((label) =>
+          label.textContent?.includes(
+            "Conferi esses dados no app do meu banco",
+          ),
+        )
+        ?.querySelector("input")
+        ?.click(),
+    );
+    await send();
     await vi.waitFor(() =>
       expect(warning).toHaveBeenCalledWith(
         expect.stringContaining("Seus dados continuam no formulário"),

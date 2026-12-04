@@ -128,6 +128,44 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** Opens the bank data review and checks it, so the next submit sends. */
+async function reviewBankData() {
+  // Type what was set, so React state follows it (the holder name is
+  // controlled and the review re-renders the form).
+  await act(async () => {
+    for (const input of container.querySelectorAll<
+      HTMLInputElement | HTMLSelectElement
+    >("input[name], select[name]")) {
+      if (input instanceof HTMLInputElement && input.type === "checkbox")
+        continue;
+      const prototype =
+        input instanceof HTMLSelectElement
+          ? HTMLSelectElement.prototype
+          : HTMLInputElement.prototype;
+      const value = input.value;
+      // Through the element first, so React sees the next value as a change.
+      input.value = "";
+      Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+        input,
+        value,
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+  await act(async () => {
+    required(container.querySelector("form")).dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  const check = [...container.querySelectorAll("label")]
+    .find((label) =>
+      label.textContent?.includes("Conferi esses dados no app do meu banco"),
+    )
+    ?.querySelector<HTMLInputElement>("input");
+  await act(async () => required(check).click());
+}
+
 describe("panel session resume with a mounted receiving form", () => {
   it.each([401, "expired", 403, 503] as const)(
     "redirects only an unauthenticated identity response %s to login with a safe return",
@@ -315,6 +353,7 @@ describe("panel session resume with a mounted receiving form", () => {
     );
     if (!consent) throw new Error("Missing receiving consent");
     consent.checked = true;
+    await reviewBankData();
     let resolve!: (value: MeResponse) => void;
     vi.mocked(apiRequest).mockImplementation(async (path, options) => {
       if (path === "/v1/me") return actor as never;
@@ -411,6 +450,7 @@ describe("panel session resume with a mounted receiving form", () => {
       required(
         container.querySelector<HTMLInputElement>('input[name="consent"]'),
       ).checked = true;
+      await reviewBankData();
       let resolve!: (value: unknown) => void;
       if (stage === "holder")
         vi.mocked(apiRequest).mockResolvedValueOnce(actor);

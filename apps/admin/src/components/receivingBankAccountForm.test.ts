@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/apiClient";
 import {
   bankAccountChangeProblem,
-  bankAccountChangeSentence,
   changedTo,
   describeCurrentAccount,
   readBankAccountChange,
@@ -119,56 +118,6 @@ describe("bank account change form", () => {
     expect(
       readBankAccountChange({ ...typed, confirmBankCheckDigit: "on" }),
     ).toMatchObject({ confirmBankCheckDigit: true });
-  });
-
-  it("states the new account as the holder should find it in the bank app", () => {
-    expect(
-      bankAccountChangeSentence({
-        bank: "260",
-        branchNumber: "0001",
-        accountNumber: "5216125",
-        accountCheckDigit: "0",
-        type: "checking",
-      }),
-    ).toBe(
-      "Banco Nubank (260), agência 0001, conta 5216125, dígito 0. Confira no app do seu banco.",
-    );
-    expect(
-      bankAccountChangeSentence({
-        bank: "001",
-        branchNumber: "1584",
-        branchCheckDigit: "9",
-        accountNumber: "00210169",
-        accountCheckDigit: "6",
-        type: "checking",
-      }),
-    ).toBe(
-      "Banco do Brasil (001), agência 1584-9, conta 00210169, dígito 6. Confira no app do seu banco.",
-    );
-    expect(
-      bankAccountChangeSentence({
-        bank: "999",
-        branchNumber: "1234",
-        accountNumber: "12345",
-        accountCheckDigit: "1",
-        type: "savings",
-      }),
-    ).toBe(
-      "Banco 999, agência 1234, conta 12345, dígito 1. Confira no app do seu banco.",
-    );
-  });
-
-  it("says a letter digit goes as 0", () => {
-    expect(
-      bankAccountChangeSentence({
-        bank: "001",
-        branchNumber: "1584",
-        branchCheckDigit: "9",
-        accountNumber: "00210169",
-        accountCheckDigit: "X",
-        type: "checking",
-      }),
-    ).toContain("dígito 0 (X no app do banco)");
   });
 
   it("describes the account in use from the masked view", () => {
