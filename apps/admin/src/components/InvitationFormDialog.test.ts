@@ -110,3 +110,12 @@ it("keeps validation messages when required data is missing", async () => {
   );
   expect(document.body.textContent).toContain("Informe o nome do convidado.");
 });
+
+it("explains where the invitation name appears on the site", () => {
+  const input = document.querySelector("#invitation-name");
+  const helpId = input?.getAttribute("aria-describedby");
+  expect(helpId).toBe("invitation-name-help");
+  expect(document.getElementById("invitation-name-help")?.textContent).toBe(
+    "Aparece como título do convite no site, ex.: Família Silva. Em convites de uma só pessoa, o site mostra “Seu convite”.",
+  );
+});
