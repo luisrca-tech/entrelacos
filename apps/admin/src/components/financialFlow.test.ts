@@ -32,6 +32,27 @@ describe("financial flow", () => {
     expect(flow.releasedGrossCents).toBe(1000);
     expect(flow.netForCoupleCents).toBe(53481);
   });
+  it("shows a fee Pagar.me kept on a failed withdrawal apart from what was withdrawn", () => {
+    // The only money that left: the fee of a failed transfer.
+    const flow = financialFlow({
+      ...overview,
+      withdrawnCents: 367,
+      keptWithdrawalFeeCents: 367,
+    });
+    expect(
+      flow.segments.map(({ id, label, cents }) => [id, label, cents]),
+    ).toEqual([
+      ["awaiting", "A liberar", 52600],
+      ["fees", "Taxas", 119],
+      ["withdrawn", "Já sacado", 0],
+      ["keptFee", "Tarifa de saque não devolvida", 367],
+      ["available", "Disponível para saque", 514],
+    ]);
+    // The same money as before, only named apart.
+    expect(flow.totalCents).toBe(
+      financialFlow({ ...overview, withdrawnCents: 367 }).totalCents,
+    );
+  });
   it("adds pending withdrawals and refunds only when they exist", () => {
     const flow = financialFlow({
       ...overview,

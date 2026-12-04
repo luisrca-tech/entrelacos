@@ -8,6 +8,7 @@ export type FinancialFlowSegmentId =
   | "awaiting"
   | "fees"
   | "withdrawn"
+  | "keptFee"
   | "pending"
   | "refunded"
   | "available"
@@ -58,6 +59,10 @@ export function financialFlow(overview: FinancialOverview) {
   );
   const remainderCents = recordedCents - cardHeldCents;
   const toReleaseCents = overview.awaitingReleaseCents + cardHeldCents;
+  const keptFeeCents = Math.min(
+    overview.keptWithdrawalFeeCents ?? 0,
+    overview.withdrawnCents,
+  );
   const candidates: (FinancialFlowSegment & { always: boolean })[] = [
     {
       id: "awaiting",
@@ -74,8 +79,17 @@ export function financialFlow(overview: FinancialOverview) {
     {
       id: "withdrawn",
       label: releaseCopy.flow.withdrawn,
-      cents: overview.withdrawnCents,
+      // Only transfers: a fee kept on a failed one never reached the couple.
+      cents: overview.withdrawnCents - keptFeeCents,
       always: true,
+    },
+    {
+      // Couple money Pagar.me charged, apart from "Taxas", which are the
+      // guest-paid fees of the gifts.
+      id: "keptFee",
+      label: releaseCopy.flow.keptFee,
+      cents: keptFeeCents,
+      always: false,
     },
     {
       id: "pending",

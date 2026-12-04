@@ -858,12 +858,21 @@ export const financialOverviewSchema = z
     availableCents: giftCentsSchema.nullable(),
     pendingCommitmentsCents: giftCentsSchema,
     withdrawnCents: giftCentsSchema,
+    /**
+     * Fees Pagar.me kept on failed withdrawals: part of withdrawnCents (the
+     * ledger debited them) but never money transferred to the couple.
+     */
+    keptWithdrawalFeeCents: giftCentsSchema.optional(),
     refundedCents: giftCentsSchema,
     synchronizedAt: instant.nullable(),
     availability: z.enum(["CURRENT", "STALE", "UNKNOWN"]),
     mode: receivingModeSchema,
   })
   .strict()
+  .refine(
+    (value) => (value.keptWithdrawalFeeCents ?? 0) <= value.withdrawnCents,
+    "Kept withdrawal fees are part of the withdrawn total",
+  )
   .refine(
     (value) =>
       value.availability === "CURRENT"

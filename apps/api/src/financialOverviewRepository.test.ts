@@ -1554,10 +1554,11 @@ function failedWithKeptFee(proofFeeCents: number, entryCents: number | null) {
   return { f, w, failure, repository };
 }
 
-it("counts the fee Pagar.me kept on a failed transfer as withdrawn", async () => {
+it("counts the fee Pagar.me kept on a failed transfer as debited, apart from transfers", async () => {
   const { f, repository } = failedWithKeptFee(100, 100);
   expect((await repository.loadStoredTotals(f.binding))?.totals).toMatchObject({
     withdrawnCents: 100,
+    keptWithdrawalFeeCents: 100,
     pendingCommitmentsCents: 0,
   });
 });
@@ -1566,6 +1567,7 @@ it("counts a fee repaired after a failure recorded before fees were read", async
   const { f, repository } = failedWithKeptFee(0, 100);
   expect((await repository.loadStoredTotals(f.binding))?.totals).toMatchObject({
     withdrawnCents: 100,
+    keptWithdrawalFeeCents: 100,
   });
 });
 

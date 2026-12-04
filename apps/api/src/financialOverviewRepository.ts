@@ -892,6 +892,7 @@ function aggregate(
   const completedWithdrawals = new Set<string>();
   // The fee Pagar.me kept on each failed transfer, debited once.
   const keptFees = new Map<string, number>();
+  let keptWithdrawalFees = 0n;
   for (const op of data.operations.values())
     if (op.kind === "REFUND") return unavailable();
   for (const event of data.events.values())
@@ -996,7 +997,9 @@ function aggregate(
         storedTime(w.createdAt, observedAt),
       );
       keptFees.set(String(w.id), cents(entry.amountCents, true));
+      // Debited like a withdrawal, but no money reached the couple.
       sums.withdrawnCents += BigInt(cents(entry.amountCents, true));
+      keptWithdrawalFees += BigInt(cents(entry.amountCents, true));
       continue;
     }
     if (reversalKinds[String(entry.kind)]) {
@@ -1181,7 +1184,8 @@ function aggregate(
     platformAdjustmentOwed > 2147483647n ||
     platformAdjustmentFunded > 2147483647n ||
     cardAwaitingRelease > 2147483647n ||
-    unsentWithdrawals > 2147483647n
+    unsentWithdrawals > 2147483647n ||
+    keptWithdrawalFees > sums.withdrawnCents
   )
     return unavailable();
   const releaseSummary = nextReleaseSummary(pendingReleases);
@@ -1200,6 +1204,9 @@ function aggregate(
       : {}),
     ...(cardAwaitingRelease
       ? { cardAwaitingReleaseCents: Number(cardAwaitingRelease) }
+      : {}),
+    ...(keptWithdrawalFees
+      ? { keptWithdrawalFeeCents: Number(keptWithdrawalFees) }
       : {}),
     // Omitted when no pending amount has a known date: the amount stands alone.
     ...(releaseSummary.nextRelease ? releaseSummary : {}),

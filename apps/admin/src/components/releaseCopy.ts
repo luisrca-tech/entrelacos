@@ -46,6 +46,7 @@ export const releaseCopy = {
   flow: {
     fees: "Taxas",
     withdrawn: "Já sacado",
+    keptFee: "Tarifa de saque não devolvida",
     pending: "Saques em andamento",
     refunded: "Reembolsado",
     unconfirmed: "Saldo ainda não confirmado",

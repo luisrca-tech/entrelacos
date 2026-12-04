@@ -32,6 +32,7 @@ export type StoredFinancialTotals = Pick<
   | "allPendingSameDate"
   | "pendingCommitmentsCents"
   | "withdrawnCents"
+  | "keptWithdrawalFeeCents"
   | "refundedCents"
 > & {
   // Internal facts, never published in the overview.
@@ -246,6 +247,7 @@ function readTotals(value: unknown): StoredFinancialTotals {
     "platformAdjustmentOwedCents",
     "platformAdjustmentFundedCents",
     "cardAwaitingReleaseCents",
+    "keptWithdrawalFeeCents",
     "nextRelease",
     "allPendingSameDate",
     "unsentWithdrawalCents",

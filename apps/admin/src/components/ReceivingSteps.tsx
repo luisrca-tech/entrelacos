@@ -648,8 +648,8 @@ export function HolderStep({ context }: { context: ReceivingStepsContext }) {
                 beforeOpen={() =>
                   (designation.current?.reportValidity() ?? false) && !!chosen
                 }
-                // Only a current candidate is sent; the designation's own
-                // status takes over once it starts.
+                // Only a current candidate is sent; the dialog stays locked
+                // until the designation answers.
                 onVerified={(consumeProof) =>
                   chosen
                     ? context.onDesignate?.(chosen.userId, consumeProof())
