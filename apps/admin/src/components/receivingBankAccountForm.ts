@@ -54,7 +54,7 @@ export function readBankAccountChange(values: Partial<Record<string, unknown>>):
 }
 
 /** "Nubank (260)"; "Banco 999" for a bank outside the list. */
-function bankLabel(code: string): string {
+export function bankLabel(code: string): string {
   return (
     brazilianBanks.find((bank) => bank.code === code)?.label ?? `Banco ${code}`
   );

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+
 import { createHash, createHmac, webcrypto } from "node:crypto";
 import { createRequire } from "node:module";
 import { URL as NodeURL } from "node:url";
 import { transferableAbortController } from "node:util";
+import type { WithdrawalDestination } from "@entrelacos/contracts";
 import {
   GIFT_PLATFORM_TARIFFS,
   type MeResponse,
@@ -133,6 +135,27 @@ function open(
     },
   };
 }
+/** A fictitious Nubank account; no real data. */
+function payoutDestination(
+  confirmationRequired: boolean,
+  destinationVersion = 3,
+): WithdrawalDestination {
+  return {
+    siteId: access.siteId,
+    mode: "sandbox",
+    destinationVersion,
+    confirmationRequired,
+    account: {
+      bankCode: "260",
+      branchNumber: "0001",
+      branchCheckDigit: null,
+      accountNumber: "12345678",
+      accountCheckDigit: "9",
+      type: "checking",
+      holderName: "TITULAR FICTICIO",
+    },
+  };
+}
 function unresolved(
   revision = "0",
 ): WithdrawalRequestStatus & { state: "UNRESOLVED" } {
@@ -235,9 +258,13 @@ async function fixture(
   let currentContext = initial;
   let currentRequest: WithdrawalRequestStatus =
     initial.openRequest ?? initial.recoverableRequests[0] ?? open();
+  // Paid out before by default: the confirmation step has its own cases.
+  let currentDestination: WithdrawalDestination = payoutDestination(false);
   const request = vi.fn<WithdrawalTransport>(async (path, options) => {
     if (path === "/v1/me") return actor;
     if (path.endsWith("/context")) return { context: currentContext };
+    if (path.endsWith("/destination"))
+      return { destination: currentDestination };
     if (path.endsWith("/preview")) {
       currentRequest = open(
         (required(options).body as { requestId: string }).requestId,
@@ -286,6 +313,9 @@ async function fixture(
     },
     setRequest(value: WithdrawalRequestStatus) {
       currentRequest = value;
+    },
+    setDestination(value: WithdrawalDestination) {
+      currentDestination = value;
     },
     cleanup() {
       controller.dispose();
@@ -1068,6 +1098,8 @@ async function withdrawalHttpBridge(
         isolationLevel: "repeatable read",
         accessMode: "read only",
       }),
+    // An account paid out before: these cases are not about confirmation.
+    destinationPaidOut: async () => true,
     feeQuotes: {
       quoteWithdrawal: async (scope) => {
         await fee(scope);
@@ -1160,9 +1192,18 @@ async function withdrawalHttpBridge(
     access: owner.getSnapshot().actor?.memberships?.[0] ?? null,
     sessionEpoch: owner.getSnapshot().sessionEpoch,
   };
+  // The account confirmation read is answered beside the counted transport:
+  // these cases pay an account already paid out, and its route has its own
+  // tests in the API.
+  const transport: WithdrawalTransport = (path, options) =>
+    path.endsWith("/destination")
+      ? Promise.resolve({
+          destination: { ...payoutDestination(false), siteId: site.id },
+        })
+      : request(path, options);
   const fixturePorts = {
     owner,
-    request,
+    request: transport,
     storage,
     now: () => Date.now(),
     newRequestId: () => "request-bridge-a",
@@ -4331,6 +4372,124 @@ describe("actual React withdrawal DOM", () => {
     ).toContain("Prévia expirada");
     expect(f.request).toHaveBeenCalledTimes(count);
     f.cleanup();
+  });
+  describe("payout account confirmation", () => {
+    const button = (node: HTMLElement, label: string) =>
+      required(
+        [...node.querySelectorAll("button")].find(
+          (value) => value.textContent === label,
+        ),
+      );
+    const checkbox = (node: HTMLElement, text: string) =>
+      required(
+        [...node.querySelectorAll("label")]
+          .find((label) => label.textContent?.includes(text))
+          ?.querySelector<HTMLInputElement>('input[type="checkbox"]'),
+      );
+    it("shows the full account and the fee at stake, and waits for its own confirmation", async () => {
+      const f = await fixture(openContext());
+      f.setDestination(payoutDestination(true));
+      try {
+        const { node } = await mount(f);
+        const text = node.textContent ?? "";
+        expect(text).toContain("Confira a conta antes do primeiro saque");
+        expect(text).toContain("Nubank (260)");
+        expect(text).toContain("0001");
+        expect(text).toContain("12345678-9");
+        expect(text).toContain("8 números e o dígito");
+        expect(text).toContain("TITULAR FICTICIO");
+        expect(text).toContain(
+          "Se algum dado estiver errado, o banco devolve o valor, mas a tarifa de R$\u00a02,50 não é devolvida.",
+        );
+        await act(async () =>
+          checkbox(node, "Confirmo os termos originais").click(),
+        );
+        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
+          true,
+        );
+        await act(async () =>
+          checkbox(node, "Conferi banco, agência, conta").click(),
+        );
+        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
+          false,
+        );
+      } finally {
+        f.cleanup();
+      }
+    });
+    it("asks nothing for an account already paid out", async () => {
+      const f = await fixture(openContext());
+      try {
+        const { node } = await mount(f);
+        expect(node.textContent).not.toContain("Confira a conta antes");
+        await act(async () =>
+          checkbox(node, "Confirmo os termos originais").click(),
+        );
+        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
+          false,
+        );
+      } finally {
+        f.cleanup();
+      }
+    });
+    it.each([
+      [
+        "the account changed after the preview",
+        payoutDestination(true, 4),
+        "A conta de destino mudou depois desta prévia.",
+      ],
+      [
+        "the full account cannot be shown",
+        { ...payoutDestination(true), account: null },
+        "Não foi possível mostrar a conta de destino completa.",
+      ],
+    ])("blocks the request when %s", async (_case, value, message) => {
+      const f = await fixture(openContext());
+      f.setDestination(value);
+      try {
+        const { node } = await mount(f);
+        expect(node.textContent).toContain(message);
+        expect(node.textContent).not.toContain("Conferi banco, agência");
+        await act(async () =>
+          checkbox(node, "Confirmo os termos originais").click(),
+        );
+        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
+          true,
+        );
+      } finally {
+        f.cleanup();
+      }
+    });
+    it("sends the confirmed destination version with the new withdrawal", async () => {
+      const f = await fixture(openContext());
+      await f.controller.refresh();
+      const consume = () => `fr1.cHJvb2Y.${"A".repeat(43)}`;
+      expect(await f.controller.act("CONFIRM_NEW", consume, true, 3)).toBe(
+        true,
+      );
+      const post = f.request.mock.calls.find(
+        ([path, options]) =>
+          path.endsWith("/withdrawals") && options?.method === "POST",
+      );
+      expect(post?.[1]?.body).toMatchObject({
+        action: "CONFIRM_NEW",
+        confirmedDestinationVersion: 3,
+      });
+      f.cleanup();
+    });
+    it("never sends a confirmation made for another account version", async () => {
+      const f = await fixture(openContext());
+      await f.controller.refresh();
+      const consume = vi.fn(() => `fr1.cHJvb2Y.${"A".repeat(43)}`);
+      expect(await f.controller.act("CONFIRM_NEW", consume, true, 2)).toBe(
+        false,
+      );
+      expect(consume).not.toHaveBeenCalled();
+      expect(
+        f.request.mock.calls.some(([, options]) => options?.method === "POST"),
+      ).toBe(false);
+      f.cleanup();
+    });
   });
   it("stops showing an expired preview's terms and asks for a fresh preview", async () => {
     const value = open();

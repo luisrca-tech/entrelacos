@@ -787,7 +787,12 @@ describe("payout destination for the withdrawal confirmation", () => {
   it("asks nothing once a withdrawal to this account version completed", async () => {
     const repo = repository(
       state({
-        destination: { ...state().destination!, paidOut: true },
+        destination: {
+          ...(state().destination as NonNullable<
+            ReceivingBankAccountState["destination"]
+          >),
+          paidOut: true,
+        },
       }),
     );
     const { value } = service(repo);

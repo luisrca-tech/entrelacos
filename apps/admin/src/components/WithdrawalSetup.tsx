@@ -28,6 +28,10 @@ import {
   ToneBadge,
 } from "./receivingUi";
 import {
+  WithdrawalDestinationCheck,
+  type WithdrawalDestinationGate,
+} from "./WithdrawalDestinationCheck";
+import {
   WithdrawalResultDetail,
   withdrawalResultCopy,
 } from "./WithdrawalResultNotice";
@@ -112,6 +116,8 @@ const withdrawalErrors: Record<string, string> = {
     "Existem movimentações em verificação. Aguarde e consulte a situação.",
   REQUEST_CONFLICT:
     "Os termos mudaram. Consulte a solicitação original antes de continuar.",
+  DESTINATION_CONFIRMATION_REQUIRED:
+    "Confira a conta de destino e confirme os dados antes de solicitar o saque.",
   PREVIEW_EXPIRED:
     "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
 };
@@ -1525,10 +1531,17 @@ export function createWithdrawalSetupController(
     action: Action,
     consumeProof: () => string | null,
     confirmed: boolean,
+    // The account version the holder checked in full, for a new withdrawal.
+    confirmedDestinationVersion?: number,
   ): Promise<boolean> {
     const sealing = action === "SEAL";
     if (
       (!sealing && !confirmed) ||
+      (confirmedDestinationVersion !== undefined &&
+        (action !== "CONFIRM_NEW" ||
+          state.request?.state !== "OPEN" ||
+          state.request.preview.destinationVersion !==
+            confirmedDestinationVersion)) ||
       busy ||
       !current() ||
       (sealing ? !canSeal() : !guard.isCurrent()) ||
@@ -1625,6 +1638,10 @@ export function createWithdrawalSetupController(
             action,
             requestId: retained.requestId,
             reauthenticationToken: token,
+            ...(action === "CONFIRM_NEW" &&
+            confirmedDestinationVersion !== undefined
+              ? { confirmedDestinationVersion }
+              : {}),
           },
           ports.request,
         );
@@ -2362,6 +2379,8 @@ function WithdrawalActions({
 }) {
   const proof = useRef<FinancialReauthenticationHandle | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [destinationGate, setDestinationGate] =
+    useState<WithdrawalDestinationGate>({ ready: false });
   const request = state.request;
   const deadline =
     request?.state === "OPEN" ? Date.parse(request.preview.expiresAt) : null;
@@ -2424,16 +2443,34 @@ function WithdrawalActions({
         className="grid min-w-0 gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!event.currentTarget.reportValidity() || !confirmed || expired)
+          if (
+            !event.currentTarget.reportValidity() ||
+            !confirmed ||
+            expired ||
+            (action === "CONFIRM_NEW" && !destinationGate.ready)
+          )
             return;
           setConfirmed(false);
           void controller.act(
             action,
             () => proof.current?.consumeProof() ?? null,
             confirmed,
+            action === "CONFIRM_NEW"
+              ? destinationGate.confirmedDestinationVersion
+              : undefined,
           );
         }}
       >
+        {request.state === "OPEN" && !expired && (
+          <WithdrawalDestinationCheck
+            siteId={scope.siteId}
+            destinationVersion={request.preview.destinationVersion}
+            feeCents={request.preview.feeCents}
+            request={ports?.request}
+            disabled={state.busy}
+            onChange={setDestinationGate}
+          />
+        )}
         <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
           <input
             type="checkbox"
@@ -2453,7 +2490,8 @@ function WithdrawalActions({
             !confirmed ||
             state.busy ||
             expired ||
-            request.state === "UNRESOLVED"
+            request.state === "UNRESOLVED" ||
+            (action === "CONFIRM_NEW" && !destinationGate.ready)
           }
         >
           {state.busy

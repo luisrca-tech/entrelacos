@@ -1,0 +1,170 @@
+import type { WithdrawalDestination } from "@entrelacos/contracts";
+import { useEffect, useState } from "react";
+import { accountTypeLabel, bankLabel } from "./receivingBankAccountForm";
+import {
+  loadWithdrawalDestination,
+  type WithdrawalTransport,
+} from "./withdrawalClient";
+
+/** Whether the request may go, and the account version the holder checked. */
+export type WithdrawalDestinationGate = {
+  ready: boolean;
+  confirmedDestinationVersion?: number;
+};
+
+const money = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+export const withdrawalDestinationCopy = {
+  loading: "Carregando a conta de destino…",
+  title: "Confira a conta antes do primeiro saque",
+  intro:
+    "O banco só confere a conta depois do envio. Compare cada número com o app do banco.",
+  feeWarning: (feeCents: number) =>
+    `Se algum dado estiver errado, o banco devolve o valor, mas a tarifa de ${money.format(feeCents / 100)} não é devolvida.`,
+  confirm: "Conferi banco, agência, conta, dígito e titular no app do banco.",
+  changed:
+    "A conta de destino mudou depois desta prévia. Encerre a solicitação e consulte uma nova prévia.",
+  unavailable:
+    "Não foi possível mostrar a conta de destino completa. Confira a conta em Recebimento e consulte a situação novamente.",
+};
+
+function digitCount(accountNumber: string) {
+  return `${accountNumber.length} ${accountNumber.length === 1 ? "número" : "números"} e o dígito`;
+}
+
+/**
+ * Before the first payout to an account version (and after every account
+ * change) the holder checks the full account: Pagar.me sends the TED without
+ * validating it, and a bank refusal keeps the fee.
+ */
+export function WithdrawalDestinationCheck({
+  siteId,
+  destinationVersion,
+  feeCents,
+  request,
+  disabled,
+  onChange,
+}: {
+  siteId: string;
+  destinationVersion: number;
+  feeCents: number;
+  request?: WithdrawalTransport;
+  disabled?: boolean;
+  onChange(gate: WithdrawalDestinationGate): void;
+}) {
+  const [destination, setDestination] = useState<
+    WithdrawalDestination | "loading" | "unavailable"
+  >("loading");
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setDestination("loading");
+    setChecked(false);
+    loadWithdrawalDestination(siteId, request).then(
+      (value) => active && setDestination(value),
+      () => active && setDestination("unavailable"),
+    );
+    return () => {
+      active = false;
+    };
+  }, [siteId, request]);
+  const changed =
+    typeof destination === "object" &&
+    destination.destinationVersion !== destinationVersion;
+  const account =
+    typeof destination === "object" && !changed ? destination.account : null;
+  const required =
+    typeof destination !== "object" || changed
+      ? null
+      : destination.confirmationRequired;
+  useEffect(() => {
+    onChange(
+      required === false
+        ? { ready: true }
+        : required && account && checked
+          ? { ready: true, confirmedDestinationVersion: destinationVersion }
+          : { ready: false },
+    );
+  }, [required, account, checked, destinationVersion, onChange]);
+  if (required === false) return null;
+  const notice = (text: string) => (
+    <p
+      role="status"
+      className="m-0 max-w-[420px] rounded-xl bg-admin-canvas px-4 py-3 text-sm leading-[1.5] text-admin-text"
+    >
+      {text}
+    </p>
+  );
+  if (destination === "loading")
+    return (
+      <p className="m-0 text-sm text-admin-text-secondary">
+        {withdrawalDestinationCopy.loading}
+      </p>
+    );
+  if (changed) return notice(withdrawalDestinationCopy.changed);
+  if (!account) return notice(withdrawalDestinationCopy.unavailable);
+  const branch = account.branchCheckDigit
+    ? `${account.branchNumber}-${account.branchCheckDigit}`
+    : account.branchNumber;
+  const type = accountTypeLabel(account.type);
+  const rows: [string, string, string?][] = [
+    ["Banco", bankLabel(account.bankCode)],
+    ["Agência", branch],
+    [
+      "Conta",
+      `${account.accountNumber}-${account.accountCheckDigit}`,
+      digitCount(account.accountNumber),
+    ],
+    ...(type ? [["Tipo", type] as [string, string]] : []),
+    ...(account.holderName
+      ? [["Titular", account.holderName] as [string, string]]
+      : []),
+  ];
+  return (
+    <section
+      aria-labelledby="withdrawal-destination-check"
+      className="grid w-full min-w-0 max-w-[420px] gap-3 rounded-xl border border-admin-border-strong bg-admin-surface px-4 py-3.5"
+    >
+      <h3
+        id="withdrawal-destination-check"
+        className="m-0 text-[15px] font-bold text-admin-text"
+      >
+        {withdrawalDestinationCopy.title}
+      </h3>
+      <p className="m-0 text-[13px] leading-[1.5] text-admin-text-secondary">
+        {withdrawalDestinationCopy.intro}
+      </p>
+      <dl className="m-0 grid gap-1.5 text-sm">
+        {rows.map(([label, value, hint]) => (
+          <div key={label} className="flex min-w-0 justify-between gap-3">
+            <dt className="text-admin-text-secondary">{label}</dt>
+            <dd className="m-0 grid text-right text-admin-text [overflow-wrap:anywhere]">
+              <span className="font-semibold tabular-nums">{value}</span>
+              {hint && (
+                <span className="text-xs text-admin-text-secondary">
+                  {hint}
+                </span>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="m-0 text-[13px] font-semibold leading-[1.5] text-admin-danger-text">
+        {withdrawalDestinationCopy.feeWarning(feeCents)}
+      </p>
+      <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => setChecked(event.target.checked)}
+          className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
+        />
+        {withdrawalDestinationCopy.confirm}
+      </label>
+    </section>
+  );
+}
