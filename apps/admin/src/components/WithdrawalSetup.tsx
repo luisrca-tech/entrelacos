@@ -120,6 +120,22 @@ const withdrawalErrors: Record<string, string> = {
   PREVIEW_EXPIRED:
     "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
 };
+// Shown when the page's own consistency checks still fail after a silent
+// retry; a device clock far off the server clock is the usual cause.
+const refreshConsistencyFailure =
+  "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do seu dispositivo estão corretas ou fale com o suporte.";
+// A client-side check rejected the server answer. API errors keep their own
+// mapping, and network or abort failures are not consistency failures, so
+// neither is retried nor blamed on the clock.
+function isConsistencyFailure(cause: unknown) {
+  return (
+    !(cause instanceof ApiError) &&
+    !(
+      cause instanceof Error &&
+      (cause.name === "TypeError" || cause.name === "AbortError")
+    )
+  );
+}
 function refusalText(refusal: WithdrawalRefusal) {
   return refusal === "PREVIEW_EXPIRED"
     ? `${withdrawalErrors[refusal]} Nada foi reservado.`
@@ -132,6 +148,20 @@ type Discovery = {
   error: string;
 };
 type PageReadSlot = { pending: object | null };
+// Server observations are stamped with the server clock, which may run ahead
+// of the browser clock. OS time sync usually keeps the two within a second or
+// two, but unsynced machines drift by several seconds. 30 s absorbs that drift
+// while staying far below the preview lifetime (at most 5 min) and the session
+// lifetime, so an observation further ahead still signals a broken clock or a
+// forged response and is rejected. It only relaxes comparisons against the
+// browser wall clock; ordering, revision, amount, expiry and session checks
+// between server observations are unchanged. A lagging browser may show a
+// preview as live for up to its lag after it expires; the server still
+// refuses it with PREVIEW_EXPIRED and nothing is reserved.
+export const MAX_SERVER_CLOCK_LEAD_MS = 30_000;
+function aheadOfBrowserClock(instant: string, time: number) {
+  return Date.parse(instant) > time + MAX_SERVER_CLOCK_LEAD_MS;
+}
 function emptyDiscovery(): Discovery {
   return { status: "idle", requests: [], nextCursor: null, error: "" };
 }
@@ -354,7 +384,9 @@ export function createWithdrawalSetupController(
               (action === "PREVIEW"
                 ? "Não foi possível consultar a prévia. Consulte a situação antes de tentar novamente."
                 : action === "REFRESH"
-                  ? "Não foi possível verificar a situação do saque. Consulte novamente."
+                  ? cause !== undefined && isConsistencyFailure(cause)
+                    ? refreshConsistencyFailure
+                    : "Não foi possível verificar a situação do saque. Consulte novamente."
                   : "Não foi possível confirmar o resultado. Consulte a solicitação original antes de tentar novamente."),
       );
       return;
@@ -406,7 +438,7 @@ export function createWithdrawalSetupController(
       );
   }
   function validateContext(next: WithdrawalRequestContext) {
-    if (Date.parse(next.observedAt) > now())
+    if (aheadOfBrowserClock(next.observedAt, now()))
       throw new Error("Future withdrawal context");
     if (mode && next.mode !== mode)
       throw new Error("Withdrawal environment changed");
@@ -473,7 +505,7 @@ export function createWithdrawalSetupController(
   function validateObservation(next: WithdrawalRequestStatus) {
     const time = now();
     if (!current()) throw new Error("Withdrawal observation owner changed");
-    if (Date.parse(next.observedAt) > time)
+    if (aheadOfBrowserClock(next.observedAt, time))
       throw new Error("Future withdrawal observation");
 
     const acknowledgment = acknowledgedRequests.get(next.requestId);
@@ -592,30 +624,18 @@ export function createWithdrawalSetupController(
       }
     }
   }
-  function waitForObservation(
+  function checkObservationClock(
     next: Pick<WithdrawalRequestStatus, "observedAt">,
     active: number,
-  ): Promise<void> | null {
-    if (!current() || active !== revision) return null;
+  ) {
+    if (!current() || active !== revision) return;
     const time = now();
     if (!clockCurrent(time)) {
       invalidate();
-      return null;
+      return;
     }
-    const ahead = Date.parse(next.observedAt) - time;
-    if (ahead <= 0) return null;
-    if (ahead > 1000) throw new Error("Future withdrawal observation");
-    const started = performance.now();
-    if (!Number.isFinite(started) || started < 0)
-      throw new Error("Withdrawal observation clock unavailable");
-    // Wait for this fixed observation without changing either clock or repeating transport.
-    return new Promise<void>((resolve) => setTimeout(resolve, ahead)).then(
-      () => {
-        const elapsed = performance.now() - started;
-        if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed > 1250)
-          throw new Error("Withdrawal observation wait expired");
-      },
-    );
+    if (aheadOfBrowserClock(next.observedAt, time))
+      throw new Error("Future withdrawal observation");
   }
   async function readContext(
     request = ports.request,
@@ -623,8 +643,7 @@ export function createWithdrawalSetupController(
   ): Promise<WithdrawalRequestContext> {
     const active = revision;
     const next = await loadWithdrawalContext(scope.siteId, request, cursor);
-    const wait = waitForObservation(next, active);
-    if (wait) await wait;
+    checkObservationClock(next, active);
     if (!current() || active !== revision)
       throw new Error("Withdrawal context owner changed");
     return next;
@@ -635,8 +654,7 @@ export function createWithdrawalSetupController(
   ): Promise<WithdrawalRequestStatus> {
     const active = revision;
     const next = await loadWithdrawalRequest(scope.siteId, requestId, request);
-    const wait = waitForObservation(next, active);
-    if (wait) await wait;
+    checkObservationClock(next, active);
     if (!current() || active !== revision)
       throw new Error("Withdrawal observation owner changed");
     return next;
@@ -734,7 +752,7 @@ export function createWithdrawalSetupController(
     return (
       preview !== null &&
       JSON.stringify(preview) !== expiredKey &&
-      time >= Date.parse(preview.issuedAt) &&
+      time + MAX_SERVER_CLOCK_LEAD_MS >= Date.parse(preview.issuedAt) &&
       time < Date.parse(preview.expiresAt)
     );
   }
@@ -826,67 +844,82 @@ export function createWithdrawalSetupController(
     const active = ++revision;
     validation = null;
     let failure: unknown;
+    const read = async () => {
+      if (!current() || active !== revision) return;
+      const context = await readContext();
+      if (!current() || active !== revision) return;
+      installContext(context, true);
+      try {
+        marker = readWithdrawalMarker(
+          storage(),
+          scope.siteId,
+          captured.actor?.user.id ?? "",
+        );
+        if (marker && marker.mode !== mode)
+          throw new Error("Withdrawal marker scope changed");
+        if (marker) state = { ...state, uncertain: true };
+        storageReady = true;
+      } catch {
+        storageFailure();
+        return;
+      }
+      if (!current() || active !== revision) return;
+      const id =
+        requestId ??
+        marker?.requestId ??
+        selectedId ??
+        context.openRequest?.requestId ??
+        null;
+      if (marker && id !== marker.requestId) {
+        if (selectedId !== marker.requestId) {
+          selectedId = marker.requestId;
+          floor = latestRequests.get(marker.requestId) ?? null;
+          state = { ...state, request: null };
+        }
+        if (!(await compareServer()) || !current() || active !== revision)
+          return;
+        if (
+          !state.request ||
+          state.uncertain ||
+          !["EXISTING", "SEALED_NOT_CREATED"].includes(state.request.state)
+        )
+          throw new Error("Retained withdrawal differs");
+        if (!removeWithdrawalMarker(storage(), marker)) {
+          storageFailure();
+          return;
+        }
+        marker = null;
+        if (!current() || active !== revision) return;
+      }
+      if (id) {
+        if (selectedId !== id) {
+          floor = latestRequests.get(id) ?? null;
+          selectedId = id;
+        }
+        const next = await readRequest(id);
+        if (!current() || active !== revision) return;
+        if (next.scopeRevision !== context.scopeRevision)
+          throw new Error("Withdrawal scope observation changed");
+        installRequest(next);
+      }
+      publish({ ...state, status: "ready", busy: false });
+    };
     const work = Promise.resolve()
       .then(async () => {
-        if (!current() || active !== revision) return;
         try {
-          const context = await readContext();
-          if (!current() || active !== revision) return;
-          installContext(context, true);
           try {
-            marker = readWithdrawalMarker(
-              storage(),
-              scope.siteId,
-              captured.actor?.user.id ?? "",
-            );
-            if (marker && marker.mode !== mode)
-              throw new Error("Withdrawal marker scope changed");
-            if (marker) state = { ...state, uncertain: true };
-            storageReady = true;
-          } catch {
-            storageFailure();
-            return;
-          }
-          if (!current() || active !== revision) return;
-          const id =
-            requestId ??
-            marker?.requestId ??
-            selectedId ??
-            context.openRequest?.requestId ??
-            null;
-          if (marker && id !== marker.requestId) {
-            if (selectedId !== marker.requestId) {
-              selectedId = marker.requestId;
-              floor = latestRequests.get(marker.requestId) ?? null;
-              state = { ...state, request: null };
-            }
-            if (!(await compareServer()) || !current() || active !== revision)
-              return;
+            await read();
+          } catch (cause) {
+            // A client-side consistency check can fail on a transient race
+            // between reads; read once more before reporting it.
             if (
-              !state.request ||
-              state.uncertain ||
-              !["EXISTING", "SEALED_NOT_CREATED"].includes(state.request.state)
+              !isConsistencyFailure(cause) ||
+              !current() ||
+              active !== revision
             )
-              throw new Error("Retained withdrawal differs");
-            if (!removeWithdrawalMarker(storage(), marker)) {
-              storageFailure();
-              return;
-            }
-            marker = null;
-            if (!current() || active !== revision) return;
+              throw cause;
+            await read();
           }
-          if (id) {
-            if (selectedId !== id) {
-              floor = latestRequests.get(id) ?? null;
-              selectedId = id;
-            }
-            const next = await readRequest(id);
-            if (!current() || active !== revision) return;
-            if (next.scopeRevision !== context.scopeRevision)
-              throw new Error("Withdrawal scope observation changed");
-            installRequest(next);
-          }
-          publish({ ...state, status: "ready", busy: false });
         } catch (cause) {
           failure = cause;
           if (active === revision) fail(cause);
@@ -1034,7 +1067,7 @@ export function createWithdrawalSetupController(
             page.reason !== anchor.reason ||
             Date.parse(page.observedAt) < discoveryObservedAt ||
             Date.parse(head.observedAt) < Date.parse(page.observedAt) ||
-            Date.parse(head.observedAt) > now() ||
+            aheadOfBrowserClock(head.observedAt, now()) ||
             (anchor.openRequest === null
               ? page.openRequest !== null
               : page.openRequest === null ||
@@ -1334,8 +1367,7 @@ export function createWithdrawalSetupController(
       );
       if (!current() || active !== revision) return false;
       const retainedMarker = JSON.stringify(marker);
-      const wait = waitForObservation(result, active);
-      if (wait) await wait;
+      checkObservationClock(result, active);
       if (!installCommandRequest(result, active, retainedMarker)) return false;
       if (result.state === "OPEN" && result.preview.amountCents !== amountCents)
         throw new Error("Withdrawal amount changed");
@@ -1468,8 +1500,7 @@ export function createWithdrawalSetupController(
         return false;
       }
       const retainedMarker = JSON.stringify(marker);
-      const wait = waitForObservation(result, active);
-      if (wait) await wait;
+      checkObservationClock(result, active);
       if (!installCommandRequest(result, active, retainedMarker)) return false;
       publish({ ...state, status: "ready" });
       succeeded = true;
@@ -1581,8 +1612,7 @@ export function createWithdrawalSetupController(
         );
         if (!current() || active !== revision) return false;
         const retainedMarker = JSON.stringify(marker);
-        const wait = waitForObservation(result, active);
-        if (wait) await wait;
+        checkObservationClock(result, active);
         if (!installCommandRequest(result, active, retainedMarker))
           return false;
         if (result.state === "SEALED_NOT_CREATED") {
