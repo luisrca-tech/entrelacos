@@ -655,6 +655,25 @@ describe("authoritative stored financial overview totals", () => {
     },
   );
   it.each([
+    // The transfer exists at Pagar.me: the balance fetched next excludes it.
+    { state: "PROCESSING", reference: "tr_544417786", outstanding: undefined },
+    { state: "PROCESSING", reference: null, outstanding: 5000 },
+    { state: "REQUESTED", reference: null, outstanding: 5000 },
+    { state: "AWAITING_AUTHORIZATION", reference: null, outstanding: 5000 },
+    // Conservative: whether that transfer exists is what is unknown.
+    { state: "UNKNOWN", reference: "tr_544417786", outstanding: 5000 },
+  ])(
+    "keeps $state hold with reference $reference outstanding: $outstanding",
+    async ({ state, reference, outstanding }) => {
+      const values = fixture();
+      hold(values, state).provider_reference = reference;
+      const totals = (await values.repository.loadStoredTotals(values.binding))
+        ?.totals;
+      expect(totals?.pendingCommitmentsCents).toBe(5000);
+      expect(totals?.outstandingWithdrawalHoldCents).toBe(outstanding);
+    },
+  );
+  it.each([
     { reserved_cents: 4999 },
     { reservation_state: "RELEASED" },
     { net_cents: 4999 },

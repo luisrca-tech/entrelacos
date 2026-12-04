@@ -38,6 +38,12 @@ export type StoredFinancialTotals = Pick<
   // Internal facts, never published in the overview.
   /** Held withdrawals not sent to Pagar.me yet (REQUESTED, AWAITING_AUTHORIZATION). */
   unsentWithdrawalCents?: number;
+  /**
+   * Holds a balance fetched after these totals does not reflect yet
+   * (withdrawalBalanceHolds): the same figure withdrawal confirmation takes
+   * off the balance, so "available" never promises more than it allows.
+   */
+  outstandingWithdrawalHoldCents?: number;
   /** Every pending amount on its date; `card` marks credited card payables. */
   releaseSchedule?: ReleaseScheduleItem[];
 };
@@ -251,6 +257,7 @@ function readTotals(value: unknown): StoredFinancialTotals {
     "nextRelease",
     "allPendingSameDate",
     "unsentWithdrawalCents",
+    "outstandingWithdrawalHoldCents",
     "releaseSchedule",
   ] as const;
   const keys = [
@@ -468,6 +475,7 @@ export function withoutReleasedCards(
 function published(totals: StoredFinancialTotals) {
   const {
     unsentWithdrawalCents: _unsent,
+    outstandingWithdrawalHoldCents: _outstanding,
     releaseSchedule: _schedule,
     ...rest
   } = totals;
@@ -602,7 +610,13 @@ export async function loadFinancialOverview(
       siteId: binding.siteId,
       currency: "BRL",
       mode,
-      availableCents: currentBalance?.balanceCents ?? null,
+      availableCents: currentBalance
+        ? Math.max(
+            0,
+            currentBalance.balanceCents -
+              (totals.outstandingWithdrawalHoldCents ?? 0),
+          )
+        : null,
       synchronizedAt:
         latest === null ? null : new Date(latest.observedAt).toISOString(),
       availability: currentBalance
