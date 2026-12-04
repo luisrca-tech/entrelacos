@@ -2059,17 +2059,24 @@ function WithdrawalSetupView({
   // Closes a sent or ended withdrawal: the form returns to its start.
   const closing = useRef(false);
   const currentController = useRef(controller);
-  currentController.current = controller;
+  useLayoutEffect(() => {
+    currentController.current = controller;
+  });
   const closeAttempts = useRef(new Set<string>());
   async function close() {
     if (!controller || closing.current) return;
     const owner = controller;
-    const before = controller.getState().request;
-    if (before) {
-      // One attempt per request: a failed close never loops.
-      if (closeAttempts.current.has(before.requestId)) return;
-      closeAttempts.current.add(before.requestId);
-    }
+    const snapshot = controller.getState();
+    const before = snapshot.request;
+    const target =
+      snapshot.acknowledgment ??
+      (before?.state === "EXISTING" ? before.withdrawal : null);
+    // Only a withdrawal that can close counts as an attempt; one attempt
+    // per request and state, so a failed close never loops.
+    if (!before || !target || pendingWithdrawalStates.has(target.state)) return;
+    const attempt = `${before.requestId}:${target.state}`;
+    if (closeAttempts.current.has(attempt)) return;
+    closeAttempts.current.add(attempt);
     const destination =
       before?.state === "OPEN" || before?.state === "EXISTING"
         ? (before.preview?.maskedDestination ?? null)
@@ -2100,6 +2107,7 @@ function WithdrawalSetupView({
   useEffect(() => {
     setConfirmed(null);
     pagesRead.current = 0;
+    closeAttempts.current.clear();
   }, [controller]);
   useEffect(() => {
     if (state.request) setConfirmed(null);
@@ -2181,7 +2189,7 @@ function WithdrawalSetupView({
       destination,
       withdrawalDispatchLine(
         { state: done.state, createdAt: done.updatedAt },
-        observedNow,
+        (ports?.now ?? Date.now)(),
       ),
     );
   })();
@@ -2612,7 +2620,7 @@ function WithdrawalActions({
       : `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`;
   // What still keeps the button closed, in the order it is asked.
   const missing =
-    action === "CONFIRM_NEW" && !destinationGate.ready
+    action === "CONFIRM_NEW" && destinationGate.awaitingCheck
       ? withdrawalFlowCopy.accountCheckNeeded
       : !proofReady
         ? withdrawalFlowCopy.passwordNeeded

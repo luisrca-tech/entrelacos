@@ -16,6 +16,8 @@ import {
 export type WithdrawalDestinationGate = {
   ready: boolean;
   confirmedDestinationVersion?: number;
+  /** The full account is on screen and its checkbox is not ticked yet. */
+  awaitingCheck?: boolean;
 };
 
 const money = new Intl.NumberFormat("pt-BR", {
@@ -124,7 +126,7 @@ export function WithdrawalDestinationCheck({
         ? { ready: true }
         : required && account && (checked || reviewedBefore)
           ? { ready: true, confirmedDestinationVersion: destinationVersion }
-          : { ready: false },
+          : { ready: false, awaitingCheck: !!required && !!account },
     );
   }, [
     required,

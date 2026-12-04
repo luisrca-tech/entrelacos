@@ -2394,6 +2394,45 @@ describe("simple withdrawal flow", () => {
     }
   });
 
+  it("closes a registered withdrawal once a later check finds it sent", async () => {
+    const f = await fixture(openContext());
+    serve(f, async () => ({
+      requestId: "request-a",
+      withdrawal: existing().withdrawal,
+    }));
+    try {
+      const { node } = await mount(f);
+      await confirmWithdrawal(node);
+      expect(text(node)).toContain("O saque foi registrado");
+      settle(f, processing);
+      await act(async () =>
+        required(
+          [...node.querySelectorAll("button")].find(
+            (value) => value.textContent === "Verificar o saque",
+          ),
+        ).click(),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(text(node)).toContain("Saque confirmado: R$ 97,50");
+      expect(node.querySelector("#withdrawal-amount")).not.toBeNull();
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("asks for no account check that is not on screen", async () => {
+    const f = await fixture(openContext());
+    f.setDestination({ ...payoutDestination(true), account: null });
+    try {
+      const { node } = await mount(f, false);
+      expect(text(node)).not.toContain("Marque a conferência da conta");
+    } finally {
+      f.cleanup();
+    }
+  });
+
   it("keeps Confirmar saque closed until the password, and says why", async () => {
     const f = await fixture(openContext());
     try {
