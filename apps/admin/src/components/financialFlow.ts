@@ -33,8 +33,9 @@ export type FinancialFlowSegment = {
 //   balance), so what is left is a gap of the ledger over Pagar.me, reported
 //   to operators, never money to be released.
 // A provider balance above the recorded remainder is capped in the bar so it
-// never exceeds what guests paid; the real balance stays in `availableCents`,
-// which the balance card shows.
+// never exceeds what guests paid; the uncapped figure stays in `availableCents`,
+// which the balance card shows. The API already took off it the withdrawals
+// Pagar.me has not debited yet, the same figure a withdrawal request checks.
 // Credited card payables Pagar.me still holds (`cardAwaitingReleaseCents`)
 // are part of the recorded remainder; they move from it into the to-release
 // segment, so the bar total is unchanged and nothing is counted twice. The

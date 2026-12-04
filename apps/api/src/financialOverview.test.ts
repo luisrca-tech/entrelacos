@@ -613,6 +613,40 @@ describe("stored financial overview projection", () => {
     });
   });
 
+  it.each([
+    // demo-wedding: the R$ 10,00 transfer is already out of R$ 16,30.
+    { outstanding: undefined, available: 1_630 },
+    // A R$ 10,00 withdrawal Pagar.me has not received is still inside it.
+    { outstanding: 1_000, available: 630 },
+    { outstanding: 2_000, available: 0 },
+  ])(
+    "shows as available the balance minus outstanding holds $outstanding",
+    async ({ outstanding, available }) => {
+      const { input, snapshot, getBalance } = fixture();
+      snapshot.totals = {
+        ...snapshot.totals,
+        netReceivedCents: 2_630,
+        awaitingReleaseCents: 0,
+        pendingCommitmentsCents: 1_000,
+        withdrawnCents: 0,
+        refundedCents: 0,
+        ...(outstanding === undefined
+          ? {}
+          : {
+              unsentWithdrawalCents: outstanding,
+              outstandingWithdrawalHoldCents: outstanding,
+            }),
+      };
+      getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_630 }));
+      const overview = await loadFinancialOverview(input);
+      expect(overview).toMatchObject({
+        availableCents: available,
+        availability: "CURRENT",
+      });
+      expect(overview).not.toHaveProperty("outstandingWithdrawalHoldCents");
+    },
+  );
+
   it("keeps held card money when a requested withdrawal is not yet debited by Pagar.me", async () => {
     const { input, snapshot, getBalance } = fixture();
     // R$ 100 available (Pix), R$ 50 card still held, R$ 100 withdrawal

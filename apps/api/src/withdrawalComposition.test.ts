@@ -214,6 +214,35 @@ describe("withdrawal composition", () => {
     }
   });
 
+  it("stamps a balance with the time its request started", async () => {
+    // A transfer recorded while the GET was in flight may be missing from the
+    // answer: holds are judged against the earliest instant it can reflect.
+    const created = vi.spyOn(
+      reservationModule,
+      "createWithdrawalReservationService",
+    );
+    let clock = now.getTime();
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      clock += 1_500;
+      return new Response(balanceFixture, { status: 200 });
+    });
+    const composition = createWithdrawalComposition(config, {
+      db: { execute: vi.fn(), transaction: vi.fn() } as never,
+      fetch,
+      now: () => new Date(clock),
+    });
+    try {
+      const options = created.mock.calls[0]?.[0];
+      if (!options || options.mode === "disabled")
+        throw new Error("Expected reservation options");
+      await expect(options.balance.getBalance(scope)).resolves.toMatchObject({
+        observedAt: now,
+      });
+    } finally {
+      await composition.close();
+    }
+  });
+
   it("does not read a balance for the platform recipient", async () => {
     const created = vi.spyOn(
       reservationModule,
