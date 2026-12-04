@@ -29,9 +29,30 @@ const neverDebited = new Set<WithdrawalFailureReason>([
   "PROVIDER_BALANCE_UNAVAILABLE",
 ]);
 
-// A FAILED or CANCELLED withdrawal is only read with its reservation
-// released, so the amount is always back in the available balance.
-const balanceBack = "O valor voltou para o saldo disponível.";
+const money = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+/**
+ * Refusals by the receiving bank: the TED left, so Pagar.me reverses the
+ * transferred net ("Estorno por falha na transferência") and keeps the fee.
+ */
+const bankRefused = new Set<WithdrawalFailureReason>([
+  "DESTINATION_ACCOUNT_INVALID",
+  "DESTINATION_ACCOUNT_CLOSED",
+  "DESTINATION_HOLDER_MISMATCH",
+  "BANK_REJECTED",
+]);
+/** The reversed net and the fee not refunded, from the withdrawal's terms. */
+function reversed(withdrawal: Pick<WithdrawalIntent, "feeCents" | "netCents">) {
+  const back = `Voltaram ${money.format(withdrawal.netCents / 100)} para o saldo disponível.`;
+  return withdrawal.feeCents > 0
+    ? `${back} A tarifa de ${money.format(withdrawal.feeCents / 100)} não é devolvida pelo banco.`
+    : back;
+}
+// Without a bank answer we do not know what came back: say only that.
+const balanceUnknown =
+  "Ainda não sabemos quanto voltou para o saldo disponível; vamos confirmar com a Pagar.me.";
 const nothingDebited = "Nada foi debitado do seu saldo.";
 // Neutral on purpose: the result may still be any outcome, and older rows
 // came from a previous provider.
@@ -68,7 +89,10 @@ export interface WithdrawalResultCopy {
 
 /** Copy for a withdrawal that ended without completing or is unconfirmed. */
 export function withdrawalResultCopy(
-  withdrawal: Pick<WithdrawalIntent, "state" | "failureReason">,
+  withdrawal: Pick<
+    WithdrawalIntent,
+    "state" | "failureReason" | "amountCents" | "feeCents" | "netCents"
+  >,
 ): WithdrawalResultCopy | null {
   if (withdrawal.state === "UNKNOWN")
     return { summary: null, detail: checking, editBankAccount: false };
@@ -76,14 +100,18 @@ export function withdrawalResultCopy(
     return null;
   const reason = withdrawal.failureReason;
   if (!reason)
-    return { summary: null, detail: balanceBack, editBankAccount: false };
+    return { summary: null, detail: balanceUnknown, editBankAccount: false };
   const outcome = withdrawalFailureOutcome(reason);
   const side =
     sides[reason] ??
     (outcome.attribution === "COUPLE"
       ? "Precisa de ajuste nos seus dados bancários."
       : "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar.");
-  const balance = neverDebited.has(reason) ? nothingDebited : balanceBack;
+  const balance = neverDebited.has(reason)
+    ? nothingDebited
+    : bankRefused.has(reason)
+      ? reversed(withdrawal)
+      : balanceUnknown;
   const next = nextSteps[reason];
   return {
     summary: summaries[reason],

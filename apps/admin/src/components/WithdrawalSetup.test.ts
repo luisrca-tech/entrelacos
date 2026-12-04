@@ -4125,8 +4125,9 @@ describe("actual React withdrawal DOM", () => {
         "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
       );
       expect(status?.textContent).toContain(
-        "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível. Depois de corrigir, solicite de novo.",
+        "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a097,50 para o saldo disponível. A tarifa de R$\u00a02,50 não é devolvida pelo banco. Depois de corrigir, solicite de novo.",
       );
+      expect(status?.textContent).not.toContain("O valor voltou");
       expect(status?.textContent).toContain("Corrigir conta bancária");
       const link = [...node.querySelectorAll("a")].find(
         (anchor) => anchor.textContent === "Corrigir conta bancária",
