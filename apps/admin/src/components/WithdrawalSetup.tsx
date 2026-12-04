@@ -1,6 +1,6 @@
 import {
-  GIFT_PLATFORM_TARIFFS,
   meResponseSchema,
+  PAGARME_WITHDRAWAL_FEE_CENTS,
   type SiteAccess,
   type WithdrawalIntent,
   type WithdrawalPreviewInput,
@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import { ApiError, apiRequest } from "../lib/apiClient";
+import { browserReviewStorage } from "./bankAccountReviewRecord";
 import {
   FinancialReauthenticationForm,
   type FinancialReauthenticationHandle,
@@ -31,8 +32,11 @@ import {
   readyQuietButton,
   receivingPrimaryAction,
   receivingSecondaryAction,
-  ToneBadge,
 } from "./receivingUi";
+import {
+  WithdrawalDestinationCheck,
+  type WithdrawalDestinationGate,
+} from "./WithdrawalDestinationCheck";
 import {
   WithdrawalResultDetail,
   withdrawalResultCopy,
@@ -53,7 +57,12 @@ import {
   type WithdrawalTransport,
   writeWithdrawalMarker,
 } from "./withdrawalClient";
-import { isActionableWithdrawalRequest } from "./withdrawalPresentation";
+import {
+  withdrawalDispatchCopy,
+  withdrawalDispatchLine,
+} from "./withdrawalDispatchCopy";
+import { withdrawalFlowCopy } from "./withdrawalFlowCopy";
+import { useObservedNow } from "./withdrawalPreviewClock";
 
 export type WithdrawalSetupScope = {
   siteId: string;
@@ -95,6 +104,7 @@ const withdrawalRefusals = [
   "PROVIDER_BALANCE_UNAVAILABLE",
   "FINANCIAL_EVENTS_UNRESOLVED",
   "PREVIEW_EXPIRED",
+  "DESTINATION_CONFIRMATION_REQUIRED",
 ] as const;
 type WithdrawalRefusal = (typeof withdrawalRefusals)[number];
 function withdrawalRefusal(cause: unknown): WithdrawalRefusal | null {
@@ -115,15 +125,32 @@ const withdrawalErrors: Record<string, string> = {
     "Confira o destino em Recebimento antes de solicitar o saque.",
   FINANCIAL_EVENTS_UNRESOLVED:
     "Existem movimentações em verificação. Aguarde e consulte a situação.",
-  REQUEST_CONFLICT:
-    "Os termos mudaram. Consulte a solicitação original antes de continuar.",
-  PREVIEW_EXPIRED:
-    "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
+  REQUEST_CONFLICT: "Os termos mudaram. Verifique o saque antes de continuar.",
+  DESTINATION_CONFIRMATION_REQUIRED:
+    "Confira a conta de destino e confirme os dados antes de solicitar o saque. Se ela não aparecer, use “Mudar o valor” e consulte uma nova prévia.",
+  PREVIEW_EXPIRED: "A prévia expirou. Faça uma nova prévia.",
 };
+// Shown when the page's own consistency checks still fail after a silent
+// retry; a device clock far off the server clock is the usual cause.
+const refreshConsistencyFailure =
+  "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do seu dispositivo estão corretas ou fale com o suporte.";
+// A client-side check rejected the server answer. API errors keep their own
+// mapping, and network or abort failures are not consistency failures, so
+// neither is retried nor blamed on the clock.
+function isConsistencyFailure(cause: unknown) {
+  return (
+    !(cause instanceof ApiError) &&
+    !(
+      cause instanceof Error &&
+      (cause.name === "TypeError" || cause.name === "AbortError")
+    )
+  );
+}
 function refusalText(refusal: WithdrawalRefusal) {
-  return refusal === "PREVIEW_EXPIRED"
+  return refusal === "PREVIEW_EXPIRED" ||
+    refusal === "DESTINATION_CONFIRMATION_REQUIRED"
     ? `${withdrawalErrors[refusal]} Nada foi reservado.`
-    : `${withdrawalErrors[refusal]} Nada foi reservado. Encerre a solicitação sem reserva para consultar uma nova prévia com outro valor.`;
+    : `${withdrawalErrors[refusal]} Nada foi reservado. Use “Mudar o valor” para consultar uma nova prévia com outro valor.`;
 }
 type Discovery = {
   status: "idle" | "loading" | "ready" | "unavailable";
@@ -132,6 +159,24 @@ type Discovery = {
   error: string;
 };
 type PageReadSlot = { pending: object | null };
+// Server observations are stamped with the server clock, which may run ahead
+// of the browser clock. OS time sync usually keeps the two within a second or
+// two, but unsynced machines drift by several seconds. 30 s absorbs that drift
+// while staying far below the preview lifetime (at most 5 min) and the session
+// lifetime, so an observation further ahead still signals a broken clock or a
+// forged response and is rejected. It only relaxes comparisons against the
+// browser wall clock; ordering, revision, amount, expiry and session checks
+// between server observations are unchanged. A lagging browser may show a
+// preview as live for up to its lag after it expires; the server still
+// refuses it with PREVIEW_EXPIRED and nothing is reserved.
+export const MAX_SERVER_CLOCK_LEAD_MS = 30_000;
+function aheadOfBrowserClock(instant: string, time: number) {
+  return Date.parse(instant) > time + MAX_SERVER_CLOCK_LEAD_MS;
+}
+/** Not sent to the bank yet, or not known: the request stays to be checked. */
+const pendingWithdrawalStates: ReadonlySet<WithdrawalIntent["state"]> = new Set(
+  ["UNKNOWN", "REQUESTED", "AWAITING_AUTHORIZATION"],
+);
 function emptyDiscovery(): Discovery {
   return { status: "idle", requests: [], nextCursor: null, error: "" };
 }
@@ -354,8 +399,10 @@ export function createWithdrawalSetupController(
               (action === "PREVIEW"
                 ? "Não foi possível consultar a prévia. Consulte a situação antes de tentar novamente."
                 : action === "REFRESH"
-                  ? "Não foi possível verificar a situação do saque. Consulte novamente."
-                  : "Não foi possível confirmar o resultado. Consulte a solicitação original antes de tentar novamente."),
+                  ? cause !== undefined && isConsistencyFailure(cause)
+                    ? refreshConsistencyFailure
+                    : "Não foi possível verificar a situação do saque. Consulte novamente."
+                  : "Não foi possível confirmar o resultado. Verifique o saque antes de tentar novamente."),
       );
       return;
     }
@@ -372,20 +419,21 @@ export function createWithdrawalSetupController(
     const withdrawal =
       state.acknowledgment ??
       (state.request?.state === "EXISTING" ? state.request.withdrawal : null);
+    // A sent or ended withdrawal is closed into one line on screen, whatever
+    // read found it; a toast would repeat it. Pending outcomes keep theirs.
+    if (withdrawal && !pendingWithdrawalStates.has(withdrawal.state)) return;
     if (
       withdrawal?.state === "UNKNOWN" ||
       state.request?.state === "UNRESOLVED"
     )
       toast.warning(
-        "Resultado em verificação. Consulte a solicitação original antes de qualquer nova tentativa.",
+        "Resultado em verificação. Acompanhe em Histórico de saques antes de qualquer nova tentativa.",
       );
     else if (
       withdrawal?.state === "FAILED" ||
       withdrawal?.state === "CANCELLED"
     )
-      toast.error(
-        "O saque não foi concluído. Consulte a solicitação original.",
-      );
+      toast.error("O saque não foi concluído. Veja em Histórico de saques.");
     else if (withdrawal?.state === "COMPLETED")
       toast.success("Saque concluído pelo provedor.");
     else if (withdrawal)
@@ -406,7 +454,7 @@ export function createWithdrawalSetupController(
       );
   }
   function validateContext(next: WithdrawalRequestContext) {
-    if (Date.parse(next.observedAt) > now())
+    if (aheadOfBrowserClock(next.observedAt, now()))
       throw new Error("Future withdrawal context");
     if (mode && next.mode !== mode)
       throw new Error("Withdrawal environment changed");
@@ -473,7 +521,7 @@ export function createWithdrawalSetupController(
   function validateObservation(next: WithdrawalRequestStatus) {
     const time = now();
     if (!current()) throw new Error("Withdrawal observation owner changed");
-    if (Date.parse(next.observedAt) > time)
+    if (aheadOfBrowserClock(next.observedAt, time))
       throw new Error("Future withdrawal observation");
 
     const acknowledgment = acknowledgedRequests.get(next.requestId);
@@ -592,30 +640,18 @@ export function createWithdrawalSetupController(
       }
     }
   }
-  function waitForObservation(
+  function checkObservationClock(
     next: Pick<WithdrawalRequestStatus, "observedAt">,
     active: number,
-  ): Promise<void> | null {
-    if (!current() || active !== revision) return null;
+  ) {
+    if (!current() || active !== revision) return;
     const time = now();
     if (!clockCurrent(time)) {
       invalidate();
-      return null;
+      return;
     }
-    const ahead = Date.parse(next.observedAt) - time;
-    if (ahead <= 0) return null;
-    if (ahead > 1000) throw new Error("Future withdrawal observation");
-    const started = performance.now();
-    if (!Number.isFinite(started) || started < 0)
-      throw new Error("Withdrawal observation clock unavailable");
-    // Wait for this fixed observation without changing either clock or repeating transport.
-    return new Promise<void>((resolve) => setTimeout(resolve, ahead)).then(
-      () => {
-        const elapsed = performance.now() - started;
-        if (!Number.isFinite(elapsed) || elapsed <= 0 || elapsed > 1250)
-          throw new Error("Withdrawal observation wait expired");
-      },
-    );
+    if (aheadOfBrowserClock(next.observedAt, time))
+      throw new Error("Future withdrawal observation");
   }
   async function readContext(
     request = ports.request,
@@ -623,8 +659,7 @@ export function createWithdrawalSetupController(
   ): Promise<WithdrawalRequestContext> {
     const active = revision;
     const next = await loadWithdrawalContext(scope.siteId, request, cursor);
-    const wait = waitForObservation(next, active);
-    if (wait) await wait;
+    checkObservationClock(next, active);
     if (!current() || active !== revision)
       throw new Error("Withdrawal context owner changed");
     return next;
@@ -635,8 +670,7 @@ export function createWithdrawalSetupController(
   ): Promise<WithdrawalRequestStatus> {
     const active = revision;
     const next = await loadWithdrawalRequest(scope.siteId, requestId, request);
-    const wait = waitForObservation(next, active);
-    if (wait) await wait;
+    checkObservationClock(next, active);
     if (!current() || active !== revision)
       throw new Error("Withdrawal observation owner changed");
     return next;
@@ -734,7 +768,7 @@ export function createWithdrawalSetupController(
     return (
       preview !== null &&
       JSON.stringify(preview) !== expiredKey &&
-      time >= Date.parse(preview.issuedAt) &&
+      time + MAX_SERVER_CLOCK_LEAD_MS >= Date.parse(preview.issuedAt) &&
       time < Date.parse(preview.expiresAt)
     );
   }
@@ -826,67 +860,82 @@ export function createWithdrawalSetupController(
     const active = ++revision;
     validation = null;
     let failure: unknown;
+    const read = async () => {
+      if (!current() || active !== revision) return;
+      const context = await readContext();
+      if (!current() || active !== revision) return;
+      installContext(context, true);
+      try {
+        marker = readWithdrawalMarker(
+          storage(),
+          scope.siteId,
+          captured.actor?.user.id ?? "",
+        );
+        if (marker && marker.mode !== mode)
+          throw new Error("Withdrawal marker scope changed");
+        if (marker) state = { ...state, uncertain: true };
+        storageReady = true;
+      } catch {
+        storageFailure();
+        return;
+      }
+      if (!current() || active !== revision) return;
+      const id =
+        requestId ??
+        marker?.requestId ??
+        selectedId ??
+        context.openRequest?.requestId ??
+        null;
+      if (marker && id !== marker.requestId) {
+        if (selectedId !== marker.requestId) {
+          selectedId = marker.requestId;
+          floor = latestRequests.get(marker.requestId) ?? null;
+          state = { ...state, request: null };
+        }
+        if (!(await compareServer()) || !current() || active !== revision)
+          return;
+        if (
+          !state.request ||
+          state.uncertain ||
+          !["EXISTING", "SEALED_NOT_CREATED"].includes(state.request.state)
+        )
+          throw new Error("Retained withdrawal differs");
+        if (!removeWithdrawalMarker(storage(), marker)) {
+          storageFailure();
+          return;
+        }
+        marker = null;
+        if (!current() || active !== revision) return;
+      }
+      if (id) {
+        if (selectedId !== id) {
+          floor = latestRequests.get(id) ?? null;
+          selectedId = id;
+        }
+        const next = await readRequest(id);
+        if (!current() || active !== revision) return;
+        if (next.scopeRevision !== context.scopeRevision)
+          throw new Error("Withdrawal scope observation changed");
+        installRequest(next);
+      }
+      publish({ ...state, status: "ready", busy: false });
+    };
     const work = Promise.resolve()
       .then(async () => {
-        if (!current() || active !== revision) return;
         try {
-          const context = await readContext();
-          if (!current() || active !== revision) return;
-          installContext(context, true);
           try {
-            marker = readWithdrawalMarker(
-              storage(),
-              scope.siteId,
-              captured.actor?.user.id ?? "",
-            );
-            if (marker && marker.mode !== mode)
-              throw new Error("Withdrawal marker scope changed");
-            if (marker) state = { ...state, uncertain: true };
-            storageReady = true;
-          } catch {
-            storageFailure();
-            return;
-          }
-          if (!current() || active !== revision) return;
-          const id =
-            requestId ??
-            marker?.requestId ??
-            selectedId ??
-            context.openRequest?.requestId ??
-            null;
-          if (marker && id !== marker.requestId) {
-            if (selectedId !== marker.requestId) {
-              selectedId = marker.requestId;
-              floor = latestRequests.get(marker.requestId) ?? null;
-              state = { ...state, request: null };
-            }
-            if (!(await compareServer()) || !current() || active !== revision)
-              return;
+            await read();
+          } catch (cause) {
+            // A client-side consistency check can fail on a transient race
+            // between reads; read once more before reporting it.
             if (
-              !state.request ||
-              state.uncertain ||
-              !["EXISTING", "SEALED_NOT_CREATED"].includes(state.request.state)
+              !isConsistencyFailure(cause) ||
+              !current() ||
+              active !== revision
             )
-              throw new Error("Retained withdrawal differs");
-            if (!removeWithdrawalMarker(storage(), marker)) {
-              storageFailure();
-              return;
-            }
-            marker = null;
-            if (!current() || active !== revision) return;
+              throw cause;
+            await read();
           }
-          if (id) {
-            if (selectedId !== id) {
-              floor = latestRequests.get(id) ?? null;
-              selectedId = id;
-            }
-            const next = await readRequest(id);
-            if (!current() || active !== revision) return;
-            if (next.scopeRevision !== context.scopeRevision)
-              throw new Error("Withdrawal scope observation changed");
-            installRequest(next);
-          }
-          publish({ ...state, status: "ready", busy: false });
         } catch (cause) {
           failure = cause;
           if (active === revision) fail(cause);
@@ -1034,7 +1083,7 @@ export function createWithdrawalSetupController(
             page.reason !== anchor.reason ||
             Date.parse(page.observedAt) < discoveryObservedAt ||
             Date.parse(head.observedAt) < Date.parse(page.observedAt) ||
-            Date.parse(head.observedAt) > now() ||
+            aheadOfBrowserClock(head.observedAt, now()) ||
             (anchor.openRequest === null
               ? page.openRequest !== null
               : page.openRequest === null ||
@@ -1334,8 +1383,7 @@ export function createWithdrawalSetupController(
       );
       if (!current() || active !== revision) return false;
       const retainedMarker = JSON.stringify(marker);
-      const wait = waitForObservation(result, active);
-      if (wait) await wait;
+      checkObservationClock(result, active);
       if (!installCommandRequest(result, active, retainedMarker)) return false;
       if (result.state === "OPEN" && result.preview.amountCents !== amountCents)
         throw new Error("Withdrawal amount changed");
@@ -1468,8 +1516,7 @@ export function createWithdrawalSetupController(
         return false;
       }
       const retainedMarker = JSON.stringify(marker);
-      const wait = waitForObservation(result, active);
-      if (wait) await wait;
+      checkObservationClock(result, active);
       if (!installCommandRequest(result, active, retainedMarker)) return false;
       publish({ ...state, status: "ready" });
       succeeded = true;
@@ -1499,10 +1546,17 @@ export function createWithdrawalSetupController(
     action: Action,
     consumeProof: () => string | null,
     confirmed: boolean,
+    // The account version the holder checked in full, for a new withdrawal.
+    confirmedDestinationVersion?: number,
   ): Promise<boolean> {
     const sealing = action === "SEAL";
     if (
       (!sealing && !confirmed) ||
+      (confirmedDestinationVersion !== undefined &&
+        (action !== "CONFIRM_NEW" ||
+          state.request?.state !== "OPEN" ||
+          state.request.preview.destinationVersion !==
+            confirmedDestinationVersion)) ||
       busy ||
       !current() ||
       (sealing ? !canSeal() : !guard.isCurrent()) ||
@@ -1514,7 +1568,7 @@ export function createWithdrawalSetupController(
           sealing
             ? "Não foi possível encerrar esta solicitação. Consulte a situação novamente."
             : action === "CONFIRM_NEW" && !termsCurrent()
-              ? "A prévia expirou. Encerre a solicitação original antes de consultar novos termos."
+              ? "A prévia expirou. Faça uma nova prévia."
               : "Confira os termos e confirme sua senha antes de continuar.",
         );
       return false;
@@ -1581,8 +1635,7 @@ export function createWithdrawalSetupController(
         );
         if (!current() || active !== revision) return false;
         const retainedMarker = JSON.stringify(marker);
-        const wait = waitForObservation(result, active);
-        if (wait) await wait;
+        checkObservationClock(result, active);
         if (!installCommandRequest(result, active, retainedMarker))
           return false;
         if (result.state === "SEALED_NOT_CREATED") {
@@ -1600,6 +1653,10 @@ export function createWithdrawalSetupController(
             action,
             requestId: retained.requestId,
             reauthenticationToken: token,
+            ...(action === "CONFIRM_NEW" &&
+            confirmedDestinationVersion !== undefined
+              ? { confirmedDestinationVersion }
+              : {}),
           },
           ports.request,
         );
@@ -1666,6 +1723,51 @@ export function createWithdrawalSetupController(
       }
     }
   }
+  /**
+   * Once the server holds a withdrawal that left this browser's hands (sent,
+   * ended), its request id is idempotent: the form returns to its initial
+   * state and tracking moves to the history. An unknown or never-sent
+   * withdrawal keeps its request (and marker) instead. Returns the closed
+   * withdrawal, or null.
+   */
+  async function finishConfirmed(): Promise<WithdrawalIntent | null> {
+    const done =
+      state.acknowledgment ??
+      (state.request?.state === "EXISTING" ? state.request.withdrawal : null);
+    if (!current() || busy || !done || pendingWithdrawalStates.has(done.state))
+      return null;
+    try {
+      if (marker && marker.requestId === state.request?.requestId) {
+        if (!removeWithdrawalMarker(storage(), marker)) throw new Error();
+        marker = null;
+      }
+    } catch {
+      storageFailure();
+      return null;
+    }
+    selectedId = null;
+    floor = null;
+    discard();
+    const closedId = state.request?.requestId;
+    publish({
+      ...state,
+      request: null,
+      acknowledgment: null,
+      uncertain: false,
+      refusal: null,
+      proofRevision: state.proofRevision + 1,
+      // The closed request is no longer one to resume, even before a re-read.
+      discovery: {
+        ...state.discovery,
+        requests: state.discovery.requests.filter(
+          (request) => request.requestId !== closedId,
+        ),
+      },
+    });
+    await refresh();
+    if (!current()) return null;
+    return structuredClone(done);
+  }
   if (!frame()) {
     invalidated = true;
     state = { ...state, status: "denied" };
@@ -1705,6 +1807,7 @@ export function createWithdrawalSetupController(
     canSeal,
     resumePreview,
     act,
+    finishConfirmed,
     resetConsent() {
       if (!current()) return;
       discard();
@@ -1855,14 +1958,6 @@ const muted = "m-0 text-sm leading-[1.5] text-admin-text-secondary";
 const body = "m-0 text-sm leading-[1.55] text-admin-text";
 const amountBox =
   "m-0 grid w-full max-w-[420px] gap-2 rounded-xl bg-admin-canvas px-4 py-3.5 text-sm";
-const timeOnly = new Intl.DateTimeFormat("pt-BR", {
-  timeStyle: "medium",
-  timeZone: "America/Sao_Paulo",
-});
-function previewTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : timeOnly.format(date);
-}
 function AmountRows({ rows }: { rows: [string, string][] }) {
   return (
     <dl className={amountBox}>
@@ -1881,7 +1976,7 @@ function AmountRows({ rows }: { rows: [string, string][] }) {
   );
 }
 
-const withdrawalFeeCents = GIFT_PLATFORM_TARIFFS.withdrawalFeeCents;
+const withdrawalFeeCents = PAGARME_WITHDRAWAL_FEE_CENTS;
 // Estimates the net while the amount is typed; the preview holds the terms.
 function WithdrawalFeeNote({ amount }: { amount: string }) {
   const cents = parseGiftPriceToCents(amount);
@@ -1920,33 +2015,184 @@ function WithdrawalSetupView({
 }) {
   const [amount, setAmount] = useState("");
   const [formOpen, setFormOpen] = useState(!layout.collapsible);
+  // The last closed withdrawal, shown once the form is back to its start.
+  const [confirmed, setConfirmed] = useState<{
+    withdrawal: WithdrawalIntent;
+    destination: string | null;
+  } | null>(null);
+  const deadline =
+    state.request?.state === "OPEN"
+      ? Date.parse(state.request.preview.expiresAt)
+      : null;
+  const observedNow = useObservedNow(deadline, ports?.now ?? Date.now);
+  // An expired OPEN preview no longer holds its terms: they are hidden.
+  const expiredPreview = deadline !== null && observedNow >= deadline;
   const preview =
     state.request?.state === "OPEN"
-      ? state.request.preview
+      ? expiredPreview
+        ? null
+        : state.request.preview
       : state.request?.state === "EXISTING"
         ? state.request.preview
         : null;
-  const current = state.status === "ready" && !state.busy;
   const withdrawal =
     state.acknowledgment ??
     (state.request?.state === "EXISTING" ? state.request.withdrawal : null);
   const result = withdrawal ? withdrawalResultCopy(withdrawal) : null;
-  const pendingRequests = state.discovery.requests.filter(
-    isActionableWithdrawalRequest,
-  );
+  const confirmedResult = confirmed
+    ? withdrawalResultCopy(confirmed.withdrawal)
+    : null;
+  // A request reserved but never sent to the bank is only sent from here.
+  const neverSent =
+    state.request || state.status !== "ready"
+      ? undefined
+      : state.discovery.requests.find(
+          (request) =>
+            request.state === "EXISTING" &&
+            (request.withdrawal.state === "REQUESTED" ||
+              request.withdrawal.state === "AWAITING_AUTHORIZATION"),
+        );
+  // A selected withdrawal that is not sent yet keeps the form for it only.
+  const pendingSelected =
+    state.request?.state === "EXISTING" &&
+    pendingWithdrawalStates.has(state.request.withdrawal.state);
+  // Closes a sent or ended withdrawal: the form returns to its start.
+  const closing = useRef(false);
+  const currentController = useRef(controller);
+  useLayoutEffect(() => {
+    currentController.current = controller;
+  });
+  const closeAttempts = useRef(new Set<string>());
+  async function close() {
+    if (!controller || closing.current) return;
+    const owner = controller;
+    const snapshot = controller.getState();
+    const before = snapshot.request;
+    const target =
+      snapshot.acknowledgment ??
+      (before?.state === "EXISTING" ? before.withdrawal : null);
+    // Only a withdrawal that can close counts as an attempt; one attempt
+    // per request and state, so a failed close never loops.
+    if (!before || !target || pendingWithdrawalStates.has(target.state)) return;
+    const attempt = `${before.requestId}:${target.state}`;
+    if (closeAttempts.current.has(attempt)) return;
+    closeAttempts.current.add(attempt);
+    const destination =
+      before?.state === "OPEN" || before?.state === "EXISTING"
+        ? (before.preview?.maskedDestination ?? null)
+        : null;
+    closing.current = true;
+    try {
+      const done = await owner.finishConfirmed();
+      if (!done || currentController.current !== owner) return;
+      setConfirmed({ withdrawal: done, destination });
+      setAmount("");
+      setFormOpen(!layout.collapsible);
+    } finally {
+      closing.current = false;
+    }
+  }
+  // A re-read can find the withdrawal already sent or ended: close it too.
+  const settledExisting =
+    state.status === "ready" &&
+    !state.busy &&
+    !state.acknowledgment &&
+    state.request?.state === "EXISTING" &&
+    !pendingWithdrawalStates.has(state.request.withdrawal.state);
+  useEffect(() => {
+    if (settledExisting) void close();
+  });
+  // Another owner or session never sees the previous result.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears on a new controller
+  useEffect(() => {
+    setConfirmed(null);
+    pagesRead.current = 0;
+    closeAttempts.current.clear();
+  }, [controller]);
+  useEffect(() => {
+    if (state.request) setConfirmed(null);
+  }, [state.request]);
+  // The never-sent request may sit beyond the first page: look for it.
+  const pagesRead = useRef(0);
+  if (state.discovery.nextCursor === null) pagesRead.current = 0;
+  const findNeverSent =
+    state.status === "ready" &&
+    !state.busy &&
+    !state.uncertain &&
+    !state.request &&
+    !neverSent &&
+    state.discovery.nextCursor !== null &&
+    state.discovery.status !== "loading" &&
+    state.discovery.status !== "unavailable" &&
+    pagesRead.current < 20;
+  useEffect(() => {
+    if (!findNeverSent || !controller) return;
+    pagesRead.current += 1;
+    void controller.loadMore();
+  }, [findNeverSent, controller]);
   const blockedReason = state.context?.reason;
   const blocker =
     blockedReason === "RECIPIENT_REQUIRED"
       ? "Somente o titular dos recebimentos pode solicitar saques."
       : blockedReason === "DESTINATION_UNAVAILABLE"
-        ? "A conta bancária do recebedor ainda não foi confirmada pela Pagar.me."
+        ? "A conta bancária do recebedor ainda não foi confirmada."
         : blockedReason === "NOT_CONFIGURED"
           ? "Conclua a ativação dos recebimentos antes de solicitar um saque."
           : blockedReason === "CONTEXT_UNAVAILABLE"
             ? "Não foi possível confirmar a disponibilidade para saque. Consulte a situação novamente."
             : blockedReason === "UNRESOLVED_OPERATION"
-              ? "Há uma operação em verificação. Acompanhe a solicitação existente antes de iniciar outra."
+              ? "Há um saque em verificação em Histórico de saques. Aguarde o resultado antes de pedir outro."
               : null;
+  // A confirmation or a resume whose answer is missing, or a registered
+  // withdrawal not sent yet: its own notice and one check.
+  const pendingRequest =
+    state.request?.state === "OPEN" ||
+    (state.request?.state === "EXISTING" &&
+      pendingWithdrawalStates.has(state.request.withdrawal.state));
+  const ambiguous =
+    state.uncertain &&
+    !state.busy &&
+    state.status !== "loading" &&
+    pendingRequest &&
+    (!withdrawal || pendingWithdrawalStates.has(withdrawal.state)) &&
+    withdrawal?.state !== "UNKNOWN";
+  const ambiguousText = state.acknowledgment
+    ? withdrawalFlowCopy.registeredNotSent
+    : withdrawalFlowCopy.ambiguous;
+  // Re-reading is offered only when something is left to check.
+  const canRecheck =
+    !ambiguous &&
+    (state.status === "unavailable" ||
+      state.status === "storage_unavailable" ||
+      state.discovery.status === "unavailable" ||
+      (blockedReason !== undefined &&
+        blockedReason !== null &&
+        blockedReason !== "RECIPIENT_REQUIRED" &&
+        blockedReason !== "OPEN_REQUEST") ||
+      state.request?.state === "UNRESOLVED" ||
+      (withdrawal !== null && pendingWithdrawalStates.has(withdrawal.state)));
+  const closedLine = (() => {
+    if (!confirmed) return null;
+    const done = confirmed.withdrawal;
+    const net = money.format(
+      (done.settlement?.netCents ?? done.netCents) / 100,
+    );
+    const destination = confirmed.destination ?? withdrawalFlowCopy.anyAccount;
+    if (done.state === "COMPLETED")
+      return withdrawalFlowCopy.completed(net, destination);
+    if (done.state === "CANCELLED") return withdrawalFlowCopy.cancelled;
+    if (done.state === "FAILED") return null;
+    // Sent when it turned PROCESSING (a resumed one leaves later than it was
+    // created); past that day, the neutral line instead of a past date.
+    return withdrawalFlowCopy.confirmed(
+      net,
+      destination,
+      withdrawalDispatchLine(
+        { state: done.state, createdAt: done.updatedAt },
+        (ports?.now ?? Date.now)(),
+      ),
+    );
+  })();
   return (
     <section
       className="grid min-w-0 gap-4"
@@ -1974,8 +2220,48 @@ function WithdrawalSetupView({
           Ações bloqueadas: a referência não pôde ser preservada.
         </p>
       )}
-      {state.uncertain && !withdrawal && (
-        <p className={muted}>Resultado em verificação. Consulte a situação.</p>
+      {ambiguous && (
+        <div className="grid min-w-0 justify-items-start gap-2">
+          <p role="status" className={body}>
+            {ambiguousText}
+          </p>
+          <button
+            type="button"
+            className={readyQuietButton}
+            disabled={state.busy || state.status === "loading"}
+            onClick={() => void controller?.refresh(undefined, true)}
+          >
+            {withdrawalFlowCopy.verify}
+          </button>
+        </div>
+      )}
+      {confirmed && !state.request && state.status !== "denied" && (
+        <div
+          role="status"
+          className="grid min-w-0 max-w-[420px] gap-1 rounded-xl bg-admin-canvas px-4 py-3"
+        >
+          {closedLine ? (
+            <>
+              <p className={`${body} font-semibold`}>{closedLine}</p>
+              {confirmed.withdrawal.state !== "CANCELLED" && (
+                <p className={muted}>{withdrawalFlowCopy.afterConfirmed}</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className={`${body} font-semibold`}>
+                {confirmedResult?.summary ?? withdrawalFlowCopy.failed}
+              </p>
+              {confirmedResult && (
+                <WithdrawalResultDetail
+                  copy={confirmedResult}
+                  siteId={scope.siteId}
+                  className={body}
+                />
+              )}
+            </>
+          )}
+        </div>
       )}
       {state.refusal && !state.uncertain && (
         <p
@@ -1986,49 +2272,91 @@ function WithdrawalSetupView({
         </p>
       )}
       {preview && (
-        <div className="grid min-w-0 gap-3 border-t border-admin-subtle pt-[18px]">
-          <AmountRows
-            rows={withdrawalAmountRows(
-              withdrawal?.settlement ? withdrawal : preview,
-            ).map(([label, cents]) => [label, money.format(cents / 100)])}
-          />
-          <dl className="m-0 grid w-full max-w-[420px] gap-1.5 text-[13px]">
+        <div className="grid min-w-0 gap-3">
+          <dl className={amountBox}>
             {[
-              ["Conta de destino", preview.maskedDestination],
-              ...(preview.payoutRecipientName
-                ? [["Titular da conta", preview.payoutRecipientName]]
+              [
+                withdrawalFlowCopy.amount,
+                money.format(preview.amountCents / 100),
+              ],
+              ...(preview.feeCents > 0
+                ? [
+                    [
+                      withdrawalFlowCopy.fee,
+                      money.format(preview.feeCents / 100),
+                    ],
+                    [
+                      withdrawalFlowCopy.net,
+                      money.format(preview.netCents / 100),
+                    ],
+                  ]
                 : []),
-              ["Nome no perfil", preview.operatorDisplayName],
-              ["Validade da prévia", previewTime(preview.expiresAt)],
+              [withdrawalFlowCopy.destination, preview.maskedDestination],
             ].map(([label, value]) => (
               <div key={label} className="flex min-w-0 justify-between gap-3">
-                <dt className="text-admin-text-secondary">{label}</dt>
-                <dd className="m-0 text-right text-admin-text [overflow-wrap:anywhere]">
+                <dt className="text-admin-text">{label}</dt>
+                <dd className="m-0 text-right font-semibold text-admin-text [overflow-wrap:anywhere]">
                   {value}
                 </dd>
               </div>
             ))}
           </dl>
+          {state.request?.state === "OPEN" && (
+            <p className="m-0 max-w-[420px] text-[13px] leading-[1.5] text-admin-text-secondary">
+              {withdrawalDispatchCopy.beforeConfirm(observedNow)}
+            </p>
+          )}
+          {/* The approved limits stay available, out of the main summary. */}
+          <details className="max-w-[420px] text-[13px] text-admin-text-secondary">
+            <summary className="cursor-pointer font-semibold">
+              {withdrawalFlowCopy.details}
+            </summary>
+            <div className="mt-2 grid gap-2">
+              <AmountRows
+                rows={withdrawalAmountRows(
+                  withdrawal?.settlement ? withdrawal : preview,
+                ).map(([label, cents]) => [label, money.format(cents / 100)])}
+              />
+              <dl className="m-0 grid gap-1.5">
+                {[
+                  ...(preview.payoutRecipientName
+                    ? [["Titular da conta", preview.payoutRecipientName]]
+                    : []),
+                  ["Nome no perfil", preview.operatorDisplayName],
+                ].map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="flex min-w-0 justify-between gap-3"
+                  >
+                    <dt>{label}</dt>
+                    <dd className="m-0 text-right text-admin-text [overflow-wrap:anywhere]">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {preview.feeCents > 0 &&
+                !withdrawal?.settlement &&
+                preview.feeSemantics === "MAXIMUM" && (
+                  <p className="m-0">
+                    O valor líquido é fixo. A taxa efetiva pode ser menor que o
+                    limite; a reserva não utilizada volta ao saldo após a
+                    confirmação.
+                  </p>
+                )}
+              {preview.feeCents > 0 &&
+                !withdrawal?.settlement &&
+                preview.feeSemantics === "MAXIMUM_WITH_MINIMUM_NET" && (
+                  <p className="m-0">
+                    O débito não ultrapassa o limite aprovado. O valor líquido é
+                    o mínimo; uma taxa efetiva menor aumenta o valor enviado ao
+                    recebedor.
+                  </p>
+                )}
+            </div>
+          </details>
         </div>
       )}
-      {preview &&
-        preview.feeCents > 0 &&
-        !withdrawal?.settlement &&
-        preview.feeSemantics === "MAXIMUM" && (
-          <p className={muted}>
-            O valor líquido é fixo. A taxa efetiva pode ser menor que o limite;
-            a reserva não utilizada volta ao saldo após a confirmação.
-          </p>
-        )}
-      {preview &&
-        preview.feeCents > 0 &&
-        !withdrawal?.settlement &&
-        preview.feeSemantics === "MAXIMUM_WITH_MINIMUM_NET" && (
-          <p className={muted}>
-            O débito não ultrapassa o limite aprovado. O valor líquido é o
-            mínimo; uma taxa efetiva menor aumenta o valor enviado ao recebedor.
-          </p>
-        )}
       {!preview && state.request?.state === "EXISTING" && (
         <AmountRows
           rows={withdrawalAmountRows(state.request.withdrawal).map(
@@ -2054,11 +2382,14 @@ function WithdrawalSetupView({
           />
         </div>
       ) : (
-        withdrawal && (
+        withdrawal &&
+        !ambiguous && (
           <p role="status" className={body}>
             {withdrawal.state === "COMPLETED"
-              ? "Concluído pelo provedor."
-              : "Solicitação original registrada. Transferência em acompanhamento."}
+              ? "Concluído."
+              : pendingWithdrawalStates.has(withdrawal.state)
+                ? "Este saque ainda não foi enviado ao banco."
+                : "Enviado ao banco."}
           </p>
         )
       )}
@@ -2078,11 +2409,13 @@ function WithdrawalSetupView({
         state.context?.newRequestAllowed &&
         !state.uncertain &&
         state.request?.state !== "OPEN" &&
+        !pendingSelected &&
         (formOpen ? (
           <form
-            className="grid min-w-0 gap-4 border-t border-admin-subtle pt-[18px]"
+            className={`grid min-w-0 gap-4 ${confirmed ? "border-t border-admin-subtle pt-[18px]" : ""}`}
             onSubmit={(event: FormEvent) => {
               event.preventDefault();
+              setConfirmed(null);
               void controller?.preview(amount);
             }}
           >
@@ -2194,9 +2527,10 @@ function WithdrawalSetupView({
             scope={scope}
             ports={ports}
             state={state}
+            onConfirmed={() => void close()}
           />
         )}
-      {!!scope.sessionEpoch && state.status !== "denied" && (
+      {!!scope.sessionEpoch && state.status !== "denied" && canRecheck && (
         <div>
           <button
             type="button"
@@ -2212,70 +2546,23 @@ function WithdrawalSetupView({
           </button>
         </div>
       )}
-      {pendingRequests.length > 0 && (
-        <div className="grid min-w-0 gap-2 border-t border-admin-subtle pt-[18px]">
-          <h3 className="m-0 text-[15px] font-bold text-admin-text">
-            Solicitações para acompanhar
-          </h3>
-          <ul className="m-0 grid list-none gap-2 p-0">
-            {pendingRequests.map((request) => (
-              <li
-                key={request.requestId}
-                data-request-id={request.requestId}
-                className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-admin-canvas px-4 py-3"
-              >
-                <span className="grid min-w-0 flex-1 gap-1">
-                  <strong className="text-[15px] text-admin-text">
-                    {request.state === "EXISTING"
-                      ? money.format(request.withdrawal.amountCents / 100)
-                      : request.state === "OPEN"
-                        ? money.format(request.preview.amountCents / 100)
-                        : "Em verificação"}
-                  </strong>
-                  {request.state === "EXISTING" && (
-                    <span className="text-xs text-admin-text-secondary">
-                      {new Date(request.withdrawal.createdAt).toLocaleString(
-                        "pt-BR",
-                        {
-                          timeZone: "America/Sao_Paulo",
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        },
-                      )}
-                    </span>
-                  )}
-                </span>
-                <ToneBadge tone="pending">
-                  {request.state === "OPEN"
-                    ? "Prévia em andamento"
-                    : request.state === "UNRESOLVED"
-                      ? "Resultado em verificação"
-                      : request.state === "EXISTING" &&
-                          request.withdrawal.state === "UNKNOWN"
-                        ? "Resultado em verificação"
-                        : "Em acompanhamento"}
-                </ToneBadge>
-                {request.requestId === state.request?.requestId ? (
-                  <span className="text-sm text-admin-text-secondary">
-                    Selecionada
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={readyLinkButton}
-                    disabled={state.busy}
-                    onClick={() =>
-                      void controller?.selectDiscoveredRequest(
-                        request.requestId,
-                      )
-                    }
-                  >
-                    Acompanhar
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+      {neverSent?.state === "EXISTING" && (
+        <div className="grid min-w-0 justify-items-start gap-2 border-t border-admin-subtle pt-[18px]">
+          <p className={body}>
+            {withdrawalFlowCopy.neverSent(
+              money.format(neverSent.withdrawal.amountCents / 100),
+            )}
+          </p>
+          <button
+            type="button"
+            className={receivingSecondaryAction}
+            disabled={state.busy || state.status !== "ready" || state.uncertain}
+            onClick={() =>
+              void controller?.selectDiscoveredRequest(neverSent.requestId)
+            }
+          >
+            {withdrawalFlowCopy.resumeNeverSent}
+          </button>
         </div>
       )}
       {state.context?.openRequest &&
@@ -2294,24 +2581,6 @@ function WithdrawalSetupView({
             Retomar solicitação em andamento
           </button>
         )}
-      {state.discovery.nextCursor !== null && (
-        <div className="grid gap-2">
-          <p className={muted}>
-            Existem outras solicitações. Esta página não confirma ausência de
-            operações anteriores.
-          </p>
-          <button
-            type="button"
-            className={`${receivingSecondaryAction} min-h-11`}
-            disabled={!current || state.discovery.status === "loading"}
-            onClick={() => void controller?.loadMore()}
-          >
-            {state.discovery.status === "loading"
-              ? "Consultando solicitações…"
-              : "Carregar mais solicitações"}
-          </button>
-        </div>
-      )}
     </section>
   );
 }
@@ -2320,30 +2589,23 @@ function WithdrawalActions({
   scope,
   ports,
   state,
+  onConfirmed,
 }: {
   controller: ReturnType<typeof createWithdrawalSetupController>;
   scope: WithdrawalSetupScope;
   ports?: WithdrawalSetupPorts;
   state: WithdrawalSetupState;
+  onConfirmed?: () => void;
 }) {
   const proof = useRef<FinancialReauthenticationHandle | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [proofReady, setProofReady] = useState(false);
+  const [destinationGate, setDestinationGate] =
+    useState<WithdrawalDestinationGate>({ ready: false });
   const request = state.request;
   const deadline =
     request?.state === "OPEN" ? Date.parse(request.preview.expiresAt) : null;
-  const now = ports?.now ?? Date.now;
-  const [observedNow, setObservedNow] = useState(() => now());
-  useEffect(() => {
-    if (deadline === null) return;
-    setObservedNow(now());
-    if (now() >= deadline) return;
-    const interval = setInterval(() => {
-      const time = now();
-      setObservedNow(time);
-      if (time >= deadline) clearInterval(interval);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [deadline, now]);
+  const observedNow = useObservedNow(deadline, ports?.now ?? Date.now);
   if (!request) return null;
   const action: Action =
     request.state === "OPEN" ? "CONFIRM_NEW" : "RECOVER_EXISTING";
@@ -2356,9 +2618,20 @@ function WithdrawalActions({
     remainingSeconds === null
       ? null
       : `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`;
+  // What still keeps the button closed, in the order it is asked.
+  const missing =
+    action === "CONFIRM_NEW" && destinationGate.awaitingCheck
+      ? withdrawalFlowCopy.accountCheckNeeded
+      : !proofReady
+        ? withdrawalFlowCopy.passwordNeeded
+        : !confirmed
+          ? action === "CONFIRM_NEW"
+            ? withdrawalFlowCopy.checkNeeded
+            : withdrawalFlowCopy.recoverCheckNeeded
+          : null;
   return (
     <div className="grid min-w-0 gap-3">
-      {countdown !== null && (
+      {countdown !== null && !expired && (
         <p className="m-0 text-[13px] text-admin-text-secondary">
           Prévia válida por{" "}
           <span
@@ -2377,7 +2650,7 @@ function WithdrawalActions({
           role="status"
           className="m-0 text-sm font-semibold text-admin-danger-text"
         >
-          Prévia expirada. Encerre a solicitação para consultar uma nova prévia.
+          Prévia expirada: os valores não valem mais. Faça uma nova prévia.
         </p>
       )}
       {request.state === "EXISTING" && (
@@ -2386,70 +2659,122 @@ function WithdrawalActions({
           apenas estamos verificando o andamento.
         </p>
       )}
-      {!expired && (
-        <FinancialReauthenticationForm
-          {...scope}
-          action="REQUEST_WITHDRAWAL"
-          feedback="toast"
-          dialog
-          ref={proof}
-          guard={controller.guard}
+      {/* The account first, then the password right before the confirmation. */}
+      {request.state === "OPEN" && !expired && (
+        <WithdrawalDestinationCheck
+          // Another account version needs a new read and a new check.
+          key={request.preview.destinationVersion}
+          siteId={scope.siteId}
+          destinationVersion={request.preview.destinationVersion}
+          feeCents={request.preview.feeCents}
           request={ports?.request}
-          now={ports?.now}
+          disabled={state.busy}
+          onChange={setDestinationGate}
+          reviewStorage={ports?.storage ?? browserReviewStorage()}
+          userId={scope.access?.userId}
         />
       )}
-      <form
-        className="grid min-w-0 gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!event.currentTarget.reportValidity() || !confirmed || expired)
-            return;
-          setConfirmed(false);
-          void controller.act(
-            action,
-            () => proof.current?.consumeProof() ?? null,
-            confirmed,
-          );
-        }}
-      >
-        <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
-          <input
-            type="checkbox"
-            required
-            aria-required="true"
-            checked={confirmed}
-            disabled={expired || state.busy}
-            onChange={(event) => setConfirmed(event.target.checked)}
-            className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
+      {!expired && (
+        <div className="max-w-[420px]">
+          <FinancialReauthenticationForm
+            {...scope}
+            action="REQUEST_WITHDRAWAL"
+            feedback="toast"
+            dialog
+            ref={proof}
+            guard={controller.guard}
+            request={ports?.request}
+            now={ports?.now}
+            onVerifiedChange={setProofReady}
           />
-          Confirmo os termos originais exibidos desta solicitação.
-        </label>
-        <button
-          type="submit"
-          className={receivingPrimaryAction}
-          disabled={
-            !confirmed ||
-            state.busy ||
-            expired ||
-            request.state === "UNRESOLVED"
-          }
+        </div>
+      )}
+      {/* An expired preview has nothing left to confirm: only closing it. */}
+      {!expired && (
+        <form
+          className="grid min-w-0 gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (
+              !event.currentTarget.reportValidity() ||
+              !confirmed ||
+              expired ||
+              (action === "CONFIRM_NEW" && !destinationGate.ready)
+            )
+              return;
+            setConfirmed(false);
+            void controller
+              .act(
+                action,
+                () => proof.current?.consumeProof() ?? null,
+                confirmed,
+                action === "CONFIRM_NEW"
+                  ? destinationGate.confirmedDestinationVersion
+                  : undefined,
+              )
+              .then((done) => {
+                if (done) onConfirmed?.();
+              });
+          }}
         >
-          {state.busy
-            ? "Processando…"
-            : action === "CONFIRM_NEW"
-              ? "Confirmar solicitação de saque"
-              : "Retomar saque"}
-        </button>
-      </form>
+          <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
+            <input
+              type="checkbox"
+              required
+              aria-required="true"
+              checked={confirmed}
+              disabled={expired || state.busy}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
+            />
+            {action === "CONFIRM_NEW"
+              ? withdrawalFlowCopy.confirmCheck
+              : withdrawalFlowCopy.recoverCheck}
+          </label>
+          <button
+            type="submit"
+            className={receivingPrimaryAction}
+            disabled={
+              !confirmed ||
+              !proofReady ||
+              state.busy ||
+              expired ||
+              request.state === "UNRESOLVED" ||
+              (action === "CONFIRM_NEW" && !destinationGate.ready)
+            }
+            aria-describedby={
+              !state.busy && missing ? "withdrawal-confirm-needed" : undefined
+            }
+          >
+            {state.busy
+              ? "Processando…"
+              : action === "CONFIRM_NEW"
+                ? withdrawalFlowCopy.confirm
+                : withdrawalFlowCopy.recover}
+          </button>
+          {!state.busy && missing && (
+            <p
+              id="withdrawal-confirm-needed"
+              className="m-0 text-[13px] text-admin-text-secondary"
+            >
+              {missing}
+            </p>
+          )}
+        </form>
+      )}
       {request.state === "OPEN" && (
         <div>
           <button
             type="button"
-            className={readyLinkButton}
+            className={expired ? receivingPrimaryAction : readyLinkButton}
             disabled={state.busy}
             onClick={() => void controller.act("SEAL", () => null, false)}
           >
-            {state.busy ? "Encerrando…" : "Encerrar solicitação"}
+            {state.busy
+              ? "Aguarde…"
+              : expired
+                ? withdrawalFlowCopy.restartExpired
+                : withdrawalFlowCopy.changeAmount}
           </button>
         </div>
       )}

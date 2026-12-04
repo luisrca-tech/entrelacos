@@ -19,6 +19,10 @@ import {
 } from "react";
 import { ApiError, apiRequest } from "../lib/apiClient";
 import {
+  browserReviewStorage,
+  recordReviewedAccount,
+} from "./bankAccountReviewRecord";
+import {
   type FinancialReauthenticationGuard,
   financialReauthenticationScopeKey,
 } from "./financialReauthenticationClient";
@@ -787,6 +791,20 @@ export function ReceivingAccountSetup(
         void controller.current
           ?.submit(account, confirmed, checkDigitConfirmed)
           .then((outcome) => {
+            // The holder checked this account before sending: the first
+            // withdrawal to it does not ask again (bankAccountReviewRecord).
+            const storage = browserReviewStorage();
+            if (
+              (outcome === "stored" || outcome === "unknown") &&
+              storage &&
+              access?.userId
+            )
+              void recordReviewedAccount(
+                storage,
+                { siteId, userId: access.userId },
+                account.bankAccount,
+                Date.now(),
+              );
             if (outcome === "stored") target.reset();
           });
       }}

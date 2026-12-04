@@ -138,6 +138,42 @@ export const receivingBankAccountViewSchema = z
 export type ReceivingBankAccountView = z.infer<
   typeof receivingBankAccountViewSchema
 >;
+
+/**
+ * GET /v1/sites/:siteId/withdrawals/destination, for the receiving holder
+ * only: the current payout account in full, so every digit is checked before
+ * the first withdrawal to it. Pagar.me does not validate the account before a
+ * TED; the receiving bank refuses a wrong one later and the TED fee is lost.
+ */
+export const withdrawalDestinationSchema = z
+  .object({
+    siteId: identifier,
+    mode: z.enum(["sandbox", "live"]),
+    destinationVersion: z.number().int().min(1).max(2147483647),
+    /** No withdrawal to this account version has completed yet. */
+    confirmationRequired: z.boolean(),
+    /** The account Pagar.me holds for this version; null when unreadable. */
+    account: z
+      .object({
+        bankCode: z.string().regex(/^\d{3}$/),
+        branchNumber: z.string().regex(/^\d{1,5}$/),
+        branchCheckDigit: z
+          .string()
+          .regex(/^[0-9X]$/)
+          .nullable(),
+        accountNumber: z.string().regex(/^\d{1,20}$/),
+        accountCheckDigit: z.string().regex(/^[0-9X]{1,2}$/),
+        type: z.enum(["checking", "savings"]).nullable(),
+        holderName: displayText(128).nullable(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type WithdrawalDestination = z.infer<typeof withdrawalDestinationSchema>;
+export const withdrawalDestinationResponseSchema = z
+  .object({ destination: withdrawalDestinationSchema })
+  .strict();
 export const receivingBankAccountResponseSchema = z
   .object({ bankAccount: receivingBankAccountViewSchema })
   .strict();

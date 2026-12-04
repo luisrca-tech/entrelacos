@@ -623,7 +623,7 @@ describe("receiving account setup", () => {
     expect(afterForm).toContain("Ativação na Pagar.me");
     expect(afterForm).not.toMatch(/selfie|Verificação de identidade/i);
     expect(afterForm).toContain("Seus dados ficam seguros");
-    expect(html).toContain("Enviar cadastro à Pagar.me");
+    expect(html).toContain("Revisar dados bancários");
     expect(html).toContain("Ler o termo completo");
     expect(html).toContain(
       receivingSetupDisclosure.text.split(" Em teste,")[0],

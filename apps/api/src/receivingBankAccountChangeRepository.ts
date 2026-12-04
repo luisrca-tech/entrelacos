@@ -42,6 +42,35 @@ function inFlightWithdrawal(siteId: string, mode: "sandbox" | "live") {
     OR EXISTS(SELECT 1 FROM financial_operator_alert al WHERE al.site_id=${siteId} AND al.environment=${mode} AND al.kind='WITHDRAWAL_UNRESOLVED' AND al.resolved_at IS NULL))`;
 }
 
+/**
+ * Whether a withdrawal to this destination version completed: its account has
+ * received a payout, so a new one needs no confirmation of the account.
+ */
+function paidOut(scope: {
+  siteId: unknown;
+  accountId: unknown;
+  environment: unknown;
+  destinationVersion: unknown;
+}) {
+  return sql`EXISTS(SELECT 1 FROM withdrawal_intent w WHERE w.site_id=${scope.siteId} AND w.account_id=${scope.accountId} AND w.environment=${scope.environment} AND w.destination_version=${scope.destinationVersion} AND w.state='COMPLETED')`;
+}
+
+/** The withdrawal service's `destinationPaidOut` port. */
+export async function readDestinationPaidOut(
+  db: Database,
+  scope: {
+    siteId: string;
+    accountId: string;
+    environment: "sandbox" | "live";
+    destinationVersion: number;
+  },
+): Promise<boolean> {
+  const result = await db.execute(sql`SELECT ${paidOut(scope)} AS "paidOut"`);
+  const value = result.rows[0]?.paidOut;
+  if (typeof value !== "boolean") return unavailable();
+  return value;
+}
+
 export function createReceivingBankAccountChangeRepository(
   db: Database,
   options: { mode: "sandbox" | "live" },
@@ -61,7 +90,7 @@ export function createReceivingBankAccountChangeRepository(
     const account = accounts.rows[0];
     const accountId = text(account.accountId);
     const destinations = await executor.execute(
-      sql`SELECT id,version,bank_reference AS "bankReference",masked_descriptor AS "maskedDescriptor",bank_state AS "bankState" FROM ${receivingDestination} WHERE site_id=${siteId} AND account_id=${accountId} AND environment=${mode} AND is_current=true LIMIT 2`,
+      sql`SELECT d.id,d.version,d.bank_reference AS "bankReference",d.masked_descriptor AS "maskedDescriptor",d.bank_state AS "bankState",${paidOut({ siteId: sql`d.site_id`, accountId: sql`d.account_id`, environment: sql`d.environment`, destinationVersion: sql`d.version` })} AS "paidOut" FROM ${receivingDestination} d WHERE d.site_id=${siteId} AND d.account_id=${accountId} AND d.environment=${mode} AND d.is_current=true LIMIT 2`,
     );
     if (destinations.rows.length > 1) return unavailable();
     const row = destinations.rows[0];
@@ -71,7 +100,8 @@ export function createReceivingBankAccountChangeRepository(
         (row.version as number) < 1 ||
         !(bankStates as readonly unknown[]).includes(row.bankState) ||
         (row.maskedDescriptor !== null &&
-          typeof row.maskedDescriptor !== "string"))
+          typeof row.maskedDescriptor !== "string") ||
+        typeof row.paidOut !== "boolean")
     )
       return unavailable();
     if (typeof account.blocked !== "boolean") return unavailable();
@@ -94,6 +124,7 @@ export function createReceivingBankAccountChangeRepository(
             bankReference: text(row.bankReference),
             maskedDescriptor: row.maskedDescriptor as string | null,
             bankState: row.bankState as (typeof bankStates)[number],
+            paidOut: row.paidOut as boolean,
           })
         : null,
       changeBlock: account.blocked ? "WITHDRAWAL_IN_FLIGHT" : null,
@@ -163,6 +194,8 @@ export function createReceivingBankAccountChangeRepository(
         bankReference: provider.id,
         maskedDescriptor: provider.maskedAccount,
         bankState: "PENDING" as const,
+        // A new version has received nothing yet.
+        paidOut: false,
       }),
     });
   }

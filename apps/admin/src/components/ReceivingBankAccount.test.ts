@@ -189,8 +189,18 @@ async function confirmPassword() {
   );
 }
 
+function reviewCheck() {
+  const found = [...container.querySelectorAll("label")]
+    .find((label) =>
+      label.textContent?.includes("Conferi esses dados no app do meu banco"),
+    )
+    ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!found) throw new Error("missing review checkbox");
+  return found;
+}
 async function send() {
   await confirmPassword();
+  if (!reviewCheck().checked) await act(async () => reviewCheck().click());
   await act(async () => button("Confirmar troca").click());
 }
 
@@ -276,7 +286,7 @@ describe("receiving settings bank account", () => {
     await render(current);
     await act(async () => button("Editar conta bancária").click());
     await act(async () => type(field("bank"), "341"));
-    expect(text()).toContain("4 números, sem dígito.");
+    expect(text()).toContain("4 números, sem o dígito.");
     expect(text()).toContain("5 números, sem o dígito.");
   });
 
@@ -324,21 +334,32 @@ describe("receiving settings bank account", () => {
       (field("confirmBankCheckDigit") as HTMLInputElement).click();
     });
     await act(async () => button("Revisar troca").click());
-    expect(text()).toContain(
-      "Banco Nubank (260), agência 0001, conta 5216125, dígito 1. Confira no app do seu banco.",
-    );
+    expect(
+      container.querySelector("[data-bank-review]")?.textContent,
+    ).toContain("Dígito1");
     await send();
     expect(changes()[0]?.[1]?.body).toMatchObject({
       confirmBankCheckDigit: true,
     });
   });
 
-  it("confirms the account in one sentence, then sends it after the password", async () => {
+  it("shows the new account in full for review, then sends it after the password", async () => {
     const { changes } = await render(current);
     await openAndFill();
-    expect(text()).toContain(
-      "Banco Nubank (260), agência 0001, conta 5216125, dígito 0. Confira no app do seu banco.",
-    );
+    const review = container.querySelector("[data-bank-review] dl");
+    expect(
+      [...(review?.querySelectorAll("div") ?? [])].map((row) => [
+        row.querySelector("dt")?.textContent,
+        row.querySelector("dd")?.textContent,
+      ]),
+    ).toEqual([
+      ["Banco", "Nubank (260)"],
+      ["Agência", "0001"],
+      ["Conta", "5216125"],
+      ["Dígito", "0"],
+      ["Tipo", "Conta poupança"],
+      ["Titular", "FIXTURE HOLDER"],
+    ]);
     expect(button("Voltar")).toBeTruthy();
     // One action at a time: the change waits for the password.
     expect(button("Confirmar troca").disabled).toBe(true);
@@ -370,7 +391,41 @@ describe("receiving settings bank account", () => {
       ),
     );
     expect(text()).toContain("Em verificação");
-    expect(text()).not.toContain("Confira no app do seu banco.");
+    expect(text()).not.toContain("Conferi esses dados no app do meu banco");
+  });
+
+  it("keeps the change locked until the review is checked, and clears it on Voltar", async () => {
+    const { changes } = await render(current);
+    await openAndFill();
+    await confirmPassword();
+    expect(reviewCheck().checked).toBe(false);
+    expect(button("Confirmar troca").disabled).toBe(true);
+    await act(async () => reviewCheck().click());
+    expect(button("Confirmar troca").disabled).toBe(false);
+    await act(async () => button("Voltar").click());
+    await act(async () => button("Revisar troca").click());
+    expect(reviewCheck().checked).toBe(false);
+    expect(button("Confirmar troca").disabled).toBe(true);
+    // A submit that skips the disabled button is refused too.
+    await act(async () => {
+      const confirm = button("Confirmar troca");
+      confirm.disabled = false;
+      confirm.click();
+    });
+    expect(changes()).toEqual([]);
+  });
+
+  it("remembers the reviewed account for the first withdrawal, without its digits", async () => {
+    window.localStorage.clear();
+    await render(current);
+    await openAndFill();
+    await send();
+    await vi.waitFor(() => expect(text()).toContain("Conta trocada"));
+    const stored = window.localStorage.getItem(
+      "entrelacos.bankAccountReview.v1:site-one:holder-one",
+    );
+    expect(stored).toBeTruthy();
+    expect(stored).not.toContain("5216125");
   });
 
   it("goes back to the form with what was typed", async () => {
@@ -421,6 +476,26 @@ describe("receiving settings bank account", () => {
     expect((field("accountNumber") as HTMLInputElement).value).toBe("5216125");
     expect(field("accountNumber").getAttribute("aria-invalid")).toBe("true");
     expect(text()).toContain("•••• 45-1");
+  });
+
+  it("does not remember an account Pagar.me refused", async () => {
+    window.localStorage.clear();
+    await render(current, async () => {
+      throw new ApiError(422, "BANK_ACCOUNT_CHANGE_REJECTED", {
+        code: "BANK_ACCOUNT_CHANGE_REJECTED",
+        provider: { message: "The request is invalid.", fields: [] },
+      });
+    });
+    await openAndFill();
+    await send();
+    await vi.waitFor(() =>
+      expect(text()).toContain("A Pagar.me recusou a nova conta"),
+    );
+    expect(
+      window.localStorage.getItem(
+        "entrelacos.bankAccountReview.v1:site-one:holder-one",
+      ),
+    ).toBeNull();
   });
 
   it("confirms an unknown outcome by reading the account again", async () => {
@@ -511,6 +586,7 @@ describe("receiving settings bank account", () => {
     expect(text()).toContain("Confirme a senha acima para liberar a troca.");
     await confirmPassword();
     expect(container.querySelector('input[name="password"]')).toBeNull();
+    await act(async () => reviewCheck().click());
     expect(button("Confirmar troca").disabled).toBe(false);
     expect(text()).not.toContain(
       "Confirme a senha acima para liberar a troca.",

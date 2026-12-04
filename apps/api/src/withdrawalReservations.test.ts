@@ -222,6 +222,8 @@ function fixture() {
   };
   const findConsent = vi.fn().mockResolvedValue(consent);
   const loadPresentation = vi.fn().mockResolvedValue(presentation);
+  // Most cases pay an account already paid once; confirmation has its own.
+  const destinationPaidOut = vi.fn(async () => true);
   const options: Exclude<WithdrawalReservationOptions, { mode: "disabled" }> = {
     mode: "sandbox",
     applicationEnvironment: "test",
@@ -234,6 +236,7 @@ function fixture() {
     feeQuotes: { quoteWithdrawal },
     balance: { getBalance },
     repository: { findByRequest, reserveWithdrawal, findConsent },
+    destinationPaidOut,
   };
   return {
     actor,
@@ -246,6 +249,7 @@ function fixture() {
     locked,
     options,
     loadContext,
+    destinationPaidOut,
     findByRequest,
     quoteWithdrawal,
     getBalance,
@@ -674,6 +678,74 @@ describe("durable withdrawal consent service", () => {
     expect(v.quoteWithdrawal).not.toHaveBeenCalled();
     expect(v.getBalance).not.toHaveBeenCalled();
     expect(v.loadPresentation).not.toHaveBeenCalled();
+  });
+  describe("account confirmation before the first payout to a destination", () => {
+    async function opened() {
+      const v = durableFixture();
+      v.destinationPaidOut.mockResolvedValue(false);
+      await v.service.createPreview({
+        ...v.attempt,
+        input: {
+          requestId: v.input.requestId,
+          amountCents: v.input.amountCents,
+          scopeRevision: "0",
+        },
+      });
+      return v;
+    }
+    it.each([
+      ["without a confirmation", undefined],
+      ["confirmed for an earlier account version", 2],
+    ])(
+      "refuses a new withdrawal %s, before any hold",
+      async (_case, version) => {
+        const v = await opened();
+        await rejected(
+          v.service.confirmNew({
+            ...v.attempt,
+            recentAuth: v.recentAuth,
+            ...(version === undefined
+              ? {}
+              : { confirmedDestinationVersion: version }),
+          }),
+          "DESTINATION_CONFIRMATION_REQUIRED",
+          409,
+        );
+        expect(v.destinationPaidOut).toHaveBeenCalledWith({
+          siteId: v.actor.siteId,
+          accountId: v.context.accountId,
+          environment: "sandbox",
+          destinationVersion: 3,
+        });
+        expect(v.reserveWithdrawal).not.toHaveBeenCalled();
+        expect(v.getConsent()?.state).toBe("OPEN");
+      },
+    );
+    it("reserves once the holder confirmed the previewed account version", async () => {
+      const v = await opened();
+      await v.service.confirmNew({
+        ...v.attempt,
+        recentAuth: v.recentAuth,
+        confirmedDestinationVersion: 3,
+      });
+      expect(v.reserveWithdrawal).toHaveBeenCalledOnce();
+    });
+    it("asks nothing for an account version already paid out", async () => {
+      const v = await opened();
+      v.destinationPaidOut.mockResolvedValue(true);
+      await v.service.confirmNew({ ...v.attempt, recentAuth: v.recentAuth });
+      expect(v.reserveWithdrawal).toHaveBeenCalledOnce();
+    });
+    it("fails closed when the payout history cannot be read", async () => {
+      const v = await opened();
+      v.destinationPaidOut.mockRejectedValue(new Error("sensitive-secret"));
+      await rejected(
+        v.service.confirmNew({ ...v.attempt, recentAuth: v.recentAuth }),
+        "DESTINATION_CONFIRMATION_REQUIRED",
+        409,
+      );
+      expect(v.reserveWithdrawal).not.toHaveBeenCalled();
+    });
   });
   it("seals without recent proof or hold/release and preserves that state on retry", async () => {
     const v = durableFixture();

@@ -207,6 +207,42 @@ describe("receiving setup form", () => {
     ).toMatchObject({ accountNumber: "00210169", accountCheckDigit: "X" });
   });
 
+  it("blocks an account with more digits than the bank uses, even a leading 0", () => {
+    const checked = receivingSetupAccountSchema.safeParse(
+      normalizeSetupAccount({
+        ...masked,
+        bank: "341",
+        branch: "2545",
+        accountNumber: "002366",
+        accountCheckDigit: "1",
+      }),
+    );
+    expect(checked.success).toBe(false);
+    expect(accountFieldErrors(checked.error?.issues ?? [], "341")).toEqual({
+      accountNumber: "Conta: use até 5 números, sem o dígito.",
+    });
+  });
+
+  it("keeps every typed account digit, adding none, from separate inputs", () => {
+    // Incident 2026-12-03: the form only drops masks; it never pads.
+    for (const [typed, digits] of [
+      ["12345678", "12345678"],
+      ["1234.5678", "12345678"],
+      [" 1234-5678 ", "12345678"],
+      ["012345678", "012345678"],
+      ["1234567", "1234567"],
+    ])
+      expect(
+        normalizeSetupAccount({
+          ...masked,
+          bank: "260",
+          branch: "0001",
+          accountNumber: typed,
+          accountCheckDigit: "1",
+        }).bankAccount,
+      ).toMatchObject({ accountNumber: digits, accountCheckDigit: "1" });
+  });
+
   it("names the bank rule that refused an input, for the bank typed", () => {
     const checked = receivingSetupAccountSchema.safeParse(
       normalizeSetupAccount({ ...masked, accountCheckDigit: "7" }),

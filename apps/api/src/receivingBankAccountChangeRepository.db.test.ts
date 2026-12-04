@@ -16,7 +16,10 @@ import {
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ReceivingBankAccountChangeError } from "./receivingBankAccountChange";
-import { createReceivingBankAccountChangeRepository } from "./receivingBankAccountChangeRepository";
+import {
+  createReceivingBankAccountChangeRepository,
+  readDestinationPaidOut,
+} from "./receivingBankAccountChangeRepository";
 
 const fixture = `bank-change-${randomUUID()}`;
 const siteId = `${fixture}-site`;
@@ -202,10 +205,39 @@ describe("receiving bank account change repository", () => {
         bankReference: "ba_fixtureBankAcct01",
         maskedDescriptor: "Conta **** 3456",
         bankState: "VERIFIED",
+        paidOut: false,
       },
       changeBlock: null,
     });
     await expect(repository.read(`${fixture}-missing`)).resolves.toBeNull();
+  });
+
+  it("marks the destination paid out only once a withdrawal to it completed", async () => {
+    const scope = {
+      siteId,
+      accountId,
+      environment: "sandbox" as const,
+      destinationVersion: 1,
+    };
+    await withdrawal("FAILED");
+    expect((await repository.read(siteId))?.destination?.paidOut).toBe(false);
+    await expect(readDestinationPaidOut(connection.db, scope)).resolves.toBe(
+      false,
+    );
+    await withdrawal("COMPLETED");
+    expect((await repository.read(siteId))?.destination?.paidOut).toBe(true);
+    await expect(readDestinationPaidOut(connection.db, scope)).resolves.toBe(
+      true,
+    );
+    await expect(
+      readDestinationPaidOut(connection.db, {
+        ...scope,
+        destinationVersion: 2,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      readDestinationPaidOut(connection.db, { ...scope, environment: "live" }),
+    ).resolves.toBe(false);
   });
 
   it("records the next destination version and its audit row in one transaction", async () => {

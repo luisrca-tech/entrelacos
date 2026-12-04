@@ -2,11 +2,13 @@ import {
   meResponseSchema,
   siteIdSchema,
   type WithdrawalCreateInput,
+  type WithdrawalDestination,
   type WithdrawalIntent,
   type WithdrawalPreviewInput,
   type WithdrawalRequestContext,
   type WithdrawalRequestStatus,
   withdrawalCreateInputSchema,
+  withdrawalDestinationResponseSchema,
   withdrawalPreviewInputSchema,
   withdrawalRequestContextResponseSchema,
   withdrawalRequestContextSchema,
@@ -61,6 +63,19 @@ export async function loadWithdrawalContext(
   if (context.siteId !== siteId)
     throw new Error("Unexpected withdrawal context scope");
   return context;
+}
+
+/** The holder's full payout account, for the confirmation before a payout. */
+export async function loadWithdrawalDestination(
+  siteId: string,
+  request: WithdrawalTransport = apiRequest,
+): Promise<WithdrawalDestination> {
+  const { destination } = withdrawalDestinationResponseSchema.parse(
+    await request(`${withdrawalPath(siteId)}/destination`),
+  );
+  if (destination.siteId !== siteId)
+    throw new Error("Unexpected withdrawal destination scope");
+  return destination;
 }
 
 export async function loadWithdrawalRequest(

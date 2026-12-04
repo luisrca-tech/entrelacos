@@ -18,6 +18,13 @@ import {
 } from "react";
 import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
+import { BankAccountReview } from "./BankAccountReview";
+import { bankAccountCopy } from "./bankAccountHints";
+import {
+  type BankAccountReviewStorage,
+  browserReviewStorage,
+  recordReviewedAccount,
+} from "./bankAccountReviewRecord";
 import {
   FinancialReauthenticationForm,
   type FinancialReauthenticationHandle,
@@ -29,7 +36,6 @@ import {
   type BankAccountFieldErrors,
   bankAccountChangeBlockedText,
   bankAccountChangeProblem,
-  bankAccountChangeSentence,
   changedTo,
   describeCurrentAccount,
   readBankAccountChange,
@@ -123,12 +129,15 @@ export function ReceivingBankAccount({
   sessionEpoch,
   request = apiRequest as Request,
   now,
+  reviewStorage = browserReviewStorage(),
 }: {
   siteId: string;
   access: SiteAccess | null;
   sessionEpoch: number | null;
   request?: Request;
   now?: () => number;
+  /** Where the holder's review is kept for the first withdrawal. */
+  reviewStorage?: BankAccountReviewStorage | null;
 }) {
   const id = useId();
   const [view, setView] = useState<ReceivingBankAccountView | null>(null);
@@ -141,8 +150,10 @@ export function ReceivingBankAccount({
   // What the last send carried, and the destination version before it, to
   // check an unknown outcome again.
   const [lastSent, setLastSent] = useState<Sent | null>(null);
-  // "Confirmar troca" waits for the password proof.
+  // "Confirmar troca" waits for the password proof and the holder's check
+  // of the new account in full.
   const [proofReady, setProofReady] = useState(false);
+  const [reviewChecked, setReviewChecked] = useState(false);
   const authentication = useRef<FinancialReauthenticationHandle | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const section = useRef<HTMLElement | null>(null);
@@ -253,6 +264,7 @@ export function ReceivingBankAccount({
     }
     setFieldErrors({});
     setPending(result);
+    setReviewChecked(false);
     setNotice(null);
     setStep("review");
   }
@@ -283,7 +295,7 @@ export function ReceivingBankAccount({
     }
   }
   async function confirm() {
-    if (!pending) return;
+    if (!pending || !reviewChecked) return;
     const reauthenticationToken =
       authentication.current?.consumeProof() ?? null;
     setProofReady(false);
@@ -296,6 +308,18 @@ export function ReceivingBankAccount({
     }
     setStep("sending");
     setNotice(null);
+    setReviewChecked(false);
+    // Checked in full here: the first withdrawal to it does not ask again.
+    // Only an account the API took (or may have taken) is remembered.
+    const remember = () => {
+      if (reviewStorage && access?.userId)
+        void recordReviewedAccount(
+          reviewStorage,
+          { siteId, userId: access.userId },
+          sent.account,
+          Date.now(),
+        );
+    };
     const sent: Sent = {
       account: pending.account,
       before: view?.account ?? null,
@@ -315,6 +339,7 @@ export function ReceivingBankAccount({
           },
         }),
       );
+      remember();
       setPending(null);
       setFormKey((value) => value + 1);
       setStep("idle");
@@ -337,6 +362,7 @@ export function ReceivingBankAccount({
         setPending(null);
         setFormKey((value) => value + 1);
         if (problem.kind === "unknown") {
+          remember();
           setLastSent(sent);
           await verify(sent);
           setNotice((value) => (value?.kind === "changed" ? value : problem));
@@ -348,7 +374,6 @@ export function ReceivingBankAccount({
       }
     }
   }
-  const sentence = pending ? bankAccountChangeSentence(pending.account) : null;
   const [tone, toneLabel] = bankStateTone[view?.bankState ?? "UNVERIFIED"];
   const busy = step === "sending";
   const current = view?.account ? describeCurrentAccount(view.account) : null;
@@ -549,16 +574,16 @@ export function ReceivingBankAccount({
             </form>
           )}
 
-        {sentence && (step === "review" || step === "sending") && (
+        {pending && (step === "review" || step === "sending") && (
           <div className="grid gap-4">
-            <div className="grid gap-2">
-              <p className="m-0 text-sm font-bold text-admin-text">
-                Confira a nova conta
-              </p>
-              <p className="m-0 rounded-xl border border-admin-border px-4 py-3 text-[0.95rem] leading-[1.5] text-admin-text">
-                {sentence}
-              </p>
-            </div>
+            <BankAccountReview
+              account={{ ...pending.account, holderName }}
+              title="Confira a nova conta"
+              letterAsZero
+              confirmed={reviewChecked}
+              onConfirmedChange={setReviewChecked}
+              disabled={busy}
+            />
             {/* The proof is spent once sent: the form would only say it is invalid now. */}
             {step === "review" && (
               <FinancialReauthenticationForm
@@ -580,21 +605,25 @@ export function ReceivingBankAccount({
                 Trocando a conta…
               </p>
             )}
-            {!busy && !proofReady && (
+            {!busy && (!proofReady || !reviewChecked) && (
               <p
                 id={`${id}-proof-needed`}
                 className="m-0 text-sm text-admin-text-secondary"
               >
-                Confirme a senha acima para liberar a troca.
+                {!proofReady
+                  ? "Confirme a senha acima para liberar a troca."
+                  : bankAccountCopy.reviewNeeded("liberar a troca")}
               </p>
             )}
             <div className="flex flex-wrap gap-3">
               <AdminButton
                 type="button"
                 tone="primary"
-                disabled={busy || !proofReady}
+                disabled={busy || !proofReady || !reviewChecked}
                 aria-describedby={
-                  !busy && !proofReady ? `${id}-proof-needed` : undefined
+                  !busy && (!proofReady || !reviewChecked)
+                    ? `${id}-proof-needed`
+                    : undefined
                 }
                 onClick={() => void confirm()}
               >
@@ -606,6 +635,7 @@ export function ReceivingBankAccount({
                 disabled={busy}
                 onClick={() => {
                   setNotice(null);
+                  setReviewChecked(false);
                   setStep("form");
                   notify();
                 }}

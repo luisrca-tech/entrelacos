@@ -1160,3 +1160,11 @@ describe("Pagar.me withdrawal custody", () => {
     ).resolves.toBeNull();
   });
 });
+
+describe("Pagar.me withdrawal policy version", () => {
+  it("keeps its value now that the fee comes from the contracts package", () => {
+    expect(PAGARME_WITHDRAWAL_POLICY_VERSION).toBe(
+      "pagarme-withdrawal-fixed-v1-367",
+    );
+  });
+});

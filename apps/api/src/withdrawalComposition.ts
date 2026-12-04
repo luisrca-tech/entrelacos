@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  PAGARME_WITHDRAWAL_FEE_CENTS,
   receivingConsentCoversCreatedRecipient,
   type WithdrawalIntent,
   type WithdrawalPageQuery,
@@ -25,10 +26,7 @@ import type { GiftPaymentWorkerResult } from "./giftPaymentWorker";
 import { createGiftPaymentWorkerLoop } from "./giftPaymentWorkerLoop";
 import { liveDemoSiteIdsSql } from "./liveSitePolicy";
 import { mapWithConcurrency } from "./mapWithConcurrency";
-import {
-  createPagarmeRecipientClient,
-  PAGARME_WITHDRAWAL_FEE_CENTS,
-} from "./pagarmeRecipientClient";
+import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
 import {
   createPagarmeWithdrawalAdapter,
   createPagarmeWithdrawalCustody,
@@ -36,6 +34,7 @@ import {
   type ProviderBalanceObservation,
   readPagarmeBalanceObservation,
 } from "./pagarmeWithdrawalClient";
+import { readDestinationPaidOut } from "./receivingBankAccountChangeRepository";
 import { evaluateReceivingReadiness } from "./receivingReadiness";
 import {
   loadReceivingContextInTransaction,
@@ -390,6 +389,7 @@ export function createWithdrawalComposition(
     },
     loadVerifiedPresentation: (scope) =>
       db.transaction((tx) => loadPresentation(tx, scope)),
+    destinationPaidOut: (scope) => readDestinationPaidOut(db, scope),
     feeQuotes: {
       async quoteWithdrawal(scope) {
         return quotePagarmeWithdrawalFee(scope, now());

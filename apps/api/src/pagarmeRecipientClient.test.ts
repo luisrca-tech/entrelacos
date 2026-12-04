@@ -1,4 +1,8 @@
 import { readFileSync } from "node:fs";
+import {
+  PAGARME_WITHDRAWAL_FEE_CENTS,
+  receivingSetupAccountSchema,
+} from "@entrelacos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   PAGARME_API_BASE_URL,
@@ -8,7 +12,6 @@ import {
   createPagarmeRecipientClient,
   mapPagarmeRecipientStatus,
   PAGARME_BANK_RESPONSE_MAX_LENGTH,
-  PAGARME_WITHDRAWAL_FEE_CENTS,
   type PagarmeRecipientInput,
   pagarmeWithdrawalTransferCents,
   readPagarmeProviderText,
@@ -198,6 +201,40 @@ describe("Pagar.me recipient client", () => {
       expect(
         call(fetch).body.register_information.address.reference_point,
       ).toBe("Sem referência");
+    },
+  );
+
+  it.each(["1234567", "12345678", "012345678"])(
+    "sends a Nubank account of %s digits exactly as typed, never padded",
+    async (accountNumber) => {
+      // Incident 2026-12-03: an 8-digit account reached the bank with 9 digits.
+      // The registration contract and the client pass the digits through.
+      const parsed = receivingSetupAccountSchema.parse({
+        ...input,
+        bankAccount: {
+          ...input.bankAccount,
+          bank: "260",
+          branchNumber: "0001",
+          branchCheckDigit: undefined,
+          accountNumber,
+          accountCheckDigit: "1",
+        },
+      });
+      expect(parsed.bankAccount.accountNumber).toBe(accountNumber);
+      const fetch = respond(
+        [200, fixture("recipient-created")],
+        [200, fixture("recipient-active")],
+      );
+      await createPagarmeRecipientClient({ secretKey, fetch }).createRecipient(
+        "receiving-account-1",
+        parsed,
+      );
+      expect(call(fetch).body.default_bank_account).toMatchObject({
+        bank: "260",
+        branch_number: "0001",
+        account_number: accountNumber,
+        account_check_digit: "1",
+      });
     },
   );
 

@@ -51,7 +51,11 @@ export interface BankAccountFormat {
   /** Exact agency digits, or null when any 1 to 4 digits are accepted. */
   readonly branchDigits: number | null;
   readonly branchCheckDigit: "required" | "none" | "optional";
-  /** Account digits before the check digit (shorter is padded), or null. */
+  /**
+   * Most account digits before the check digit, or null when no source gives
+   * one. Shorter is padded for the digit math; longer is an `error`. Caixa
+   * accepts only its 11-, 12- and 1288-prefixed 13-digit forms.
+   */
   readonly accountDigits: number | null;
   readonly accountCheckDigit: "digit" | "digit-or-x" | "digit-or-p" | "any";
 }
@@ -87,10 +91,13 @@ function fromRight(value: string, max: number): number {
   }
   return sum;
 }
-/** Pads to `length`, or null when longer than it once leading zeros go. */
+/**
+ * Pads to `length` for the digit math only, or null when longer. The account
+ * is sent to Pagar.me as typed, so a leading 0 beyond the bank's length is
+ * refused too: it would reach the bank as another account.
+ */
 function pad(value: string, length: number): string | null {
-  const trimmed = value.replace(/^0+(?=\d)/, "");
-  return trimmed.length > length ? null : trimmed.padStart(length, "0");
+  return value.length > length ? null : value.padStart(length, "0");
 }
 
 // Mod 11 of the 4-digit agency with weights 5-4-3-2 (BB, Bradesco).
@@ -250,7 +257,10 @@ const rules: Record<string, Rule> = {
       };
     },
   },
-  // Nubank: agency 0001, Verhoeff over the account (not published).
+  // Nubank: agency 0001, Verhoeff over the account (not published). No
+  // reliable source gives the account length: consumer guides say 7 digits,
+  // yet 8-digit accounts exist, so the length never blocks here; the holder
+  // checks it in full before the first withdrawal to the account.
   "260": {
     branchDigits: 4,
     branchCheckDigit: "none",
