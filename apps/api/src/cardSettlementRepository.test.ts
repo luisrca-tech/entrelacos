@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
 import {
   type CardSettlementClaim,
@@ -7,7 +9,9 @@ import {
   type CardSettlementWrite,
   createCardSettlementCatchUp,
   createCardSettlementProcessor,
+  createCardSettlementStore,
 } from "./cardSettlementRepository";
+import { CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX } from "./financialOperatorAlertRepository";
 import { PagarmeUnknownOutcomeError } from "./pagarmeHttpClient";
 import type { PagarmePayable } from "./pagarmeRecipientClient";
 
@@ -845,5 +849,185 @@ describe("card settlement fee read failures and retries", () => {
           event.event === "card_settlement_platform_anticipation_above_model",
       ),
     ).toBe(false);
+  });
+});
+
+describe("card receivable below the promised gift", () => {
+  // The 1x legacy charge of 2026-12-01: C = 1027, Pagar.me charged 30.
+  const short = { anticipationFeeCents: 30 };
+
+  it("opens a critical shortfall alert on the first final read, with amounts and days only", async () => {
+    const { processor, writes } = harness({}, [[payable(short)]]);
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      alert: null,
+      shortfallAlert: {
+        promisedCents: 1_000,
+        netCents: 997,
+        shortfallCents: 3,
+        anticipationFeeCents: 30,
+        impliedAnticipationDays: [32],
+        predictedAnticipationDays: [32],
+      },
+    });
+  });
+
+  it("opens it on a RELEASED first read and after a denial, without a platform recipient", async () => {
+    const paid = [payable({ ...short, status: "paid" })];
+    for (const state of ["SCHEDULED", "NOT_ANTICIPATED"] as const) {
+      const { processor, writes } = harness({ state }, [paid]);
+      await processor.processNext();
+      expect(writes[0]).toMatchObject({
+        state: "RELEASED",
+        shortfallAlert: { netCents: 997, shortfallCents: 3 },
+      });
+    }
+  });
+
+  it("does not open it when the couple nets the promised gift", async () => {
+    const { processor, writes } = harness({}, [
+      [payable({ anticipationFeeCents: 27 })],
+    ]);
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      shortfallAlert: null,
+    });
+  });
+
+  it("does not open it again when an anticipated charge is released", async () => {
+    const { processor, writes } = harness({ state: "ANTICIPATED" }, [
+      [payable({ ...short, status: "paid" })],
+    ]);
+    await processor.processNext();
+    expect(writes[0]).toMatchObject({
+      state: "RELEASED",
+      shortfallAlert: null,
+    });
+  });
+
+  it("does not open it on a late read", async () => {
+    const late = harness({}, [
+      [payable({ ...short, paymentDate: "2027-01-04T03:00:00.000Z" })],
+    ]);
+    await late.processor.processNext();
+    expect(late.writes[0]).toMatchObject({
+      state: "SCHEDULED",
+      shortfallAlert: null,
+    });
+  });
+
+  it("opens it while the anticipation alerts flag is off: the amounts are final", async () => {
+    // The flag guards the anticipation classifier; a measured shortfall is
+    // money the couple was promised and must reach an operator.
+    const off = harness({}, [[payable(short)]], { alertsEnabled: false });
+    await off.processor.processNext();
+    expect(off.writes[0]).toMatchObject({
+      state: "ANTICIPATED",
+      shortfallAlert: { netCents: 997, shortfallCents: 3 },
+    });
+  });
+
+  it("writes the alert in the state transaction, keyed by the charge", async () => {
+    const dialect = new PgDialect();
+    const queries: { sql: string; params: unknown[] }[] = [];
+    let committed = false;
+    const tx = {
+      execute: vi.fn(async (statement: SQL) => {
+        queries.push(dialect.sqlToQuery(statement));
+        return { rows: [{ id: "settlement-1" }] };
+      }),
+    };
+    const db = {
+      execute: vi.fn(async () => {
+        throw new Error("outside the transaction");
+      }),
+      transaction: vi.fn(
+        async (callback: (tx: unknown) => Promise<unknown>) => {
+          const result = await callback(tx);
+          committed = true;
+          return result;
+        },
+      ),
+    };
+    const store = createCardSettlementStore(db as never, {
+      environment: "live",
+      instanceId: "instance-1",
+    });
+    const claim = {
+      id: "settlement-1",
+      siteId: "site-1",
+      accountId: "account-1",
+      environment: "live",
+      paymentId: "payment-1",
+      chargeReference: "ch_fixtureCharge0001",
+      recipientReference: recipient,
+      state: "SCHEDULED",
+      expectedReleaseOn: "2026-12-03",
+      attempts: 0,
+      recipientNetCents: 1_000,
+      anticipationCents: 27,
+      commissionCents: 20,
+      grossCents: 1_180,
+      predictedAnticipationDays: [28],
+      feesObserved: false,
+      feeReadAttempts: 0,
+      checkDue: true,
+      errorSince: null,
+      leaseOwner: "lease-1",
+    } satisfies CardSettlementClaim;
+    const write: CardSettlementWrite = {
+      state: "ANTICIPATED",
+      attempts: 1,
+      installments: [],
+      anticipationFeeCents: 30,
+      releasedOn: null,
+      nextCheckAt: null,
+      lastCheckedAt: new Date("2026-12-03T13:00:00.000Z"),
+      lastErrorCode: null,
+      errorSince: null,
+      alert: null,
+      shortfallAlert: {
+        promisedCents: 1_000,
+        netCents: 997,
+        shortfallCents: 3,
+        anticipationFeeCents: 30,
+        impliedAnticipationDays: [32],
+        predictedAnticipationDays: [28],
+      },
+      scheduleRecipientCheck: false,
+      fees: null,
+      feeRead: null,
+    };
+    expect(
+      await store.write(claim, write, new Date("2026-12-03T13:00:00.000Z")),
+    ).toBe(true);
+    expect(committed).toBe(true);
+    expect(db.execute).not.toHaveBeenCalled();
+    const insert = queries.find((query) =>
+      query.sql.includes("financial_operator_alert"),
+    );
+    expect(insert?.params).toEqual(
+      expect.arrayContaining([
+        "ANTICIPATION_DENIED",
+        "critical",
+        "live",
+        "site-1",
+        "account-1",
+        `${CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX}ch_fixtureCharge0001`,
+      ]),
+    );
+    const details = JSON.parse(
+      String(insert?.params.find((param) => String(param).startsWith("{"))),
+    );
+    expect(details).toEqual({
+      promisedCents: 1_000,
+      netCents: 997,
+      shortfallCents: 3,
+      anticipationFeeCents: 30,
+      impliedAnticipationDays: "32",
+      predictedAnticipationDays: "28",
+    });
   });
 });

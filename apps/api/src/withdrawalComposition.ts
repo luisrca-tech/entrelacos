@@ -12,6 +12,8 @@ import { sql } from "drizzle-orm";
 import type { ApiOptions } from "./app";
 import {
   insertFinancialOperatorAlert,
+  ledgerBalanceGapAlert,
+  resolveFinancialOperatorAlert,
   WITHDRAWAL_FAILED_ALERT_PREFIX,
 } from "./financialOperatorAlertRepository";
 import {
@@ -20,12 +22,14 @@ import {
   loadFinancialOverview,
 } from "./financialOverview";
 import { createFinancialOverviewRepository } from "./financialOverviewRepository";
+import { createFinancialReauthenticationRateLimit } from "./financialReauthenticationRateLimit";
 import { readFinancialWorkDueAt } from "./financialWorkSchedule";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
 import type { GiftPaymentWorkerResult } from "./giftPaymentWorker";
 import { createGiftPaymentWorkerLoop } from "./giftPaymentWorkerLoop";
 import { liveDemoSiteIdsSql } from "./liveSitePolicy";
 import { mapWithConcurrency } from "./mapWithConcurrency";
+import { logObservabilityEvent } from "./observability";
 import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
 import {
   createPagarmeWithdrawalAdapter,
@@ -52,7 +56,9 @@ import {
   withdrawalCorrelation,
   withdrawalInstant,
 } from "./withdrawalExecution";
+import { repairFailedWithdrawalFees } from "./withdrawalFailedFeeRepair";
 import { createWithdrawalHistoryRepository } from "./withdrawalHistoryRepository";
+import { createWithdrawalOnDemandRefresh } from "./withdrawalOnDemandRefresh";
 import { createWithdrawalPostingRepository } from "./withdrawalPostingRepository";
 import {
   createWithdrawalReservationRepository,
@@ -793,7 +799,15 @@ export function createWithdrawalComposition(
           typeof row.reference === "string"
             ? await loadFailureReason(tx, intent.id, row.reference)
             : null;
-        return failureReason ? { ...decorated, failureReason } : decorated;
+        const keptFeeCents =
+          intent.state === "FAILED"
+            ? await loadKeptFee(tx, intent.id, intent.siteId, intent.feeCents)
+            : null;
+        return {
+          ...decorated,
+          ...(failureReason ? { failureReason } : {}),
+          ...(keptFeeCents ? { keptFeeCents } : {}),
+        };
       }
       if (intent.state !== "COMPLETED") return decorated;
       const proof = await loadProof(tx, intent.id, row.reference);
@@ -813,6 +827,32 @@ export function createWithdrawalComposition(
         },
       };
     });
+  }
+  /**
+   * The fee Pagar.me kept on a failed transfer, as debited to the couple.
+   * Presentation only and the last statement of the read: any problem omits it.
+   */
+  async function loadKeptFee(
+    tx: ReceivingTransaction,
+    withdrawalId: string,
+    siteId: string,
+    feeCents: number,
+  ): Promise<number | null> {
+    try {
+      const { rows } = await tx.execute(
+        sql`SELECT le.amount_cents AS "keptFeeCents" FROM financial_ledger_entry le WHERE le.withdrawal_intent_id=${withdrawalId} AND le.site_id=${siteId} AND le.environment=${mode} AND le.kind='WITHDRAWAL_FAILED_FEE' AND le.direction='DEBIT' LIMIT 2`,
+      );
+      const kept = (rows[0] as { keptFeeCents?: unknown } | undefined)
+        ?.keptFeeCents;
+      return rows.length === 1 &&
+        Number.isSafeInteger(kept) &&
+        (kept as number) > 0 &&
+        (kept as number) <= feeCents
+        ? (kept as number)
+        : null;
+    } catch {
+      return null;
+    }
   }
   async function finish(
     attempt: WithdrawalProtectedRequestAttempt,
@@ -939,6 +979,18 @@ export function createWithdrawalComposition(
       providerBalance: { getBalance: readBalance },
       now,
       freshnessMs: balanceFreshnessMs,
+      // One open alert per site account; a closed gap resolves it.
+      reportBalanceGap: async (scope, gap) => {
+        const alert = ledgerBalanceGapAlert(scope, gap ?? undefined);
+        if (gap) await insertFinancialOperatorAlert(db, alert);
+        else
+          await resolveFinancialOperatorAlert(db, {
+            environment: alert.environment,
+            kind: alert.kind,
+            paymentReference: alert.paymentReference,
+            note: "Ledger matches the Pagar.me balance again",
+          });
+      },
     });
   }
   const recoveryDueAt = sql`GREATEST(op.next_attempt_at,op.lease_expires_at)`;
@@ -991,6 +1043,27 @@ export function createWithdrawalComposition(
       `);
       return { kind: "OBSERVED" };
     });
+  // Page load and "Atualizar" of the history: Pagar.me is asked now, at most
+  // once per withdrawal per minute across instances (persisted counter).
+  const refreshLimit = createFinancialReauthenticationRateLimit(db, {
+    maxAttempts: 1,
+    windowMs: 60_000,
+    namespace: "withdrawal-provider-refresh-v1",
+  });
+  const onDemand = createWithdrawalOnDemandRefresh({
+    listInFlight: async (siteId) =>
+      (
+        await db.execute(sql`
+          SELECT op.id AS "operationId",w.request_id AS "requestId"
+          ${eligibleRecoveries} AND w.site_id=${siteId}
+            AND op.lease_expires_at<=clock_timestamp()
+          ORDER BY ${recoveryDueAt},op.id LIMIT 5`)
+      ).rows as { operationId: string; requestId: string }[],
+    consume: (operationId) => refreshLimit.consume(operationId),
+    reconcile: (siteId, requestId) =>
+      own(() => execution.reconcileExisting({ siteId, requestId })),
+    timeoutMs: 4_000,
+  });
   loop = (options.createWorkerLoop ?? createGiftPaymentWorkerLoop)({
     worker: { processNextReceivedPayment: reconcilePending },
     nextDueAt: nextRecoveryDueAt,
@@ -1016,6 +1089,8 @@ export function createWithdrawalComposition(
           ),
         listWithdrawalPage: (siteId: string, query: WithdrawalPageQuery) =>
           own(async () => {
+            // The first page is the page load or "Atualizar"; never a cursor.
+            if (!query.cursor) await onDemand.refresh(siteId);
             const page = await withdrawalHistory.listWithdrawalPage(
               siteId,
               query,
@@ -1042,6 +1117,35 @@ export function createWithdrawalComposition(
       if (closed) throw new Error("Withdrawal composition closed");
       if (started) return;
       started = true;
+      // Once per process (each deploy): fees kept on failures recorded
+      // before fees were read. Read-only on Pagar.me; retried next start.
+      void own(() =>
+        repairFailedWithdrawalFees({
+          db,
+          mode,
+          client: recipients,
+          liveDemoSiteIds,
+          isClosed: () => closed,
+        }),
+      ).then(
+        (result) => {
+          if (result.repaired || result.skipped)
+            logObservabilityEvent({
+              level: result.skipped ? "warn" : "info",
+              event: "withdrawal_failed_fee_repair",
+              operation: "repairFailedWithdrawalFees",
+              count: result.repaired,
+              result: result.skipped ? `skipped_${result.skipped}` : "ok",
+            });
+        },
+        () =>
+          logObservabilityEvent({
+            level: "error",
+            event: "withdrawal_failed_fee_repair",
+            operation: "repairFailedWithdrawalFees",
+            result: "failed",
+          }),
+      );
       run = worker.start();
       void run.catch(() => {});
     },

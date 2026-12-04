@@ -152,7 +152,7 @@ describe("withdrawal history view", () => {
       "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
     );
     expect(html).toContain(
-      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida. Depois de corrigir, solicite de novo.",
+      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a098,00 para o saldo disponível. Depois de corrigir, solicite de novo.",
     );
     expect(html).toContain(bankAccountLink);
     expect(html).toContain("Corrigir conta bancária</a>");
@@ -224,7 +224,7 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("O banco recusou a transferência.");
     expect(html).toContain(
-      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida.",
+      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar. Voltaram R$\u00a098,00 para o saldo disponível.",
     );
     expect(html).not.toContain("não nos seus dados");
   });

@@ -1,20 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { getGiftV2AnticipationSchedule } from "./giftPricingV2";
-import { GIFT_PLATFORM_TARIFFS } from "./giftTariffs";
+import {
+  GIFT_PLATFORM_TARIFFS,
+  SETTLEMENT_DAYS_TARIFF_VERSIONS,
+} from "./giftTariffs";
 import { addCivilDays, isSettlementDay } from "./settlementCalendar";
 
 /**
- * Golden calendar of the current card tariff version. Stored settlements are
- * re-validated by recomputing their schedule (`readGiftV2Settlement`), so a
- * calendar edit would invalidate every card order of this version: change
- * the calendar only together with a new tariff version that keeps reading
- * the old one with this calendar, and then update this test.
+ * Golden calendar of the scheduled card tariff versions (the current one and
+ * the settlement-days ones). Stored settlements are re-validated by
+ * recomputing their schedule (`readGiftV2Settlement`), so a calendar edit
+ * would invalidate every card order of these versions: change the calendar
+ * only together with a new tariff version that keeps reading the old ones
+ * with this calendar, and then update this test.
  */
 describe(`settlement calendar of ${GIFT_PLATFORM_TARIFFS.version}`, () => {
-  it("pins the tariff version this calendar belongs to", () => {
+  it("pins the tariff versions this calendar belongs to", () => {
     expect(GIFT_PLATFORM_TARIFFS.version).toBe(
-      "pagarme-proposal-2026-12-settlement-days",
+      "pagarme-proposal-2026-12-worst-case-days",
     );
+    expect(SETTLEMENT_DAYS_TARIFF_VERSIONS).toEqual([
+      "pagarme-proposal-2026-12-settlement-days",
+    ]);
   });
 
   it("closes exactly these weekdays in 2026 and 2027", () => {
@@ -71,7 +78,39 @@ describe(`settlement calendar of ${GIFT_PLATFORM_TARIFFS.version}`, () => {
       [32, 60, 88],
     ],
   ] as const)(
-    "schedules %s in %ix",
+    "schedules %s in %ix under the settlement-days version",
+    (pricedOn, count, anticipatedOn, dueOn, days) => {
+      expect(
+        getGiftV2AnticipationSchedule(
+          pricedOn,
+          count,
+          "pagarme-proposal-2026-12-settlement-days",
+        ),
+      ).toEqual({
+        pricedOn,
+        anticipatedOn,
+        dueOn,
+        anticipationDays: days,
+      });
+    },
+  );
+
+  it.each([
+    // D+1; 04/01 + 1 settlement day.
+    ["2026-12-01", 1, "2026-12-02", ["2027-01-05"], [34]],
+    // Ash Wednesday + 1 settlement day.
+    ["2027-01-07", 1, "2027-01-08", ["2027-02-11"], [34]],
+    // 24/12 is open; 22/01 (Friday) + 1 settlement day is Monday 25/01.
+    ["2026-12-23", 1, "2026-12-24", ["2027-01-25"], [32]],
+    [
+      "2026-12-01",
+      3,
+      "2026-12-02",
+      ["2027-01-05", "2027-02-02", "2027-03-02"],
+      [34, 62, 90],
+    ],
+  ] as const)(
+    "schedules %s in %ix on the worst-case window of the current version",
     (pricedOn, count, anticipatedOn, dueOn, days) => {
       expect(getGiftV2AnticipationSchedule(pricedOn, count)).toEqual({
         pricedOn,

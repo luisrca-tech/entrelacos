@@ -1,5 +1,4 @@
 import {
-  GIFT_PLATFORM_TARIFFS,
   type GiftItem,
   type GiftQuote,
   type GiftTariffTier,
@@ -8,6 +7,7 @@ import {
   giftMinimumNominalCents,
   giftQuoteInputSchema,
   giftQuoteSchema,
+  isScheduledTariffVersion,
   LEGACY_TARIFF_VERSIONS,
   type PublicGiftItem,
   publicGiftItemSchema,
@@ -85,11 +85,14 @@ export interface GiftV2SettlementSnapshot {
   /** C: couple amount on the Pagar.me order split (Pix: the nominal). */
   readonly coupleSplitCents: number;
   /**
-   * Current tariff version only (absent on legacy snapshots): São Paulo civil
-   * day the quote was priced on.
+   * Scheduled tariff versions only (absent on legacy snapshots): São Paulo
+   * civil day the quote was priced on.
    */
   readonly pricedOn?: string;
-  /** Card only: D+2 settlement days, when the anticipation is credited. */
+  /**
+   * Card only: start of the priced anticipation window (D+1 settlement day
+   * on the current version, D+2 on a settlement-days version).
+   */
   readonly anticipatedOn?: string;
   /** Card only: effective anticipation days per installment (`days_i`). */
   readonly anticipationDays?: readonly number[];
@@ -138,7 +141,7 @@ export function buildGiftV2Settlement(
       recipientSplitCents: giftV2RecipientSplitCents(quote),
       coupleSplitCents: giftV2CoupleSplitCents(quote),
     };
-  if (quote.policyVersion !== GIFT_PLATFORM_TARIFFS.version)
+  if (!isScheduledTariffVersion(quote.policyVersion))
     throw new Error("Unknown V2 tariff version");
   const pricedOn = giftQuotePricedOn(quote);
   // Offered or not is decided once, on the real schedule of the quote day.
@@ -146,7 +149,11 @@ export function buildGiftV2Settlement(
   const coupleSplitCents = giftV2CoupleSplitCents(quote, { pricedOn });
   if (quote.method === "PIX")
     return { ...terms, recipientSplitCents, coupleSplitCents, pricedOn };
-  const schedule = getGiftV2AnticipationSchedule(pricedOn, count);
+  const schedule = getGiftV2AnticipationSchedule(
+    pricedOn,
+    count,
+    quote.policyVersion,
+  );
   return {
     ...terms,
     recipientSplitCents,

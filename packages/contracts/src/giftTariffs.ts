@@ -30,13 +30,14 @@ export const PAGARME_WITHDRAWAL_FEE_CENTS = 367;
  */
 export const GIFT_PLATFORM_TARIFFS = {
   /**
-   * Card prices follow the real settlement days of the quote day (see
-   * `getGiftV2AnticipationSchedule`); the tariff numbers are unchanged.
-   * The settlement calendar is frozen with this version: a calendar change
-   * requires a new version, and this one must keep reading with the old
-   * calendar (`settlementCalendar.golden.test.ts`).
+   * Card prices follow a worst-case anticipation window on the settlement
+   * calendar of the quote day (see `getGiftV2AnticipationSchedule`); the
+   * tariff numbers are unchanged. The settlement calendar and the window
+   * buffer are frozen with this version: changing either requires a new
+   * version, and this one must keep reading as before
+   * (`settlementCalendar.golden.test.ts`).
    */
-  version: "pagarme-proposal-2026-12-settlement-days",
+  version: "pagarme-proposal-2026-12-worst-case-days",
   commissionBasisPoints: GIFT_COMMISSION_BASIS_POINTS,
   pix: { mdrBasisPoints: 109, fixedCents: PIX_FIXED_CENTS },
   card: {
@@ -67,6 +68,27 @@ export const GIFT_PLATFORM_TARIFFS = {
 export const LEGACY_TARIFF_VERSIONS: readonly string[] = [
   "pagarme-proposal-2026-11",
 ];
+
+/**
+ * Earlier versions with the same tariff numbers, priced on the predicted
+ * settlement days of the quote day (D+2 to the next settlement day from
+ * D + 30·i) without a buffer. Snapshots frozen under them are still read
+ * with that schedule.
+ */
+export const SETTLEMENT_DAYS_TARIFF_VERSIONS: readonly string[] = [
+  "pagarme-proposal-2026-12-settlement-days",
+];
+
+/**
+ * True for a version priced on the settlement calendar of the quote day:
+ * the current one or a settlement-days one (not a legacy version).
+ */
+export function isScheduledTariffVersion(tariffVersion: string): boolean {
+  return (
+    tariffVersion === GIFT_PLATFORM_TARIFFS.version ||
+    SETTLEMENT_DAYS_TARIFF_VERSIONS.includes(tariffVersion)
+  );
+}
 
 export type GiftTariffTier = "pix" | "card1" | "card2to6";
 export type CardInstallmentCount = 1 | 2 | 3 | 4 | 5 | 6;

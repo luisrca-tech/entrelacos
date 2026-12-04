@@ -96,6 +96,20 @@ describe("durable financial password attempt limit", () => {
       v.queries.find((query) => query.sql.startsWith("INSERT"))?.params[0],
     ).not.toContain("account-one");
   });
+  it("allows one provider refresh per withdrawal per minute in its own namespace", async () => {
+    const v = fixture();
+    const refresh = createFinancialReauthenticationRateLimit(v.db, {
+      maxAttempts: 1,
+      windowMs: 60000,
+      namespace: "withdrawal-provider-refresh-v1",
+    });
+    expect(await refresh.consume("operation-one")).toBe(true);
+    expect(v.state.row?.identifier).toBe("withdrawal-provider-refresh-v1");
+    v.state.now = new Date("2026-10-12T18:00:59.999Z");
+    expect(await refresh.consume("operation-one")).toBe(false);
+    v.state.now = new Date("2026-10-12T18:01:00.000Z");
+    expect(await refresh.consume("operation-one")).toBe(true);
+  });
   it("reads raw Drizzle timestamp strings while preserving the bounded counter", async () => {
     const v = fixture(true);
     expect(await v.limiter.consume("admin-one")).toBe(true);

@@ -858,12 +858,21 @@ export const financialOverviewSchema = z
     availableCents: giftCentsSchema.nullable(),
     pendingCommitmentsCents: giftCentsSchema,
     withdrawnCents: giftCentsSchema,
+    /**
+     * Fees Pagar.me kept on failed withdrawals: part of withdrawnCents (the
+     * ledger debited them) but never money transferred to the couple.
+     */
+    keptWithdrawalFeeCents: giftCentsSchema.optional(),
     refundedCents: giftCentsSchema,
     synchronizedAt: instant.nullable(),
     availability: z.enum(["CURRENT", "STALE", "UNKNOWN"]),
     mode: receivingModeSchema,
   })
   .strict()
+  .refine(
+    (value) => (value.keptWithdrawalFeeCents ?? 0) <= value.withdrawnCents,
+    "Kept withdrawal fees are part of the withdrawn total",
+  )
   .refine(
     (value) =>
       value.availability === "CURRENT"
@@ -916,6 +925,9 @@ export const withdrawalIntentSchema = z
     state: withdrawalStateSchema,
     // Why a FAILED or CANCELLED withdrawal ended; absent on older rows.
     failureReason: withdrawalFailureReasonSchema.optional(),
+    // The fee Pagar.me kept on a failed transfer and the couple paid; absent
+    // when it kept none or it is not known.
+    keptFeeCents: giftFields.nominalCents.optional(),
     createdAt: instant,
     updatedAt: instant,
     mode: receivingModeSchema,
@@ -924,6 +936,8 @@ export const withdrawalIntentSchema = z
   .refine(
     (value) =>
       value.netCents + value.feeCents === value.amountCents &&
+      (value.keptFeeCents === undefined ||
+        (value.state === "FAILED" && value.keptFeeCents <= value.feeCents)) &&
       (value.failureReason === undefined ||
         value.state ===
           (value.failureReason === "PROVIDER_CANCELLED"

@@ -17,17 +17,20 @@ import {
   readGiftV2Settlement,
 } from "./giftQuotes";
 
+const settlementDaysVersion = "pagarme-proposal-2026-12-settlement-days";
+
 function v2Quote(
   nominalCents: number,
   method: GiftQuote["method"],
   installmentCount?: number,
   expiresAt = "2026-11-13T12:05:00.000Z",
+  version: string = GIFT_PLATFORM_TARIFFS.version,
 ): GiftQuote {
   const amounts = quoteGiftPurchaseAmounts(
     {
       nominalCents,
       method,
-      policy: platformTariffPolicy(method),
+      policy: { ...platformTariffPolicy(method), version },
       pricedOn: saoPauloCivilDate(new Date(expiresAt)),
     },
     installmentCount,
@@ -49,9 +52,9 @@ function v2Quote(
 
 describe("V2 platform tariff pricing", () => {
   it.each([
-    [30000, "CREDIT_CARD", 1, 32353],
+    [30000, "CREDIT_CARD", 1, 32384],
     [10000, "PIX", undefined, 10369],
-    [10000, "CREDIT_CARD", 6, 11890],
+    [10000, "CREDIT_CARD", 6, 11896],
   ] as const)(
     "prices %i %s x%s to %i cents",
     (nominal, method, count, total) => {
@@ -198,9 +201,10 @@ describe("V2 settlement snapshot", () => {
       version: "PLATFORM_ACCOUNT_SPLIT_V2",
       tariffVersion: GIFT_PLATFORM_TARIFFS.version,
       tier: "card2to6",
-      // Closed form C = ceil(30000 / (1 − 2.72% · 58/30)) = 31666; the
-      // per-installment rounding guard adds 2 cents.
-      coupleSplitCents: 31668,
+      // Worst-case days [29, 58, 88]: closed form
+      // C = ceil(30000 / (1 − 2.72% · 175/90)) = 31676; the per-installment
+      // rounding guard adds 1 cent.
+      coupleSplitCents: 31677,
     });
     expect(settlement.recipientSplitCents).toHaveLength(3);
     expect(settlement.recipientSplitCents.reduce((a, b) => a + b, 0)).toBe(
@@ -215,8 +219,8 @@ describe("V2 settlement snapshot", () => {
   it("round-trips a matching settlement and rejects tampered ones", () => {
     const quote = v2Quote(10000, "CREDIT_CARD", 6);
     const settlement = buildGiftV2Settlement(quote);
-    // Closed form 11031 plus 2 cents of per-installment rounding guard.
-    expect(settlement.coupleSplitCents).toBe(11033);
+    // Worst-case window of Friday 2026-11-13, rounding guard included.
+    expect(settlement.coupleSplitCents).toBe(11039);
     expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
     expect(() => readGiftV2Settlement(quote, undefined)).toThrow();
     const split = [...settlement.recipientSplitCents];
@@ -291,18 +295,61 @@ describe("V2 settlement snapshot", () => {
     },
   );
 
-  it("records the priced-on day, the anticipation date and the days of the real schedule", () => {
+  it("records the priced-on day, the window start and the days of the worst-case window", () => {
     const settlement = buildGiftV2Settlement(v2Quote(30000, "CREDIT_CARD", 3));
+    // Friday 2026-11-13: window from Monday 16/11 (D+1) to one settlement
+    // day after each due date.
+    expect(settlement).toMatchObject({
+      tariffVersion: "pagarme-proposal-2026-12-worst-case-days",
+      pricedOn: "2026-11-13",
+      anticipatedOn: "2026-11-16",
+      anticipationDays: [29, 58, 88],
+    });
+  });
+
+  it("records the predicted schedule of a settlement-days snapshot", () => {
+    const settlement = buildGiftV2Settlement(
+      v2Quote(
+        30000,
+        "CREDIT_CARD",
+        3,
+        "2026-11-13T12:05:00.000Z",
+        settlementDaysVersion,
+      ),
+    );
     // Friday 2026-11-13: anticipated on Tuesday 17/11, every installment floored.
     expect(settlement).toMatchObject({
+      tariffVersion: settlementDaysVersion,
       pricedOn: "2026-11-13",
       anticipatedOn: "2026-11-17",
       anticipationDays: [28, 58, 88],
     });
   });
 
-  it("prices and settles R$ 10 in 1x quoted on 2026-12-01 at C = 1030 and G = 1184", () => {
+  it("prices and settles R$ 10 in 1x quoted on 2026-12-01 at C = 1032 and G = 1186", () => {
     const quote = v2Quote(1000, "CREDIT_CARD", 1, "2026-12-01T15:05:00.000Z");
+    expect(quote.totalCents).toBe(1186);
+    const settlement = buildGiftV2Settlement(quote);
+    expect(settlement).toMatchObject({
+      tariffVersion: "pagarme-proposal-2026-12-worst-case-days",
+      pricedOn: "2026-12-01",
+      anticipatedOn: "2026-12-02",
+      anticipationDays: [34],
+      coupleSplitCents: 1032,
+      anticipationCents: 32,
+      recipientSplitCents: [1000],
+    });
+    expect(readGiftV2Settlement(quote, settlement)).toEqual(settlement);
+  });
+
+  it("re-reads a settlement-days snapshot of R$ 10 in 1x on 2026-12-01 unchanged (C = 1030, G = 1184)", () => {
+    const quote = v2Quote(
+      1000,
+      "CREDIT_CARD",
+      1,
+      "2026-12-01T15:05:00.000Z",
+      settlementDaysVersion,
+    );
     expect(quote.totalCents).toBe(1184);
     const settlement = buildGiftV2Settlement(quote);
     expect(settlement).toMatchObject({

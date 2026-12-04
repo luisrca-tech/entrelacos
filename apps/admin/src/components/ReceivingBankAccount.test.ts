@@ -174,19 +174,17 @@ async function openAndFill(digit = "0") {
   });
   await act(async () => button("Revisar troca").click());
 }
-async function confirmPassword() {
-  const password = container.querySelector(
-    'input[name="password"]',
-  ) as HTMLInputElement;
+async function submitDialogPassword() {
+  const password = document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[name="password"]',
+  );
+  if (!password) throw new Error("missing password dialog");
   await act(async () => {
     type(password, "fixture-password");
     password.form?.dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
   });
-  await vi.waitFor(() =>
-    expect(text()).toContain("Senha confirmada para esta finalidade"),
-  );
 }
 
 function reviewCheck() {
@@ -199,12 +197,74 @@ function reviewCheck() {
   return found;
 }
 async function send() {
-  await confirmPassword();
   if (!reviewCheck().checked) await act(async () => reviewCheck().click());
   await act(async () => button("Confirmar troca").click());
+  await submitDialogPassword();
 }
 
 describe("receiving settings bank account", () => {
+  describe("one confirmation", () => {
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const order = (request: ReturnType<typeof vi.fn>) =>
+      request.mock.calls
+        .filter(
+          ([path, options]) =>
+            path.endsWith("/financial-reauthentication") ||
+            (options?.method === "POST" && path.endsWith("/bank-account")),
+        )
+        .map(([path]) =>
+          path.endsWith("/financial-reauthentication") ? "password" : "change",
+        );
+
+    it("keeps the review checkbox and sends the change from one password dialog", async () => {
+      const { request, changes } = await render(current);
+      await openAndFill();
+      expect(container.querySelector('input[name="password"]')).toBeNull();
+      expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(
+        1,
+      );
+      expect(button("Confirmar troca").disabled).toBe(false);
+      await act(async () => button("Confirmar troca").click());
+      expect(dialog()).toBeNull();
+      const box = reviewCheck();
+      const error = document.getElementById(
+        box.getAttribute("aria-describedby") ?? "",
+      );
+      expect(error?.getAttribute("role")).toBe("alert");
+      expect(error?.textContent).toBe(
+        "Marque “Conferi esses dados no app do meu banco” para trocar a conta.",
+      );
+      expect(document.activeElement).toBe(box);
+      expect(order(request)).toEqual([]);
+      await act(async () => box.click());
+      await act(async () => button("Confirmar troca").click());
+      expect(dialog()?.textContent).toContain(
+        "Nubank (260), agência 0001, conta 5216125, dígito 0.",
+      );
+      await submitDialogPassword();
+      await vi.waitFor(() => expect(changes()).toHaveLength(1));
+      expect(order(request)).toEqual(["password", "change"]);
+      expect(dialog()).toBeNull();
+      expect(text()).not.toContain("Senha confirmada");
+    });
+
+    it("sends no change after a wrong password", async () => {
+      const { request, changes } = await render(current);
+      const native = request.getMockImplementation();
+      request.mockImplementation(async (path, options) => {
+        if (path.endsWith("/financial-reauthentication"))
+          throw new ApiError(403, "RECENT_AUTH_REQUIRED");
+        return native?.(path, options);
+      });
+      await openAndFill();
+      await act(async () => reviewCheck().click());
+      await act(async () => button("Confirmar troca").click());
+      await submitDialogPassword();
+      expect(changes()).toHaveLength(0);
+      expect(dialog()?.textContent).toContain("Senha incorreta");
+    });
+  });
+
   it("shows the account in use, masked, under the #bank-account anchor", async () => {
     await render(current);
     const section = container.querySelector("#bank-account");
@@ -361,8 +421,8 @@ describe("receiving settings bank account", () => {
       ["Titular", "FIXTURE HOLDER"],
     ]);
     expect(button("Voltar")).toBeTruthy();
-    // One action at a time: the change waits for the password.
-    expect(button("Confirmar troca").disabled).toBe(true);
+    // The password is asked in the dialog, after this review.
+    expect(container.querySelector('input[name="password"]')).toBeNull();
     expect(changes()).toEqual([]);
 
     await send();
@@ -394,24 +454,20 @@ describe("receiving settings bank account", () => {
     expect(text()).not.toContain("Conferi esses dados no app do meu banco");
   });
 
-  it("keeps the change locked until the review is checked, and clears it on Voltar", async () => {
+  it("asks for the review before the password, and clears it on Voltar", async () => {
     const { changes } = await render(current);
     await openAndFill();
-    await confirmPassword();
     expect(reviewCheck().checked).toBe(false);
-    expect(button("Confirmar troca").disabled).toBe(true);
+    await act(async () => button("Confirmar troca").click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text()).toContain(
+      "Marque “Conferi esses dados no app do meu banco” para trocar a conta.",
+    );
     await act(async () => reviewCheck().click());
-    expect(button("Confirmar troca").disabled).toBe(false);
     await act(async () => button("Voltar").click());
     await act(async () => button("Revisar troca").click());
     expect(reviewCheck().checked).toBe(false);
-    expect(button("Confirmar troca").disabled).toBe(true);
-    // A submit that skips the disabled button is refused too.
-    await act(async () => {
-      const confirm = button("Confirmar troca");
-      confirm.disabled = false;
-      confirm.click();
-    });
+    expect(text()).not.toContain("para trocar a conta.");
     expect(changes()).toEqual([]);
   });
 
@@ -578,19 +634,6 @@ describe("receiving settings bank account", () => {
       expect(text()).toContain("Estamos verificando se a troca foi feita"),
     );
     expect(text()).not.toContain("Conta trocada");
-  });
-
-  it("hides the password input once confirmed, leaving one action", async () => {
-    await render(current);
-    await openAndFill();
-    expect(text()).toContain("Confirme a senha acima para liberar a troca.");
-    await confirmPassword();
-    expect(container.querySelector('input[name="password"]')).toBeNull();
-    await act(async () => reviewCheck().click());
-    expect(button("Confirmar troca").disabled).toBe(false);
-    expect(text()).not.toContain(
-      "Confirme a senha acima para liberar a troca.",
-    );
   });
 
   it("explains a platform error without blaming the typed data", async () => {

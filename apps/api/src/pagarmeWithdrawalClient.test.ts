@@ -730,6 +730,20 @@ describe("Pagar.me withdrawal lookup", () => {
     });
   });
 
+  it("costs one provider GET and one custody row per poll of a transfer in flight (worker cost)", async () => {
+    const s = setup({ withdrawal: withdrawalFixture("pending") });
+    await expect(
+      s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
+    ).resolves.toMatchObject({
+      outcome: "FOUND",
+      observation: { outcome: "ACCEPTED" },
+    });
+    expect(s.client.getWithdrawal).toHaveBeenCalledOnce();
+    expect(s.client.listWithdrawals).not.toHaveBeenCalled();
+    expect(s.client.createWithdrawal).not.toHaveBeenCalled();
+    expect(s.stored.size).toBe(1);
+  });
+
   it("recovers a lost POST response from the withdrawal list, never replaying the POST", async () => {
     const pending = withdrawalFixture("pending");
     const s = setup({
@@ -854,6 +868,51 @@ describe("Pagar.me withdrawal failure reasons", () => {
       "DESTINATION_ACCOUNT_INVALID",
     );
     expect(s.failures).toEqual([{ reason: "DESTINATION_ACCOUNT_INVALID" }]);
+  });
+
+  it("keeps the fee Pagar.me kept on a failed transfer and proves it", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(rejection), feeCents: 367 },
+    });
+    const reference = await lookedUp(s);
+    expect(storedObservation(s, reference).withdrawal).toMatchObject({
+      status: "failed",
+      feeCents: 367,
+    });
+    await expect(
+      s.custody.loadTerminalFailureInTransaction(
+        s.tx as never,
+        s.original,
+        s.fence,
+        reference,
+      ),
+    ).resolves.toMatchObject({ outcome: "FAILED", feeCents: 367 });
+  });
+
+  it("keeps no fee on a transfer that did not fail", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(), status: "canceled", feeCents: 367 },
+    });
+    const reference = await lookedUp(s, "PAGARME_WITHDRAWAL_CANCELLED");
+    expect(storedObservation(s, reference).withdrawal).not.toHaveProperty(
+      "feeCents",
+    );
+    await expect(
+      s.custody.loadTerminalFailureInTransaction(
+        s.tx as never,
+        s.original,
+        s.fence,
+        reference,
+      ),
+    ).resolves.toMatchObject({ outcome: "CANCELLED", feeCents: 0 });
+  });
+
+  it("records a failure whose kept fee is above the quote, charging only the quoted fee", async () => {
+    // The couple was warned of the quoted fee; any excess shows as a ledger
+    // gap to operators instead of holding the withdrawal as unknown.
+    const s = setup({ withdrawal: { ...bankFailed(), feeCents: 368 } });
+    const reference = await lookedUp(s);
+    expect(storedObservation(s, reference).withdrawal.feeCents).toBe(367);
   });
 
   it("alerts a generic bank refusal and a failure without bank response", async () => {

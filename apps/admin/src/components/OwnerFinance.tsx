@@ -38,6 +38,8 @@ const alertKindLabels: Record<OwnerFinanceAlert["kind"], string> = {
   ORDER_MISMATCH: "Pedido divergente",
   WITHDRAWAL_UNRESOLVED: "Saque sem confirmação",
   WITHDRAWAL_FAILED: "Saque não concluído",
+  CARD_RECEIVABLE_SHORTFALL: "Recebível abaixo do presente",
+  LEDGER_BALANCE_GAP: "Saldo divergente do Pagar.me",
 };
 
 export const giftStatusLabels: Record<OwnerFinanceGiftStatus, string> = {

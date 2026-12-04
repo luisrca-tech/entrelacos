@@ -47,20 +47,13 @@ const guard = {
   validate: async () => true,
   subscribeInvalidation: () => () => {},
 };
-function render(
-  state: ReceivingNominationState,
-  candidate = scope,
-  confirmed = true,
-  ready = true,
-) {
+function render(state: ReceivingNominationState, candidate = scope) {
   return renderToStaticMarkup(
     createElement(ReceivingNominationView, {
       scope: candidate,
       state,
-      confirmed,
-      ready,
-      onConfirmChange: vi.fn(),
-      onSubmit: vi.fn(),
+      renderAction: (label: string) =>
+        createElement("button", { type: "button" }, label),
     }),
   );
 }
@@ -72,14 +65,11 @@ describe("unmounted receiving nomination form", () => {
     expect(html).not.toContain('name="password"');
     expect(html).not.toContain("Confirmar minha indicação");
   });
-  it("requires explicit self-indication and explains the pending verification boundary", () => {
+  it("offers one self-indication action and explains the pending verification boundary", () => {
     const html = render({ status: "idle", uncertain: false });
-    expect(html).toContain(
-      "Confirmo que estou me indicando como recebedor deste casamento",
-    );
+    // The click in the password dialog is the self-indication: no checkbox.
+    expect(html).not.toContain('type="checkbox"');
     expect(html).toContain("Confirmar minha indicação");
-    expect(html).toContain('method="post"');
-    expect(html).toContain("/api/v1/sites/wedding-a/receiving/nomination");
     expect(html).not.toMatch(
       /name="(reauthenticationToken|password|policyVersion|requestId)"/,
     );
@@ -87,31 +77,14 @@ describe("unmounted receiving nomination form", () => {
       /conta aprovada|banco aprovado|READY|consentimento|transferir/i,
     );
   });
-  it.each([
-    [false, true],
-    [true, false],
-  ])(
-    "keeps submit disabled without confirmation/hydration: %s/%s",
-    (confirmed, ready) => {
-      const html = render(
-        { status: "idle", uncertain: false },
-        scope,
-        confirmed,
-        ready,
-      );
-      expect(html).toMatch(
-        /<button[^>]*disabled[^>]*>Confirmar minha indicação/,
-      );
-    },
-  );
   it("does not expose a working nomination or password submit in initial SSR", () => {
     const html = renderToStaticMarkup(
       createElement(ReceivingNominationForm, { ...scope, guard }),
     );
     expect(html).toContain("Confirmar minha indicação");
-    expect(html).toContain("Confirme sua senha");
+    expect(html).not.toContain('name="password"');
     const buttons = html.match(/<button\b[^>]*>/g) ?? [];
-    expect(buttons.length).toBeGreaterThan(1);
+    expect(buttons.length).toBeGreaterThan(0);
     expect(buttons.every((button) => /disabled/.test(button))).toBe(true);
   });
   it.each([

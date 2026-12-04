@@ -32,6 +32,42 @@ describe("financial flow", () => {
     expect(flow.releasedGrossCents).toBe(1000);
     expect(flow.netForCoupleCents).toBe(53481);
   });
+  it("shows a fee Pagar.me kept on a failed withdrawal apart from what was withdrawn", () => {
+    // The only money that left: the fee of a failed transfer.
+    const flow = financialFlow({
+      ...overview,
+      withdrawnCents: 367,
+      keptWithdrawalFeeCents: 367,
+    });
+    expect(
+      flow.segments.map(({ id, label, cents }) => [id, label, cents]),
+    ).toEqual([
+      ["awaiting", "A liberar", 52600],
+      ["fees", "Taxas", 119],
+      ["withdrawn", "Já sacado", 0],
+      ["keptFee", "Tarifa de saque não devolvida", 367],
+      ["available", "Disponível para saque", 514],
+    ]);
+    // The same money as before, only named apart.
+    expect(flow.totalCents).toBe(
+      financialFlow({ ...overview, withdrawnCents: 367 }).totalCents,
+    );
+  });
+  it("keeps a transferred withdrawal and its fee in Já sacado beside a kept fee", () => {
+    const flow = financialFlow({
+      ...overview,
+      withdrawnCents: 3_367,
+      keptWithdrawalFeeCents: 367,
+    });
+    expect(
+      flow.segments
+        .filter(({ id }) => id === "withdrawn" || id === "keptFee")
+        .map(({ id, cents }) => [id, cents]),
+    ).toEqual([
+      ["withdrawn", 3_000],
+      ["keptFee", 367],
+    ]);
+  });
   it("adds pending withdrawals and refunds only when they exist", () => {
     const flow = financialFlow({
       ...overview,
@@ -291,31 +327,49 @@ describe("financial flow against the provider balance", () => {
     }
   });
 
-  it("splits the remainder into available and not yet released by Pagar.me (B)", () => {
+  it("splits the remainder into available and what is under review (B)", () => {
     const flow = financialFlow({ ...devGifts, availableCents: 16546 });
     expect(rows(flow)).toEqual([
       ["fees", "Taxas", 3828],
       ["withdrawn", "Já sacado", 0],
       ["available", "Disponível para saque", 16546],
-      ["providerPending", "Ainda não liberado pela Pagar.me", 28454],
+      ["providerPending", "Em conferência", 28454],
     ]);
     expect(flow.availableCents).toBe(16546);
     expect(flow.totalCents).toBe(48828);
     expect(sum(flow)).toBe(48828);
   });
 
-  it("shows the whole net as not yet released when the provider holds it all (C)", () => {
+  it("shows the whole net under review when the provider reports none of it (C)", () => {
     const flow = financialFlow(devGifts);
     expect(rows(flow)).toEqual([
       ["fees", "Taxas", 3828],
       ["withdrawn", "Já sacado", 0],
       ["available", "Disponível para saque", 0],
-      ["providerPending", "Ainda não liberado pela Pagar.me", 45000],
+      ["providerPending", "Em conferência", 45000],
     ]);
     expect(flow.availableCents).toBe(0);
     expect(flow.releasedGrossCents).toBe(48828);
     expect(flow.totalCents).toBe(48828);
     expect(sum(flow)).toBe(48828);
+  });
+
+  it("never shows a ledger gap as money Pagar.me will release", () => {
+    // demo-wedding, 2026-12-04: the ledger is 3 cents above the balance and
+    // no card is scheduled; the gap goes to operators, not to "A liberar".
+    const flow = financialFlow({
+      ...devGifts,
+      nominalReceivedCents: 3000,
+      netReceivedCents: 3000,
+      withdrawnCents: 367,
+      pendingCommitmentsCents: 1000,
+      availableCents: 1630,
+    });
+    expect(flow.toReleaseCents).toBe(0);
+    expect(rows(flow).slice(-2)).toEqual([
+      ["available", "Disponível para saque", 1630],
+      ["providerPending", "Em conferência", 3],
+    ]);
   });
 
   it("subtracts withdrawals, holds and refunds before splitting the remainder", () => {
