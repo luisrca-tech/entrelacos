@@ -442,7 +442,12 @@ export function FinancialReauthenticationView({
               autoComplete="current-password"
               required
               disabled={disabled}
-              aria-invalid={failed && dialog ? true : undefined}
+              aria-invalid={
+                current.status === "invalid_password" ||
+                current.status === "password_too_long"
+                  ? true
+                  : undefined
+              }
               aria-describedby={
                 [!quiet && `${id}-status`, (!dialog || summary) && `${id}-hint`]
                   .filter(Boolean)
