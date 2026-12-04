@@ -1,6 +1,6 @@
 import type { ReceivingReadiness, SiteAccess } from "@entrelacos/contracts";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Landmark, Percent, UserRound } from "lucide-react";
+import { ChevronRight, Percent, UserRound } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { ReceivingStatusCard } from "../features/receiving/ReceivingStatusCard";
 import { AdminButton } from "./AdminButton";
@@ -8,6 +8,7 @@ import { type FinanceLinks, FinanceSection } from "./FinanceSection";
 import { loadGiftsReadiness } from "./giftsReadiness";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
 import { ReceivingAccountSetup } from "./ReceivingAccountSetup";
+import { ReceivingBankAccount } from "./ReceivingBankAccount";
 import { ReceivingGuide } from "./ReceivingGuide";
 import type { ReceivingStepSection } from "./ReceivingSteps";
 import {
@@ -374,7 +375,12 @@ function ReadyReceiving({
       <ReadyReceivingHeader siteId={siteId} page={page} />
       {page === "overview" && statusCard}
       {page === "settings" ? (
-        <ReceivingSettings siteId={siteId} editable={canReview} />
+        <ReceivingSettings
+          siteId={siteId}
+          editable={canReview}
+          access={access}
+          sessionEpoch={sessionEpoch}
+        />
       ) : (
         (!platformOwner || !!access) && (
           <FinanceSection
@@ -393,22 +399,21 @@ function ReadyReceiving({
 function ReceivingSettings({
   siteId,
   editable,
+  access,
+  sessionEpoch,
 }: {
   siteId: string;
   editable: boolean;
+  access: SiteAccess | null;
+  sessionEpoch: number | null;
 }) {
   const items: {
-    page: "details" | "fees" | "holder";
+    page: "fees" | "holder";
     title: string;
     text: string;
     icon: ReactNode;
   }[] = [
-    {
-      page: "details",
-      title: "Dados do recebedor",
-      text: "CPF, endereço e conta bancária cadastrados na Pagar.me. Os saques vão para essa conta.",
-      icon: <Landmark className="size-[18px]" />,
-    },
+    // "Dados do recebedor" is shown read-only next to the bank account.
     {
       page: "fees",
       title: "Taxas",
@@ -424,6 +429,11 @@ function ReceivingSettings({
   ];
   return (
     <section aria-label="Configurações dos recebimentos" className="grid gap-3">
+      <ReceivingBankAccount
+        siteId={siteId}
+        access={access}
+        sessionEpoch={sessionEpoch}
+      />
       <ul className="m-0 grid list-none gap-3 p-0">
         {items.map((item) => (
           <li key={item.page}>

@@ -1729,3 +1729,92 @@ export const receivingAnticipationCheck = pgTable(
     ),
   ],
 );
+
+export const receivingBankAccountChangeSources = [
+  "HOLDER_REQUEST",
+  "PROVIDER_RECONCILE",
+] as const;
+export const receivingBankAccountChangeOutcomes = [
+  "CHANGED",
+  "RECONCILED",
+  "CONFIRMING",
+  "REJECTED",
+  "BLOCKED",
+  "DENIED",
+  "PLATFORM_ERROR",
+  "UNAVAILABLE",
+] as const;
+
+// Audit of every payout bank account change attempt and its outcome: who,
+// when, what happened, the bank code and only the last 2 account digits.
+// `HOLDER_REQUEST`: the holder asked for it in the panel.
+// `PROVIDER_RECONCILE`: Pagar.me already held another default account (a
+// change whose answer was lost, or one made outside the panel).
+// CHANGED and RECONCILED name the destination version they made current.
+export const receivingBankAccountChange = pgTable(
+  "receiving_bank_account_change",
+  {
+    ...scopedColumns(),
+    source: text("source").notNull(),
+    outcome: text("outcome").notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, {
+      onDelete: "restrict",
+    }),
+    bankCode: text("bank_code"),
+    accountLastDigits: text("account_last_digits"),
+    previousVersion: integer("previous_version"),
+    destinationVersion: integer("destination_version"),
+    previousMaskedDescriptor: text("previous_masked_descriptor"),
+    maskedDescriptor: text("masked_descriptor"),
+    providerStatus: integer("provider_status"),
+    errorCode: text("error_code"),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    index("receiving_bank_account_change_scope_idx").on(
+      table.siteId,
+      table.environment,
+      table.createdAt,
+    ),
+    uniqueIndex("receiving_bank_account_change_version_idx")
+      .on(
+        table.siteId,
+        table.accountId,
+        table.environment,
+        table.destinationVersion,
+      )
+      .where(sql`${table.destinationVersion} IS NOT NULL`),
+    accountForeignKey(table, "receiving_bank_account_change_account_fk"),
+    destinationForeignKey(
+      table,
+      "receiving_bank_account_change_destination_fk",
+    ),
+    check(
+      "receiving_bank_account_change_source_check",
+      sql`${table.source} IN ('HOLDER_REQUEST','PROVIDER_RECONCILE')`,
+    ),
+    check(
+      "receiving_bank_account_change_outcome_check",
+      sql`${table.outcome} IN ('CHANGED','RECONCILED','CONFIRMING','REJECTED','BLOCKED','DENIED','PLATFORM_ERROR','UNAVAILABLE')`,
+    ),
+    check(
+      "receiving_bank_account_change_actor_check",
+      sql`(${table.source} = 'HOLDER_REQUEST') = (${table.actorUserId} IS NOT NULL) AND (${table.source} = 'HOLDER_REQUEST' OR ${table.outcome} = 'RECONCILED')`,
+    ),
+    check(
+      "receiving_bank_account_change_version_check",
+      sql`(${table.outcome} IN ('CHANGED','RECONCILED')) = (${table.destinationVersion} IS NOT NULL AND ${table.maskedDescriptor} IS NOT NULL) AND (${table.destinationVersion} IS NULL OR ${table.destinationVersion} > 0) AND (${table.previousVersion} IS NULL OR ${table.previousVersion} > 0) AND (${table.destinationVersion} IS NULL OR ${table.previousVersion} IS NULL OR ${table.previousVersion} < ${table.destinationVersion})`,
+    ),
+    check(
+      "receiving_bank_account_change_digits_check",
+      sql`(${table.bankCode} IS NULL OR ${table.bankCode} ~ '^[0-9]{3}$') AND (${table.accountLastDigits} IS NULL OR ${table.accountLastDigits} ~ '^[0-9]{2}$')`,
+    ),
+    check(
+      "receiving_bank_account_change_mask_check",
+      sql`(${table.maskedDescriptor} IS NULL OR length(${table.maskedDescriptor}) BETWEEN 1 AND 120) AND (${table.previousMaskedDescriptor} IS NULL OR length(${table.previousMaskedDescriptor}) <= 120)`,
+    ),
+    check(
+      "receiving_bank_account_change_error_check",
+      sql`(${table.errorCode} IS NULL OR ${table.errorCode} ~ '^[A-Z0-9_]{1,64}$') AND (${table.providerStatus} IS NULL OR ${table.providerStatus} BETWEEN 100 AND 599)`,
+    ),
+  ],
+);

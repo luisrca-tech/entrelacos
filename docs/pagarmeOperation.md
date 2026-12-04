@@ -151,6 +151,59 @@ Recipient data is checked before Pagar.me is called: valid CPF check digits and 
 - A refunded or charged-back payment stops blocking withdrawals and the finance overview once its debit is in the ledger and the account ledger is not negative. If the couple already withdrew and the ledger is negative, withdrawals stay blocked until later gifts cover it, or until an operator settles the difference and resolves the `GIFT_REFUNDED` / `GIFT_CHARGEBACK` alert with a note (`resolved_at` set), which is the explicit write-off.
 - Open alerts: `SELECT * FROM financial_operator_alert WHERE resolved_at IS NULL ORDER BY created_at;`
 
+## Recipient bank account change
+
+The receiving holder changes the payout account on the settings page (`/sites/:siteId/receiving/settings#bank-account`). `GET /v1/sites/:siteId/receiving/bank-account` returns the masked account (bank code, branch, `•••• 45-6`, type, holder name) and the masked registration data shown under "Dados do recebedor" (name, `***.456.789-**`, email, `(21) *****-7568`, city/UF); the API never returns the full account number, CPF or phone. `POST` changes the account with `{ bankAccount, reauthenticationToken, confirmSameHolderDocument: true, confirmBankCheckDigit? }` and a fresh `CONFIGURE_RECEIVING` password proof.
+
+### What Pagar.me lets us edit
+
+| Field | Editable | Source |
+| --- | --- | --- |
+| Default bank account (bank, branch, account, digits, type) | Yes, `PATCH /recipients/{id}/default-bank-account` | [Pagar.me reference](https://docs.pagar.me/reference/atualizar-conta-bancária-do-recebedor-1); body shape from the official SDK source (`bank_account` + `payment_mode: "bank_transfer"`), not in the public reference index |
+| Bank account holder name, type and document | Not by the holder: copied from the recipient; Pagar.me requires the recipient's own CPF/CNPJ | Same reference |
+| Name, email, phone, address, income, occupation, birth date | No: `PUT /recipients/{id}` only fills empty `register_information` fields | Pagar.me API reference, "Editar recebedor" (`PUT /recipients/{id}`) |
+| CPF and recipient type | Never | Same reference |
+
+So "Dados do recebedor" is read-only, with the support WhatsApp link for corrections.
+
+### Flow
+
+- Provider call: `PATCH /recipients/{id}/default-bank-account` with `{ bank_account: { holder_name, holder_type, holder_document, bank, branch_number, branch_check_digit?, account_number, account_check_digit, type }, payment_mode: "bank_transfer" }` and `Idempotency-Key = recipient-bank-account:<accountId>:<changeId>`. The API reads the recipient first and copies holder name, type and document from it; a recipient whose current account holder differs from its document is refused before the PATCH. The route needs the IP allow list, so live works only from Railway.
+- Only the receiving holder may change it (`403 RECIPIENT_REQUIRED` otherwise); the platform owner cannot.
+- Our rule, because Pagar.me does not document the effect on transfers in flight: the change is refused with `409 BANK_ACCOUNT_CHANGE_BLOCKED` while any withdrawal intent holds balance or is not final, a withdrawal operation is not final, a reviewed withdrawal request is still open, or a `WITHDRAWAL_UNRESOLVED` alert is open. The check runs under the same site row lock the withdrawal dispatch guard holds through its POST, and the PATCH is sent while that lock is held.
+- On `200`, one transaction demotes the current `receiving_destination` (never otherwise changed), inserts the next version as current with `bank_reference` = the new `default_bank_account.id`, the `Conta **** 1234` mask and `bank_state = PENDING` (as at recipient creation), and writes the `CHANGED` audit row. The recipient is then observed again so the new version gets its verification evidence and readiness returns. Withdrawals reviewed against the old version are refused by the dispatch guard.
+- Errors: `400`/`412`/`422` → `422 BANK_ACCOUNT_CHANGE_REJECTED` with the redacted provider reason; `401`/`403`/`404` → `502 BANK_ACCOUNT_CHANGE_PLATFORM_ERROR` (key, allow list or recipient: support only). `409`, `429`, `5xx`, timeouts, an unreadable answer or a failed local write after a `200` are an unknown outcome: the PATCH is never repeated; the API reads `GET /recipients/{id}` and records the account Pagar.me holds when it differs (attributed to the holder when bank and last digits match the typed account), otherwise answers `202 CONFIRMING`. The admin then reads the account again and says "verificando" until it sees the new account; it says "Nada foi alterado" only for answers that prove it (any `4xx`, `502`, and the `503` codes of steps before the PATCH), and keeps "Editar conta bancária" disabled while the outcome is unknown, until a check asked by the holder reads the previous account back unchanged. `CHANGED` is answered only for the account the holder sent; any other account a read shows is recorded but the change stays `CONFIRMING`. A failure while reading the recipient before the PATCH, or a holder mismatch found there, is reported by the client as not sent: `502 BANK_ACCOUNT_CHANGE_PLATFORM_ERROR` when only support can fix it (401/403/404, a current account under another document, a recipient answer in an unexpected shape), otherwise `503 BANK_ACCOUNT_CHANGE_UNAVAILABLE`. A letter account check digit (X) is sent to Pagar.me as `0`, so the masks this flow produces stay digits only. Registration still sends the digit as typed (follow-up).
+- Every read of the bank account section runs the same reconciliation, so a change whose answer was lost, or one made in the Pagar.me dashboard, converges as a `RECONCILED` audit row. An account under another holder document is never adopted (`receiving.bank_account_change.holder_mismatch`, level error).
+
+### Audit
+
+`receiving_bank_account_change` records every attempt and its result: actor, site, time, outcome (`CHANGED`, `RECONCILED`, `CONFIRMING`, `REJECTED`, `BLOCKED`, `DENIED`, `PLATFORM_ERROR`, `UNAVAILABLE`), bank code and the last 2 account digits, provider status or error code, and, when a destination version was created, the previous/new versions and their `Conta **** 1234` masks (the same masks `receiving_destination` already stores). Never the full account number. Failed-attempt rows are best effort and never block the answer.
+
+### Bank account rules
+
+`packages/contracts/src/bankAccountRules.ts` (no runtime dependency) checks the account before it is sent, in the registration form, the change form and the API contract (`400 VALIDATION_ERROR` with `fields: [{ field, code }]`). Letter check digits (X, P) are typed as `0`, as Pagar.me expects.
+
+| Bank | Rule | Result |
+| --- | --- | --- |
+| 001 Banco do Brasil | Branch 4 + DV (mod 11, weights 5–2; 10 → X, 11 → 0); account up to 8 + DV (mod 11, weights 9–2) | Blocking |
+| 237 Bradesco | Branch 4 + DV (10 → P); account 7 + DV (weights 2,7,6,5,4,3,2; remainder 1 → P) | Blocking |
+| 341 Itaú | Branch 4, no DV; account 5 + DV (mod 10 over branch + account) | Blocking |
+| 033 Santander, 041 Banrisul | Account DV per the bank's published weights | Blocking |
+| 104 Caixa | Operation (3) + account (8) + DV | Blocking |
+| 104 Caixa NSGD (12 digits), `1288` + 9 | DV checked where known | Warning only |
+| 260 Nubank | Branch `0001`; account DV per Verhoeff | Mismatch needs "Conferi no app do banco" (`confirmBankCheckDigit: true`) |
+| Others | Format only (branch up to 4 + optional DV, account up to 13 + DV) | Blocking on format |
+
+Test vectors live in `bankAccountRules.test.ts`, cross-checked against `@brazilian-utils/brazilian-utils` (dev dependency only). The Nubank and Caixa NSGD algorithms are inferred, not published by the banks: that is why they never block.
+
+### Not relied on
+
+Not documented by Pagar.me: a KYC re-check after the change and the effect on pending transfers. The `recipient.updated` and `bank_account.updated` webhooks exist but are not consumed yet; the read-time reconciliation covers them.
+
+### Migration
+
+`0036_receiving_bank_account_change` adds the audit table. It must be applied manually on Neon (`bun run db:migrate`) before deploying this change.
+
 ## Database migrations
 
 Apply schema changes only with `bun run db:migrate`, never `drizzle-kit push`. Migration 0031 adds the Pagar.me withdrawal-observation check as `NOT VALID` so rows written before the switch keep their identifiers; Drizzle cannot express `NOT VALID`, and a push would try to validate it against those rows.

@@ -379,6 +379,7 @@ export function createReceivingAccountSetupController(
     async submit(
       account: unknown,
       confirmed: boolean,
+      checkDigitConfirmed = false,
     ): Promise<ReceivingSetupSubmitOutcome> {
       if (!confirmed || owner.isSuspended?.() || !(await guard.validate()))
         return "skipped";
@@ -420,6 +421,7 @@ export function createReceivingAccountSetupController(
                 confirmHolder: true,
                 consentToProvider: true,
                 declareHolderIdentity: true,
+                ...(checkDigitConfirmed ? { confirmBankCheckDigit: true } : {}),
               },
             },
           ),
@@ -780,10 +782,13 @@ export function ReceivingAccountSetup(
         const data = new FormData(target);
         const account = normalizeSetupAccount(Object.fromEntries(data));
         const confirmed = data.get("consent") === "on";
+        const checkDigitConfirmed = data.get("confirmBankCheckDigit") === "on";
         // The typed data is cleared only once the registration is stored.
-        void controller.current?.submit(account, confirmed).then((outcome) => {
-          if (outcome === "stored") target.reset();
-        });
+        void controller.current
+          ?.submit(account, confirmed, checkDigitConfirmed)
+          .then((outcome) => {
+            if (outcome === "stored") target.reset();
+          });
       }}
     />
   );

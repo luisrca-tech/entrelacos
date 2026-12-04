@@ -33,7 +33,8 @@ const PLATFORM_PERMISSION = /action_forbidden/i;
 /** The bound of a provider message the API already applies (#89). */
 const PROVIDER_DETAIL_LIMIT = 240;
 
-// Pagar.me field paths (POST /recipients) and the form input they come from.
+// Pagar.me field paths (POST /recipients, and `bank_account.*` of PATCH
+// /recipients/{id}/default-bank-account) and the form input they come from.
 const fieldPaths: [RegExp, ReceivingFormField][] = [
   [/^register_information\.name$/, "name"],
   [/^register_information\.email$/, "email"],
@@ -50,12 +51,13 @@ const fieldPaths: [RegExp, ReceivingFormField][] = [
   [/^register_information\.address\.city$/, "city"],
   [/^register_information\.address\.state$/, "state"],
   [/^register_information\.address\.reference_point$/, "referencePoint"],
-  [/^default_bank_account\.bank$/, "bank"],
-  [/^default_bank_account\.branch_(?:number|check_digit)$/, "branch"],
-  [/^default_bank_account\.account_(?:number|check_digit)$/, "account"],
-  [/^default_bank_account\.type$/, "accountType"],
-  [/^default_bank_account\.holder_name$/, "holderName"],
-  [/^default_bank_account\.holder_(?:document|type)$/, "cpf"],
+  [/^(?:default_)?bank_account\.bank$/, "bank"],
+  [/^(?:default_)?bank_account\.branch_(?:number|check_digit)$/, "branch"],
+  [/^(?:default_)?bank_account\.account_number$/, "accountNumber"],
+  [/^(?:default_)?bank_account\.account_check_digit$/, "accountCheckDigit"],
+  [/^(?:default_)?bank_account\.type$/, "accountType"],
+  [/^(?:default_)?bank_account\.holder_name$/, "holderName"],
+  [/^(?:default_)?bank_account\.holder_(?:document|type)$/, "cpf"],
 ];
 
 // Known Pagar.me messages (English, values already redacted by the API),
@@ -92,7 +94,7 @@ const knownMessages: [RegExp, ReceivingFormField | null, string][] = [
   [/e-?mail/i, "email", "confira o endereço de e-mail."],
   [
     /\baccount\b/i,
-    "account",
+    "accountNumber",
     "confira o número da conta e o dígito, como aparecem no app do banco.",
   ],
   [

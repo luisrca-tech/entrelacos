@@ -58,8 +58,8 @@ describe("Pagar.me refusal in pt-BR", () => {
     ],
     [
       "Account [valor] at branch [valor] is invalid",
-      "account",
-      "Conta com dígito: confira o número da conta e o dígito, como aparecem no app do banco.",
+      "accountNumber",
+      "Conta: confira o número da conta e o dígito, como aparecem no app do banco.",
     ],
     [
       "The email field is not a valid e-mail address.",
@@ -130,6 +130,21 @@ describe("Pagar.me refusal in pt-BR", () => {
       fields: [],
       formFields: ["holderName"],
     });
+  });
+
+  it("points a refused account check digit at the digit input", () => {
+    const refusal = readProviderRejection(
+      problem({
+        message: "The request is invalid.",
+        fields: [
+          {
+            field: "bank_account.account_check_digit",
+            messages: ["The account_check_digit field is invalid."],
+          },
+        ],
+      }),
+    );
+    expect(refusal?.formFields).toEqual(["accountCheckDigit"]);
   });
 
   it("tells the couple a platform permission (action_forbidden) is not their data", () => {

@@ -4,9 +4,9 @@ import {
   accountFieldErrors,
   incomeToCents,
   normalizeSetupAccount,
-  parseAccount,
   parseBranch,
   parseIncome,
+  unconfirmedBankCheckDigit,
 } from "./receivingSetupForm";
 
 describe("receiving setup form", () => {
@@ -28,7 +28,8 @@ describe("receiving setup form", () => {
     referencePoint: "Perto do metrô",
     bank: "341",
     branch: "1234",
-    account: "12.345-x",
+    accountNumber: "12.345",
+    accountCheckDigit: "1",
     accountType: "checking",
     holderName: " Ana  Souza ",
   };
@@ -56,7 +57,7 @@ describe("receiving setup form", () => {
         bank: "341",
         branchNumber: "1234",
         accountNumber: "12345",
-        accountCheckDigit: "X",
+        accountCheckDigit: "1",
         holderName: "Ana  Souza",
         type: "checking",
       },
@@ -121,38 +122,14 @@ describe("receiving setup form", () => {
     expect(parseBranch("")).toBeNull();
   });
 
-  it("takes the last account character as the check digit", () => {
-    expect(parseAccount("12345-6")).toEqual({
-      accountNumber: "12345",
-      accountCheckDigit: "6",
-    });
-    expect(parseAccount("123456")).toEqual({
-      accountNumber: "12345",
-      accountCheckDigit: "6",
-    });
-    expect(parseAccount("12345-X")?.accountCheckDigit).toBe("X");
-    expect(parseAccount("12345x")).toEqual({
-      accountNumber: "12345",
-      accountCheckDigit: "X",
-    });
-    expect(parseAccount(" 12345 - 6 ")).toEqual({
-      accountNumber: "12345",
-      accountCheckDigit: "6",
-    });
-    expect(parseAccount("")).toBeNull();
-    expect(parseAccount("6")).toBeNull();
-    expect(parseAccount("12a45-6")).toBeNull();
-    expect(parseAccount("12345-")).toBeNull();
-    expect(parseAccount("1234-56")).toBeNull();
-  });
-
   it("rejects invalid branch and account input through the contract", () => {
     for (const values of [
       { branch: "12-34-5" },
       { branch: "" },
-      { account: "" },
-      { account: "6" },
-      { account: "12a45-6" },
+      { accountNumber: "" },
+      { accountCheckDigit: "" },
+      { accountNumber: "12a45" },
+      { accountCheckDigit: "12" },
     ])
       expect(
         receivingSetupAccountSchema.safeParse(
@@ -209,12 +186,58 @@ describe("receiving setup form", () => {
       }),
     );
     expect(parsed.success).toBe(false);
-    expect(accountFieldErrors(parsed.error?.issues ?? [])).toEqual({
+    expect(accountFieldErrors(parsed.error?.issues ?? [], "341")).toEqual({
       holderName:
         "Nome do titular da conta: use de 2 a 29 caracteres, só letras, espaços, apóstrofo ou hífen, como aparece no banco.",
       zipCode: "CEP: informe os 8 números do CEP.",
-      branch:
-        "Agência: use até 4 números; o dígito, se houver, vai depois do hífen.",
+      // Itaú's rule says more than the generic hint.
+      branch: "Agência: use os 4 números da agência.",
     });
+  });
+
+  it("reads the account and its digit from separate inputs, keeping an X digit", () => {
+    expect(
+      normalizeSetupAccount({
+        ...masked,
+        bank: "001",
+        branch: "1584-9",
+        accountNumber: " 0021.0169 ",
+        accountCheckDigit: "x",
+      }).bankAccount,
+    ).toMatchObject({ accountNumber: "00210169", accountCheckDigit: "X" });
+  });
+
+  it("names the bank rule that refused an input, for the bank typed", () => {
+    const checked = receivingSetupAccountSchema.safeParse(
+      normalizeSetupAccount({ ...masked, accountCheckDigit: "7" }),
+    );
+    expect(checked.success).toBe(false);
+    expect(accountFieldErrors(checked.error?.issues ?? [], "341")).toEqual({
+      accountCheckDigit:
+        "O dígito da conta não confere com a agência e a conta. No Itaú o dígito depende da agência: confira as duas no app do banco.",
+    });
+  });
+});
+
+describe("unconfirmedBankCheckDigit", () => {
+  const nubank = {
+    bank: "260",
+    branchNumber: "0001",
+    accountNumber: "5216125",
+    accountCheckDigit: "1",
+  };
+  it("asks for the holder's check when the Nubank digit does not match", () => {
+    expect(unconfirmedBankCheckDigit(nubank, false)).toEqual({
+      accountCheckDigit:
+        "Marque “Conferi no app do banco” depois de conferir o dígito.",
+    });
+  });
+  it("accepts the digit once the holder checked it in the bank app", () => {
+    expect(unconfirmedBankCheckDigit(nubank, true)).toEqual({});
+  });
+  it("asks nothing for a digit that matches", () => {
+    expect(
+      unconfirmedBankCheckDigit({ ...nubank, accountCheckDigit: "0" }, false),
+    ).toEqual({});
   });
 });

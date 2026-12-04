@@ -58,7 +58,8 @@ const values: Record<string, string> = {
   accountType: "checking",
   bank: "341",
   branch: "1234",
-  account: "12345-6",
+  accountNumber: "12345",
+  accountCheckDigit: "1",
   holderName: "FIXTURE HOLDER",
 };
 let root: Root;

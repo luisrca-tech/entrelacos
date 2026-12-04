@@ -28,7 +28,16 @@ import {
 } from "react";
 import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
-import { brazilianBanks, otherBankValue } from "./brazilianBanks";
+import {
+  bankAccountHints,
+  bankRuleMessage,
+  liveBankAccountIssues,
+} from "./bankAccountHints";
+import {
+  brazilianBanks,
+  normalizeBankCode,
+  otherBankValue,
+} from "./brazilianBanks";
 import {
   FinancialReauthenticationForm,
   type FinancialReauthenticationHandle,
@@ -54,8 +63,8 @@ import {
 import {
   accountFieldErrors,
   normalizeSetupAccount,
-  parseAccount,
   type ReceivingFormField,
+  unconfirmedBankCheckDigit,
 } from "./receivingSetupForm";
 import {
   deriveReceivingTasks,
@@ -792,14 +801,25 @@ const branchField: DetailFieldSpec = {
   title: "Até 4 números; dígito opcional depois do hífen, como 1234-5.",
 };
 
-const accountField: DetailFieldSpec = {
-  name: "account",
-  label: "Conta com dígito",
+const accountNumberField: DetailFieldSpec = {
+  name: "accountNumber",
+  label: "Conta",
   type: "text",
-  placeholder: "12345-6",
+  placeholder: "12345",
+  inputMode: "numeric",
   maxLength: 20,
-  pattern: "[\\s.]*\\d[\\d\\s.]*-?[\\s.]*[0-9Xx][\\s.]*",
-  title: "Número da conta seguido do dígito, como 12345-6.",
+  pattern: "[\\s.\\-]*\\d[\\d\\s.\\-]*",
+  title: "Só o número da conta, sem o dígito.",
+};
+
+const accountCheckDigitField: DetailFieldSpec = {
+  name: "accountCheckDigit",
+  label: "Dígito",
+  type: "text",
+  placeholder: "0",
+  maxLength: 1,
+  pattern: "[0-9Xx]",
+  title: "O dígito da conta: 1 número; se for X, digite 0.",
 };
 
 const holderNameField: DetailFieldSpec = {
@@ -982,27 +1002,59 @@ function DetailField({
 }
 
 // Banco, tipo, agência e conta. The admin normalizer splits branch and
-// account check digits into the unchanged contract fields.
-function BankAccountFields({
+// account check digits into the unchanged contract fields. Without
+// `holderName` (a bank account change) the holder input is left out: the API
+// keeps the recipient's own holder.
+export function BankAccountFields({
   id,
   busy,
   reentry = false,
   errors,
   holderName,
+  bankHint = "A conta precisa estar no CPF informado acima; os saques vão para ela.",
 }: {
   id: string;
   busy: boolean;
   reentry?: boolean;
   errors: Partial<Record<ReceivingFormField, string>>;
-  holderName: {
+  holderName?: {
     value: string;
     onChange: (value: string) => void;
     reentry: boolean;
   };
+  /** Under the bank select; null leaves it out. */
+  bankHint?: string | null;
 }) {
-  const [otherBank, setOtherBank] = useState(false);
-  const [account, setAccount] = useState("");
-  const parsedAccount = parseAccount(account);
+  const [bank, setBank] = useState("");
+  const [bankCode, setBankCode] = useState("");
+  const [branch, setBranch] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [accountCheckDigit, setAccountCheckDigit] = useState("");
+  const otherBank = bank === otherBankValue;
+  const code = normalizeBankCode(otherBank ? bankCode : bank);
+  const hints = bankAccountHints(code);
+  // The bank's own rule on what is typed; blocking errors also return on
+  // submit, so they are shown here only as the holder types.
+  const live = liveBankAccountIssues({
+    bank: code,
+    branch,
+    accountNumber,
+    accountCheckDigit,
+  });
+  const liveError = (field: "branch" | "account" | "accountCheckDigit") => {
+    const issue = live.find(
+      (item) =>
+        item.level === "error" &&
+        (field === "branch"
+          ? item.field === "branchNumber" || item.field === "branchCheckDigit"
+          : field === "account"
+            ? item.field === "accountNumber"
+            : item.field === "accountCheckDigit"),
+    );
+    return issue ? bankRuleMessage(issue.code, code) : undefined;
+  };
+  const confirm = live.find((item) => item.level === "confirm");
+  const warning = live.find((item) => item.level === "warning");
   const bankHintId = `${id}-bank-hint`;
   const marked = reentry ? "" : undefined;
   return (
@@ -1021,32 +1073,36 @@ function BankAccountFields({
           disabled={busy}
           aria-invalid={errors.bank ? true : undefined}
           aria-describedby={
-            errors.bank ? `${bankHintId} ${id}-bank-error` : bankHintId
+            [
+              bankHint ? bankHintId : null,
+              errors.bank ? `${id}-bank-error` : null,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
-          onChange={(event) =>
-            setOtherBank(event.currentTarget.value === otherBankValue)
-          }
+          onChange={(event) => setBank(event.currentTarget.value)}
           className={`${receivingField} ${invalidField}`}
         >
           <option value="">Selecione o banco</option>
-          {brazilianBanks.map((bank) => (
-            <option key={bank.code} value={bank.code}>
-              {bank.label}
+          {brazilianBanks.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label}
             </option>
           ))}
           <option value={otherBankValue}>Outro banco</option>
         </select>
-        <FieldHint
-          id={id}
-          name="bank"
-          hint="A conta precisa estar no CPF informado acima; os saques vão para ela."
-        />
+        <FieldHint id={id} name="bank" hint={bankHint ?? undefined} />
         <FieldError id={id} name="bank" error={errors.bank} />
         {reentry && <ReentryNote />}
         {otherBank && (
           <div className="mt-2 grid gap-1.5">
             <FieldLabel id={id} field={bankCodeField} />
-            <DetailFieldInput id={id} field={bankCodeField} busy={busy} />
+            <DetailFieldInput
+              id={id}
+              field={bankCodeField}
+              busy={busy}
+              onChange={setBankCode}
+            />
             <FieldHint id={id} name="bankCode" hint={bankCodeField.hint} />
           </div>
         )}
@@ -1060,41 +1116,94 @@ function BankAccountFields({
       />
       <DetailField
         id={id}
-        field={branchField}
+        field={{ ...branchField, hint: hints.branch }}
         busy={busy}
         reentry={reentry}
-        error={errors.branch}
+        onChange={setBranch}
+        error={errors.branch ?? liveError("branch")}
       />
-      <div data-reentry={marked} className="grid min-w-0 content-start gap-1.5">
-        <FieldLabel id={id} field={accountField} />
+      <div
+        data-reentry={marked}
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)_6.5rem] content-start gap-x-3 gap-y-1.5"
+      >
+        <FieldLabel id={id} field={accountNumberField} />
+        <FieldLabel id={id} field={accountCheckDigitField} />
         <DetailFieldInput
           id={id}
-          field={accountField}
+          field={accountNumberField}
           busy={busy}
-          onChange={setAccount}
-          describedBy={`${id}-account-hint`}
-          error={errors.account}
+          onChange={setAccountNumber}
+          describedBy={`${id}-accountNumber-hint`}
+          error={errors.accountNumber ?? liveError("account")}
+        />
+        <DetailFieldInput
+          id={id}
+          field={accountCheckDigitField}
+          busy={busy}
+          onChange={setAccountCheckDigit}
+          describedBy={`${id}-accountCheckDigit-hint`}
+          error={errors.accountCheckDigit ?? liveError("accountCheckDigit")}
         />
         <p
-          id={`${id}-account-hint`}
-          aria-live="polite"
-          className="m-0 min-h-[1.12rem] text-[0.8rem] leading-[1.4] text-admin-text-secondary"
+          id={`${id}-accountNumber-hint`}
+          className="m-0 text-[0.8rem] leading-[1.4] text-admin-text-secondary"
         >
-          {parsedAccount &&
-            `Conta ${parsedAccount.accountNumber}, dígito ${parsedAccount.accountCheckDigit}`}
+          {hints.account}
         </p>
-        <FieldError id={id} name="account" error={errors.account} />
+        <p
+          id={`${id}-accountCheckDigit-hint`}
+          className="m-0 text-[0.8rem] leading-[1.4] text-admin-text-secondary"
+        >
+          {hints.checkDigit}
+        </p>
+        <div aria-live="polite" className="col-span-2 grid gap-1.5">
+          <FieldError
+            id={id}
+            name="accountNumber"
+            error={errors.accountNumber ?? liveError("account")}
+          />
+          <FieldError
+            id={id}
+            name="accountCheckDigit"
+            error={errors.accountCheckDigit ?? liveError("accountCheckDigit")}
+          />
+          {warning && (
+            <p className="m-0 text-[0.8rem] font-bold leading-[1.4] text-admin-pending-text">
+              {bankRuleMessage(warning.code, code)}
+            </p>
+          )}
+          {confirm && (
+            <div className="grid gap-2 rounded-[10px] bg-admin-pending-subtle px-3 py-2.5">
+              <p className="m-0 text-[0.8rem] font-bold leading-[1.4] text-admin-pending-text">
+                {bankRuleMessage(confirm.code, code)}
+              </p>
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-admin-text">
+                <input
+                  // A check is for the account and digit it was given.
+                  key={`${accountNumber}-${accountCheckDigit}`}
+                  type="checkbox"
+                  name="confirmBankCheckDigit"
+                  disabled={busy}
+                  className="size-4 shrink-0 accent-admin-accent"
+                />
+                Conferi no app do banco
+              </label>
+            </div>
+          )}
+        </div>
         {reentry && <ReentryNote />}
       </div>
-      <DetailField
-        id={id}
-        field={holderNameField}
-        busy={busy}
-        reentry={holderName.reentry}
-        value={holderName.value}
-        onChange={holderName.onChange}
-        error={errors.holderName}
-      />
+      {holderName && (
+        <DetailField
+          id={id}
+          field={holderNameField}
+          busy={busy}
+          reentry={holderName.reentry}
+          value={holderName.value}
+          onChange={holderName.onChange}
+          error={errors.holderName}
+        />
+      )}
     </>
   );
 }
@@ -1313,14 +1422,18 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
             ref={context.form}
             onSubmit={(event) => {
               // The contract that the API applies, checked before sending.
-              const checked = receivingSetupAccountSchema.safeParse(
-                normalizeSetupAccount(
-                  Object.fromEntries(new FormData(event.currentTarget)),
-                ),
-              );
+              const data = new FormData(event.currentTarget);
+              const account = normalizeSetupAccount(Object.fromEntries(data));
+              const checked = receivingSetupAccountSchema.safeParse(account);
               const found = checked.success
-                ? {}
-                : accountFieldErrors(checked.error.issues);
+                ? unconfirmedBankCheckDigit(
+                    checked.data.bankAccount,
+                    data.get("confirmBankCheckDigit") === "on",
+                  )
+                : accountFieldErrors(
+                    checked.error.issues,
+                    account.bankAccount.bank,
+                  );
               setInputErrors(found);
               const first = Object.keys(found)[0];
               if (first) {

@@ -80,6 +80,7 @@ export type ApiOptions = GiftPaymentsHttpOptions &
     receivingNomination?: ReceivingNominationService;
     receivingSetup?: ReceivingSetupService;
     receivingVerification?: ReceivingSetupHttpOptions["receivingVerification"];
+    receivingBankAccount?: ReceivingSetupHttpOptions["receivingBankAccount"];
     giftMediaAuth?: GiftMediaHttpOptions["auth"];
     giftPaymentHistory?: GiftPaymentHistoryHttpOptions["giftPaymentHistory"];
     previewPricing?: (siteId: string, input: unknown) => Promise<unknown>;
@@ -166,6 +167,8 @@ export function createApp(
       ["POST", "/v1/sites/:siteId/receiving/setup/reconcile"],
       ["POST", "/v1/sites/:siteId/receiving/holder"],
       ["POST", "/v1/sites/:siteId/receiving/incoming-verification"],
+      ["GET", "/v1/sites/:siteId/receiving/bank-account"],
+      ["POST", "/v1/sites/:siteId/receiving/bank-account"],
     ]) {
       app.on(method, path, (context) =>
         receivingSetupRouter.fetch(context.req.raw),
