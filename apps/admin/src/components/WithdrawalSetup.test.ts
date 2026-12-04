@@ -4254,7 +4254,7 @@ describe("actual React withdrawal DOM", () => {
       ).toContain("Prévia expirada");
       expect(
         [...second.node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Encerrar solicitação",
+          (button) => button.textContent === "Encerrar e consultar nova prévia",
         )?.disabled,
       ).toBe(false);
       expect(f.request.mock.calls.every(([, options]) => !options)).toBe(true);
@@ -4332,6 +4332,32 @@ describe("actual React withdrawal DOM", () => {
     expect(f.request).toHaveBeenCalledTimes(count);
     f.cleanup();
   });
+  it("stops showing an expired preview's terms and asks for a fresh preview", async () => {
+    const value = open();
+    value.preview.feeSemantics = "MAXIMUM";
+    const f = await fixture(openContext(value));
+    f.setRequest(value);
+    try {
+      const { node } = await mount(f);
+      expect(node.textContent).toContain("Débito máximo aprovado");
+      expect(node.textContent).toContain("Banco **** 1234");
+      await act(async () => vi.advanceTimersByTimeAsync(60000));
+      // The approved debit, fee, net and destination no longer read as valid.
+      expect(node.textContent).not.toContain("Débito máximo aprovado");
+      expect(node.textContent).not.toContain("Taxa máxima");
+      expect(node.textContent).not.toContain("Banco **** 1234");
+      expect(node.textContent).toContain(
+        "Os valores desta prévia não valem mais.",
+      );
+      expect(
+        [...node.querySelectorAll("button")].some(
+          (button) => button.textContent === "Encerrar e consultar nova prévia",
+        ),
+      ).toBe(true);
+    } finally {
+      f.cleanup();
+    }
+  });
   it("explicitly seals an expired preview without password, monetary terms or confirmation POST", async () => {
     const success = vi.spyOn(toast, "success");
     const changed = vi.fn();
@@ -4376,7 +4402,7 @@ describe("actual React withdrawal DOM", () => {
     await act(async () => {
       required(
         [...node.querySelectorAll("button")].find(
-          (value) => value.textContent === "Encerrar solicitação",
+          (value) => value.textContent === "Encerrar e consultar nova prévia",
         ),
       ).click();
     });

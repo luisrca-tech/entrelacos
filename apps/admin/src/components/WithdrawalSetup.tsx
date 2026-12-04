@@ -8,13 +8,7 @@ import {
   type WithdrawalRequestStatus,
 } from "@entrelacos/contracts";
 import { showSandboxNotice, toast } from "@entrelacos/ui";
-import {
-  type FormEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../lib/apiClient";
 import {
   FinancialReauthenticationForm,
@@ -54,6 +48,7 @@ import {
   writeWithdrawalMarker,
 } from "./withdrawalClient";
 import { isActionableWithdrawalRequest } from "./withdrawalPresentation";
+import { useObservedNow } from "./withdrawalPreviewClock";
 
 export type WithdrawalSetupScope = {
   siteId: string;
@@ -1950,9 +1945,18 @@ function WithdrawalSetupView({
 }) {
   const [amount, setAmount] = useState("");
   const [formOpen, setFormOpen] = useState(!layout.collapsible);
+  const deadline =
+    state.request?.state === "OPEN"
+      ? Date.parse(state.request.preview.expiresAt)
+      : null;
+  const observedNow = useObservedNow(deadline, ports?.now ?? Date.now);
+  // An expired OPEN preview no longer holds its terms: they are hidden.
+  const expiredPreview = deadline !== null && observedNow >= deadline;
   const preview =
     state.request?.state === "OPEN"
-      ? state.request.preview
+      ? expiredPreview
+        ? null
+        : state.request.preview
       : state.request?.state === "EXISTING"
         ? state.request.preview
         : null;
@@ -2361,19 +2365,7 @@ function WithdrawalActions({
   const request = state.request;
   const deadline =
     request?.state === "OPEN" ? Date.parse(request.preview.expiresAt) : null;
-  const now = ports?.now ?? Date.now;
-  const [observedNow, setObservedNow] = useState(() => now());
-  useEffect(() => {
-    if (deadline === null) return;
-    setObservedNow(now());
-    if (now() >= deadline) return;
-    const interval = setInterval(() => {
-      const time = now();
-      setObservedNow(time);
-      if (time >= deadline) clearInterval(interval);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [deadline, now]);
+  const observedNow = useObservedNow(deadline, ports?.now ?? Date.now);
   if (!request) return null;
   const action: Action =
     request.state === "OPEN" ? "CONFIRM_NEW" : "RECOVER_EXISTING";
@@ -2407,7 +2399,7 @@ function WithdrawalActions({
           role="status"
           className="m-0 text-sm font-semibold text-admin-danger-text"
         >
-          Prévia expirada. Encerre a solicitação para consultar uma nova prévia.
+          Prévia expirada. Os valores desta prévia não valem mais.
         </p>
       )}
       {request.state === "EXISTING" && (
@@ -2479,7 +2471,11 @@ function WithdrawalActions({
             disabled={state.busy}
             onClick={() => void controller.act("SEAL", () => null, false)}
           >
-            {state.busy ? "Encerrando…" : "Encerrar solicitação"}
+            {state.busy
+              ? "Encerrando…"
+              : expired
+                ? "Encerrar e consultar nova prévia"
+                : "Encerrar solicitação"}
           </button>
         </div>
       )}
