@@ -37,6 +37,7 @@ describe("home intro browser lifecycle", () => {
     document.body.innerHTML = "";
     document.documentElement.style.overflow = "";
     delete document.documentElement.dataset.templateIntroComplete;
+    delete document.documentElement.dataset.templateIntroPreload;
   });
 
   function setup({
@@ -45,7 +46,10 @@ describe("home intro browser lifecycle", () => {
     video = false,
     heroTop = 0,
     restoring = false,
+    preloaded = false,
   } = {}) {
+    if (preloaded)
+      document.documentElement.dataset.templateIntroPreload = "true";
     const timeline = buildIntroTimeline(6);
     document.body.innerHTML = `<header data-template-navigation></header><main><div data-template-home-intro data-split-at="${timeline.splitAt}" data-reveal-at="${timeline.revealAt}" data-fullscreen-at="${timeline.fullscreenAt}" data-fade-at="${timeline.fadeAt}" data-complete-at="${timeline.completeAt}">${Array.from({ length: 6 }, () => "<img data-template-intro-frame>").join("")}</div><section data-template-hero-intro data-template-has-intro="true"><div data-template-hero-media>${video ? "<video data-template-hero-video></video>" : ""}</div><div data-template-hero-copy></div></section></main>`;
     document.documentElement.style.overflow = "clip";
@@ -98,7 +102,7 @@ describe("home intro browser lifecycle", () => {
       OVERLAY_FADE_MS,
       shouldExpandIntroIntoHero,
     );
-    if (!restoring) vi.advanceTimersByTime(16);
+    if (!restoring || preloaded) vi.advanceTimersByTime(16);
     return {
       intro,
       hero,
@@ -137,6 +141,29 @@ describe("home intro browser lifecycle", () => {
     expect(intro.isConnected).toBe(false);
     expect(intro.dataset.templateIntroPhase).toBeUndefined();
     expect(document.body.style.overflow).toBe("auto");
+  });
+
+  it("starts a preloaded intro before the page load event", async () => {
+    const { intro } = setup({ restoring: true, preloaded: true });
+    expect(intro.dataset.templateIntroActive).toBe("true");
+    expect(document.body.style.overflow).toBe("hidden");
+    await vi.advanceTimersByTimeAsync(5050);
+    expect(intro.isConnected).toBe(false);
+    expect(
+      document.documentElement.dataset.templateIntroPreload,
+    ).toBeUndefined();
+  });
+
+  it("clears the preload flag when the intro is skipped", () => {
+    const { intro } = setup({ preloaded: true, heroTop: -1800 });
+    expect(intro.isConnected).toBe(false);
+    expect(
+      document.documentElement.dataset.templateIntroPreload,
+    ).toBeUndefined();
+  });
+
+  it("covers the page from first paint while the intro is preloaded", () => {
+    expect(source).toContain("[[data-template-intro-preload=true]_&]:grid");
   });
 
   it("completes within five seconds even when media never finishes loading", async () => {

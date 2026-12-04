@@ -99,6 +99,24 @@ describe("progressive enhancement", () => {
     );
   });
 
+  it("links the gift section between RSVP and mural", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, "pages/index.astro"),
+      "utf8",
+    );
+    const navigation = source.slice(
+      source.indexOf("const navigation"),
+      source.indexOf("const footer"),
+    );
+    expect(navigation).toContain('{ label: "Presentes", href: "#gifts" }');
+    expect(navigation.indexOf('href: "#guest-access"')).toBeLessThan(
+      navigation.indexOf('href: "#gifts"'),
+    );
+    expect(navigation.indexOf('href: "#gifts"')).toBeLessThan(
+      navigation.indexOf('href: "#mural"'),
+    );
+  });
+
   it("hides the header monogram on tablet and mobile", () => {
     const source = readFileSync(
       resolve(import.meta.dirname, "pages/index.astro"),

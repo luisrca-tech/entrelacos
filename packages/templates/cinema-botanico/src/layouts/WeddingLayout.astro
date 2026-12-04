@@ -10,7 +10,7 @@ validateWeddingLayoutProps(Astro.props);
 ---
 
 <!doctype html>
-<html lang={locale} class="scroll-pt-[var(--template-header-height)] motion-reduce:scroll-auto">
+<html lang={locale} class="scroll-pt-[var(--template-header-height)] motion-reduce:scroll-auto [&:has([data-gift-section][hidden])_a[href='#gifts']]:hidden">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
@@ -28,7 +28,34 @@ validateWeddingLayoutProps(Astro.props);
     <meta name="twitter:description" content={seo.description} />
     <meta name="twitter:image" content={seo.socialImage.url} />
     <meta name="twitter:image:alt" content={seo.socialImage.alt} />
-    <script is:inline>document.documentElement.dataset.templateJs = "true";</script>
+    <script is:inline>
+      (() => {
+        // Decides before first paint whether the home intro will run, so its
+        // overlay covers the page instead of flashing the hero first.
+        const root = document.documentElement;
+        root.dataset.templateJs = "true";
+        const scrollKey = `entrelacos:scroll:${location.pathname}`;
+        let savedScroll = null;
+        try {
+          savedScroll = sessionStorage.getItem(scrollKey);
+        } catch {}
+        addEventListener("pagehide", () => {
+          try {
+            sessionStorage.setItem(scrollKey, String(Math.round(scrollY)));
+          } catch {}
+        });
+        const navigation = performance.getEntriesByType?.("navigation")[0];
+        const freshVisit = !navigation || navigation.type === "navigate";
+        const startsAtTop = freshVisit || savedScroll === "0";
+        const reducedMotion = matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        if (reducedMotion || location.hash || !startsAtTop) return;
+        root.dataset.templateIntroPreload = "true";
+        setTimeout(() => {
+          if (!document.querySelector('[data-template-intro-ready="true"]'))
+            delete root.dataset.templateIntroPreload;
+        }, 10000);
+      })();
+    </script>
     <title>{seo.title}</title>
     <slot name="head" />
   </head>
