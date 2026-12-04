@@ -315,11 +315,15 @@ export function createWithdrawalComposition(
   }): Promise<ProviderBalanceObservation> {
     // The platform recipient holds commissions; it is never a withdrawal source.
     if (binding.accountReference === platformRecipientId) unavailable();
+    // Stamped with the time the request started: a transfer recorded while
+    // it was in flight may be missing from the answer, so its hold must stay
+    // outstanding (withdrawalBalanceHolds), and freshness only gets stricter.
+    const requestedAt = now();
     const balance = await recipients.getBalance(binding.accountReference);
     return readPagarmeBalanceObservation(
       { ...binding, environment: mode },
       balance,
-      now(),
+      requestedAt,
     );
   }
   async function account(

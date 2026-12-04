@@ -39,9 +39,11 @@ export type StoredFinancialTotals = Pick<
   /** Held withdrawals not sent to Pagar.me yet (REQUESTED, AWAITING_AUTHORIZATION). */
   unsentWithdrawalCents?: number;
   /**
-   * Holds a balance fetched after these totals does not reflect yet
-   * (withdrawalBalanceHolds): the same figure withdrawal confirmation takes
-   * off the balance, so "available" never promises more than it allows.
+   * Holds not yet reflected in Pagar.me's balance as of these totals, by the
+   * shared rule (withdrawalBalanceHolds): the figure withdrawal confirmation
+   * takes off the balance, so "available" never promises more than it allows.
+   * The balance is fetched afterwards; a hold that changes in between only
+   * skews this informational figure until the next load.
    */
   outstandingWithdrawalHoldCents?: number;
   /** Every pending amount on its date; `card` marks credited card payables. */

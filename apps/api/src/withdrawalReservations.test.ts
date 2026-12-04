@@ -2165,33 +2165,30 @@ describe("Pagar.me fixed withdrawal fee", () => {
       expect(v.getConsent()?.state).toBe("OPEN");
     });
 
+    it("refuses to build without the outstanding holds read", () => {
+      const v = pagarme(1_630);
+      const { readOutstandingHoldCents: _read, ...repository } =
+        v.options.repository;
+      expect(() =>
+        createWithdrawalReservationService({
+          ...v.options,
+          repository: repository as typeof v.options.repository,
+        }),
+      ).toThrowError(
+        expect.objectContaining({ code: "WITHDRAWAL_UNAVAILABLE" }),
+      );
+    });
+
     it.each([
-      { name: "missing", value: undefined },
       { name: "negative", value: -1n },
       { name: "not a bigint", value: 0 },
     ])(
       "fails closed when the outstanding holds are $name",
       async ({ value }) => {
         const v = pagarme(1_630);
-        if (value === undefined)
-          delete (
-            v.options.repository as { readOutstandingHoldCents?: unknown }
-          ).readOutstandingHoldCents;
-        else v.readOutstandingHoldCents.mockResolvedValueOnce(value as bigint);
-        const service = createWithdrawalReservationService(v.options);
-        await service.createPreview({
-          ...v.attempt,
-          input: {
-            requestId: v.input.requestId,
-            amountCents: 800,
-            scopeRevision: "0",
-          },
-        });
-        await rejected(
-          service.confirmNew({ ...v.attempt, recentAuth: v.recentAuth }),
-          "WITHDRAWAL_UNAVAILABLE",
-          503,
-        );
+        v.readOutstandingHoldCents.mockResolvedValueOnce(value as bigint);
+        await v.preview(800);
+        await rejected(v.confirm(), "WITHDRAWAL_UNAVAILABLE", 503);
         expect(v.reserveWithdrawal).not.toHaveBeenCalled();
       },
     );

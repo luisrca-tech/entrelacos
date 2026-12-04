@@ -890,7 +890,7 @@ function aggregate(
   const pendingReleases: (PendingRelease & { card: boolean })[] = [];
   // Held withdrawals never sent to Pagar.me: still inside its available amount.
   let unsentWithdrawals = 0n;
-  // Holds a balance fetched after these totals does not reflect yet, by the
+  // Holds Pagar.me's balance does not reflect yet as of these totals, by the
   // shared rule (withdrawalBalanceHolds): what "available" still has to leave.
   let outstandingWithdrawalHolds = 0n;
   const completedWithdrawals = new Set<string>();

@@ -24,9 +24,13 @@ import { databaseTimestampEpochMicroseconds } from "./databaseTimestamp";
  *   transfer exists (or was reversed) is exactly what is unknown. UNKNOWN
  *   operations also block new withdrawals through the unresolved-events gate.
  *
- * `updated_at` comes from the database clock and the observation from the
- * application clock; skew only moves that boundary by the skew, and dispatch
- * re-checks the budget against a balance read just before its holds.
+ * The observation is stamped when the balance request started, so a
+ * reference recorded while it was in flight stays outstanding. `updated_at`
+ * comes from the database clock and the observation from the application
+ * clock: skew moves that boundary by the skew. Money cannot leave twice
+ * either way: dispatch holds the account lock through the provider call and
+ * re-checks the budget against a balance read after that lock, and Pagar.me
+ * refuses a transfer above its balance.
  *
  * `withdrawalHoldOutsideBalanceSql` is the SQL twin (alias `w`); a database
  * test keeps both deciding every row the same way.

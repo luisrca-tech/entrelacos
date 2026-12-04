@@ -147,7 +147,7 @@ export interface WithdrawalReservationRepository {
   // The same SUM as the locked `heldCents`, read before the lock so a request
   // the locked check would refuse fails early with the same answer. The locked
   // SUM stays authoritative.
-  readOutstandingHoldCents?(
+  readOutstandingHoldCents(
     scope: Pick<WithdrawalFeeScope, "siteId" | "accountId" | "environment">,
     balanceObservedAt: string,
   ): Promise<bigint>;
@@ -1233,7 +1233,8 @@ export function createWithdrawalReservationService(
       typeof options.feeQuotes?.quoteWithdrawal !== "function" ||
       typeof options.balance?.getBalance !== "function" ||
       typeof options.repository?.findByRequest !== "function" ||
-      typeof options.repository?.reserveWithdrawal !== "function"
+      typeof options.repository?.reserveWithdrawal !== "function" ||
+      typeof options.repository?.readOutstandingHoldCents !== "function"
     )
       return deny("WITHDRAWAL_UNAVAILABLE");
     const now = options.now.bind(options);
@@ -1253,7 +1254,7 @@ export function createWithdrawalReservationService(
       options.repository,
     );
     const readOutstandingHoldCents =
-      options.repository.readOutstandingHoldCents?.bind(options.repository);
+      options.repository.readOutstandingHoldCents.bind(options.repository);
     const readContext = options.repository.readContext?.bind(
       options.repository,
     );
@@ -1709,8 +1710,6 @@ export function createWithdrawalReservationService(
             );
             // The balance minus the holds it does not reflect yet: the same
             // rule and figure the locked check applies.
-            if (!readOutstandingHoldCents)
-              return deny("WITHDRAWAL_UNAVAILABLE");
             const outstanding = await readOutstandingHoldCents(
               {
                 siteId: scope.siteId,
