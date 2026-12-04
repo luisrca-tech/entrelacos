@@ -40,6 +40,7 @@ const alertKindLabels: Record<OwnerFinanceAlert["kind"], string> = {
   WITHDRAWAL_FAILED: "Saque não concluído",
   CARD_RECEIVABLE_SHORTFALL: "Recebível abaixo do presente",
   LEDGER_BALANCE_GAP: "Saldo divergente do Pagar.me",
+  WITHDRAWAL_NOT_RECEIVED: "Saque não recebido pelo casal",
 };
 
 export const giftStatusLabels: Record<OwnerFinanceGiftStatus, string> = {
@@ -759,6 +760,8 @@ function AlertsPanel({
                     >
                       Abrir na Pagar.me
                     </a>
+                  ) : alert.providerTransferReference ? (
+                    `Transferência ${alert.providerTransferReference}`
                   ) : (
                     "—"
                   )}

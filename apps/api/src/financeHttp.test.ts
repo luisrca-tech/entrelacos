@@ -22,6 +22,7 @@ import { createFinanceHttpRouter } from "./financeHttp";
 import { FinancialAuthorizationError } from "./financialAuthorization";
 import { createFinancialReauthentication } from "./financialReauthentication";
 import { ReceivingBankAccountChangeError } from "./receivingBankAccountChange";
+import { WithdrawalNotReceivedError } from "./withdrawalNotReceived";
 import {
   createWithdrawalReservationService,
   hashWithdrawalConsentSnapshot,
@@ -70,6 +71,7 @@ function router(finance?: {
   readOverview?(siteId: string): Promise<unknown>;
   listWithdrawals?(siteId: string): Promise<unknown>;
   listWithdrawalPage?: ReturnType<typeof vi.fn>;
+  reportNotReceived?: ReturnType<typeof vi.fn>;
 }) {
   return createFinanceHttpRouter({
     auth: {} as never,
@@ -2001,4 +2003,116 @@ describe("finance HTTP disabled boundary", () => {
       expect(consoleSpy).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("withdrawal not-received report", () => {
+  const path = `${withdrawalsPath}/withdrawal-one/not-received`;
+  const answer = {
+    withdrawalId: "withdrawal-one",
+    report: {
+      reportedAt: "2026-12-07T13:00:00.000Z",
+      transferReference: "544417786",
+    },
+  };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireAdminSession.mockResolvedValue({
+      user: { id: "admin-one", role: "SITE_ADMIN" },
+      session: { id: "session-one" },
+      siteId: "site-one",
+      memberships: [access()],
+    });
+    mocks.resolveSiteAccess.mockResolvedValue(access());
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function post(body = "{}", origin: string | null = adminOrigin) {
+    return request(
+      path,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      },
+      origin,
+    );
+  }
+
+  it("reports the caller's own withdrawal through the site scope", async () => {
+    const reportNotReceived = vi.fn().mockResolvedValue(answer);
+    const response = await router({ reportNotReceived }).request(post());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual(answer);
+    expect(reportNotReceived).toHaveBeenCalledExactlyOnceWith(
+      "site-one",
+      "withdrawal-one",
+    );
+  });
+
+  it.each([
+    [404, "WITHDRAWAL_NOT_FOUND"],
+    [409, "WITHDRAWAL_NOT_PROCESSING"],
+    [409, "WITHDRAWAL_NOT_LATE"],
+  ] as const)("answers %i %s without details", async (status, code) => {
+    const reportNotReceived = vi
+      .fn()
+      .mockRejectedValue(new WithdrawalNotReceivedError(status, code));
+    const response = await router({ reportNotReceived }).request(post());
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ status, code });
+  });
+
+  it.each(["origin", "anonymous", "OWNER", "foreign", "body", "media"])(
+    "denies %s before reporting",
+    async (failure) => {
+      if (failure === "anonymous")
+        mocks.requireAdminSession.mockRejectedValueOnce(
+          new mocks.AdminSessionRequiredError(),
+        );
+      else if (failure === "OWNER")
+        mocks.resolveSiteAccess.mockResolvedValueOnce({
+          ...access(),
+          membershipRole: "OWNER",
+          membershipId: null,
+        });
+      else if (failure === "foreign")
+        mocks.resolveSiteAccess.mockResolvedValueOnce({
+          ...access(),
+          siteId: "another-site",
+        });
+      const reportNotReceived = vi.fn().mockResolvedValue(answer);
+      const response = await router({ reportNotReceived }).request(
+        failure === "media"
+          ? request(path, { method: "POST", body: "{}" })
+          : post(
+              failure === "body" ? '{"siteId":"another-site"}' : "{}",
+              failure === "origin"
+                ? "https://foreign.example.test"
+                : adminOrigin,
+            ),
+      );
+      expect(response.status).toBe(
+        failure === "anonymous"
+          ? 401
+          : ["body", "media"].includes(failure)
+            ? 400
+            : 403,
+      );
+      expect(reportNotReceived).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fails closed on a report of another withdrawal", async () => {
+    const reportNotReceived = vi
+      .fn()
+      .mockResolvedValue({ ...answer, withdrawalId: "withdrawal-two" });
+    const response = await router({ reportNotReceived }).request(post());
+    expect(response.status).toBe(503);
+  });
+
+  it("is unavailable without a reporter", async () => {
+    const response = await router({}).request(post());
+    expect(response.status).toBe(409);
+  });
 });

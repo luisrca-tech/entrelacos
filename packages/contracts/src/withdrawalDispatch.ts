@@ -46,3 +46,34 @@ export function withdrawalDispatchDate(requestedAt: Date | string): string {
     WITHDRAWAL_DISPATCH_CUTOFF_HOUR * 3_600_000;
   return nextSettlementDay(afterCutoff ? addCivilDays(date, 1) : date);
 }
+
+/**
+ * Hour (Brasília time) of the business day after the dispatch forecast from
+ * which a withdrawal still processing counts as late for the couple.
+ */
+export const WITHDRAWAL_LATE_NOTICE_HOUR = 10;
+
+/**
+ * When a withdrawal still processing becomes late: WITHDRAWAL_LATE_NOTICE_HOUR
+ * on the first business day after its dispatch date. Pagar.me can take hours
+ * to confirm a transfer the bank already credited, so this only lets the
+ * couple say the money has not arrived; it never changes the status.
+ */
+export function withdrawalLateNoticeAt(requestedAt: Date | string): Date {
+  const date = nextSettlementDay(
+    addCivilDays(withdrawalDispatchDate(requestedAt), 1),
+  );
+  // São Paulo has kept UTC-03:00 all year since 2019.
+  const hour = String(WITHDRAWAL_LATE_NOTICE_HOUR).padStart(2, "0");
+  return new Date(`${date}T${hour}:00:00.000-03:00`);
+}
+
+/** True once `now` reaches the late threshold of a withdrawal. */
+export function isWithdrawalLate(
+  requestedAt: Date | string,
+  now: Date | number,
+): boolean {
+  const at = new Date(now).getTime();
+  if (!Number.isFinite(at)) throw new RangeError("Current time is invalid");
+  return at >= withdrawalLateNoticeAt(requestedAt).getTime();
+}

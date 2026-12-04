@@ -546,6 +546,7 @@ function fixture(maximum = false, reviewedPayout = false, live = false) {
     loadTerminalFailureInTransaction: vi.fn(async () =>
       structuredClone(terminalProof),
     ) as never,
+    onSettledInTransaction: vi.fn(async () => {}),
   };
   const options: WithdrawalPostingRepositoryOptions = {
     mode,
@@ -1312,6 +1313,33 @@ describe("private withdrawal posting repository", () => {
       reservationState: "HELD",
       reservedCents: 10000,
     });
+  });
+  it("tells the settlement port once, inside the completing transaction", async () => {
+    const f = fixture();
+    const armed = await f.arm();
+    f.makeProof(armed);
+    const settled = vi.mocked(f.ports.onSettledInTransaction ?? vi.fn());
+    expect(
+      (
+        await f.repository.postCompleted(
+          armed.original,
+          armed.fence,
+          "bank-receipt-1",
+        )
+      ).outcome,
+    ).toBe("COMPLETED");
+    expect(settled).toHaveBeenCalledOnce();
+    expect(settled.mock.calls[0][1]).toEqual(armed.original.correlation);
+    expect(
+      (
+        await f.repository.postCompleted(
+          armed.original,
+          armed.fence,
+          "bank-receipt-1",
+        )
+      ).outcome,
+    ).toBe("DUPLICATE");
+    expect(settled).toHaveBeenCalledOnce();
   });
   it("recognizes late original completion without current replacement actor/holder/readiness", async () => {
     const f = fixture();
@@ -2111,6 +2139,10 @@ describe("immutable native terminal failure release", () => {
       );
       expect(f.tables.financial_ledger_entry).toHaveLength(0);
       expect(f.tables.financial_operation[0].attempts).toBe(1);
+      // Told once, on the transition; the replay changes nothing.
+      const settled = vi.mocked(f.ports.onSettledInTransaction ?? vi.fn());
+      expect(settled).toHaveBeenCalledOnce();
+      expect(settled.mock.calls[0][1]).toEqual(armed.original.correlation);
     },
   );
   function failedWithFee(

@@ -1,7 +1,13 @@
-import type { SiteAccess, WithdrawalIntent } from "@entrelacos/contracts";
+import type {
+  SiteAccess,
+  WithdrawalIntent,
+  WithdrawalNotReceivedReport,
+} from "@entrelacos/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupportSite } from "../lib/supportContact";
+import { SupportSiteProvider } from "./SupportLink";
 import {
   RecentWithdrawals,
   WithdrawalHistoryView,
@@ -45,16 +51,25 @@ function render(
     access?: SiteAccess | null;
     onRefresh?: () => void;
     now?: () => number;
+    onReportNotReceived?: (
+      withdrawalId: string,
+    ) => Promise<WithdrawalNotReceivedReport>;
+    site?: SupportSite | null;
   } = {},
 ) {
   return renderToStaticMarkup(
-    createElement(WithdrawalHistoryView, {
-      siteId: options.siteId ?? "wedding-a",
-      access: options.access === undefined ? access : options.access,
-      result,
-      onRefresh: options.onRefresh,
-      now: options.now,
-    }),
+    createElement(
+      SupportSiteProvider,
+      { site: options.site ?? null },
+      createElement(WithdrawalHistoryView, {
+        siteId: options.siteId ?? "wedding-a",
+        access: options.access === undefined ? access : options.access,
+        result,
+        onRefresh: options.onRefresh,
+        now: options.now,
+        onReportNotReceived: options.onReportNotReceived,
+      }),
+    ),
   );
 }
 
@@ -472,9 +487,10 @@ describe("dispatch forecast in the history", () => {
   });
 
   it("says it was sent, without a new date, once the forecast day passed", () => {
+    // Monday 07/12 09:59 in São Paulo: one minute before the late threshold.
     const html = render(
       { status: "ready", withdrawals: [late] },
-      { now: () => Date.parse("2026-12-07T13:00:00Z") },
+      { now: () => Date.parse("2026-12-07T12:59:00Z") },
     );
     expect(text(html)).toContain(
       "Enviado ao banco. A confirmação pode levar até 1 dia útil.",
@@ -501,6 +517,67 @@ describe("dispatch forecast in the history", () => {
     expect(text(html)).toContain(
       "Aguarde a verificação antes de pedir outro saque.",
     );
+  });
+
+  it("offers one discreet 'Não recebi' line once the withdrawal is late", () => {
+    const html = render(
+      { status: "ready", withdrawals: [late] },
+      {
+        now: () => Date.parse("2026-12-07T13:00:00Z"),
+        onReportNotReceived: vi.fn(),
+      },
+    );
+    expect(text(html)).toContain(
+      "O banco pode já ter creditado; a confirmação às vezes atrasa.",
+    );
+    expect(html).toMatch(/<button type="button"[^>]*>Não recebi<\/button>/);
+    // One line replaces the forecast; no second line says the same.
+    expect(text(html)).not.toContain("Enviado ao banco");
+    expect(text(html)).not.toContain("Previsão de envio");
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it("explains the delay without the action for a read-only viewer", () => {
+    const html = render(
+      { status: "ready", withdrawals: [late] },
+      { now: () => Date.parse("2026-12-07T13:00:00Z") },
+    );
+    expect(text(html)).toContain(
+      "O banco pode já ter creditado; a confirmação às vezes atrasa.",
+    );
+    expect(html).not.toContain("Não recebi");
+  });
+
+  it("shows when the team was told and a prefilled WhatsApp link", () => {
+    const html = render(
+      {
+        status: "ready",
+        withdrawals: [
+          {
+            ...late,
+            notReceivedReport: {
+              reportedAt: "2026-12-07T13:30:00.000Z",
+              transferReference: "544417786",
+            },
+          },
+        ],
+      },
+      {
+        now: () => Date.parse("2026-12-08T13:00:00Z"),
+        onReportNotReceived: vi.fn(),
+        site: { displayName: "Ana & Bia" },
+      },
+    );
+    expect(text(html)).toContain("Avisamos nossa equipe em 07/12.");
+    expect(html).not.toContain("Não recebi");
+    const href = /href="(https:\/\/wa\.me\/[^"]+)"/.exec(html)?.[1];
+    expect(href).toBeDefined();
+    expect(
+      new URL((href ?? "").replaceAll("&amp;", "&")).searchParams.get("text"),
+    ).toBe(
+      "Olá! Sou do site Ana & Bia. Meu saque de R$ 98,00, pedido em 03/12 (transferência 544417786), ainda não chegou na minha conta.",
+    );
+    expect(html).toMatch(/>Falar no WhatsApp<\/a>/);
   });
 
   it("shows no forecast for completed or failed withdrawals", () => {

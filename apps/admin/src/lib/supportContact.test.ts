@@ -168,3 +168,61 @@ describe("anticipation pending topic", () => {
     expect(decodedText(url)).toContain("não foi antecipado");
   });
 });
+
+describe("withdrawal not received topic", () => {
+  const withdrawal = {
+    netCents: 9633,
+    // 04/12 21:30 in São Paulo, already 05/12 in UTC.
+    requestedAt: new Date("2026-12-05T00:30:00.000Z"),
+    transferReference: "544417786",
+  };
+
+  it("names the site, the net amount, the request day and the transfer", () => {
+    expect(
+      supportMessage(activeSite, {
+        topic: "withdrawal_not_received",
+        withdrawal,
+      }),
+    ).toBe(
+      "Olá! Sou do site Daphnne e Samuel. Meu saque de R$ 96,33, pedido em 04/12 (transferência 544417786), ainda não chegou na minha conta.",
+    );
+  });
+
+  it("drops the transfer when the provider gave none and the site when unknown", () => {
+    expect(
+      supportMessage(null, {
+        topic: "withdrawal_not_received",
+        withdrawal: { ...withdrawal, transferReference: null },
+      }),
+    ).toBe(
+      "Olá! Meu saque de R$ 96,33, pedido em 04/12, ainda não chegou na minha conta.",
+    );
+  });
+
+  it("never carries bank account data, even when it is at hand", () => {
+    const text = decodedText(
+      supportWhatsAppUrl(activeSite, {
+        topic: "withdrawal_not_received",
+        withdrawal: {
+          ...withdrawal,
+          bankName: "Banco Exemplo",
+          branch: "0001",
+          account: "12345-6",
+          document: "123.456.789-09",
+          holderName: "Daphnne Souza",
+        } as never,
+      }),
+    );
+    for (const secret of [
+      "Banco Exemplo",
+      "0001",
+      "12345-6",
+      "123.456.789-09",
+      "Daphnne Souza",
+      "agência",
+      "CPF",
+      "CNPJ",
+    ])
+      expect(text).not.toContain(secret);
+  });
+});

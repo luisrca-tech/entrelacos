@@ -14,6 +14,7 @@ import {
   previewWithdrawal,
   readWithdrawalMarker,
   removeWithdrawalMarker,
+  reportWithdrawalNotReceived,
   sealWithdrawalRequest,
   type WithdrawalMarker,
   type WithdrawalStorage,
@@ -1185,5 +1186,43 @@ describe("opaque withdrawal discovery cursor reads", () => {
         nextCursor: "another:page",
       }),
     ).toBe("incomparable");
+  });
+});
+
+describe("withdrawal not-received report", () => {
+  const answer = {
+    withdrawalId: "withdrawal-1",
+    report: {
+      reportedAt: "2026-12-07T13:30:00.000Z",
+      transferReference: "544417786",
+    },
+  };
+
+  it("posts an empty body to the withdrawal's own path", async () => {
+    const request = vi.fn().mockResolvedValue(answer);
+    await expect(
+      reportWithdrawalNotReceived(siteId, "withdrawal-1", request),
+    ).resolves.toEqual(answer.report);
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      `/v1/sites/${siteId}/withdrawals/withdrawal-1/not-received`,
+      { method: "POST", body: {} },
+    );
+  });
+
+  it("refuses an answer about another withdrawal", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValue({ ...answer, withdrawalId: "withdrawal-2" });
+    await expect(
+      reportWithdrawalNotReceived(siteId, "withdrawal-1", request),
+    ).rejects.toThrow();
+  });
+
+  it("rejects an invalid withdrawal id before any transport", async () => {
+    const request = vi.fn();
+    await expect(
+      reportWithdrawalNotReceived(siteId, "../other", request),
+    ).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
   });
 });

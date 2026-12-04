@@ -903,6 +903,24 @@ export const withdrawalReservationInputSchema = z
 export type WithdrawalReservationInput = z.infer<
   typeof withdrawalReservationInputSchema
 >;
+/**
+ * The couple told the operators a withdrawal still processing has not reached
+ * their bank account. Read from the open operator alert, so it survives a
+ * reload; never carries bank account data.
+ */
+export const withdrawalNotReceivedReportSchema = z
+  .object({
+    reportedAt: instant,
+    // The Pagar.me transfer id, when the provider already returned one.
+    transferReference: z
+      .string()
+      .regex(/^[\x21-\x7e]{1,256}$/)
+      .nullable(),
+  })
+  .strict();
+export type WithdrawalNotReceivedReport = z.infer<
+  typeof withdrawalNotReceivedReportSchema
+>;
 export const withdrawalIntentSchema = z
   .object({
     id,
@@ -928,6 +946,8 @@ export const withdrawalIntentSchema = z
     // The fee Pagar.me kept on a failed transfer and the couple paid; absent
     // when it kept none or it is not known.
     keptFeeCents: giftFields.nominalCents.optional(),
+    // Only while the provider still reports the withdrawal as processing.
+    notReceivedReport: withdrawalNotReceivedReportSchema.optional(),
     createdAt: instant,
     updatedAt: instant,
     mode: receivingModeSchema,
@@ -936,6 +956,7 @@ export const withdrawalIntentSchema = z
   .refine(
     (value) =>
       value.netCents + value.feeCents === value.amountCents &&
+      (value.notReceivedReport === undefined || value.state === "PROCESSING") &&
       (value.keptFeeCents === undefined ||
         (value.state === "FAILED" && value.keptFeeCents <= value.feeCents)) &&
       (value.failureReason === undefined ||
@@ -964,6 +985,14 @@ export type WithdrawalIntent = z.infer<typeof withdrawalIntentSchema>;
 export const withdrawalResponseSchema = z
   .object({ requestId: id, withdrawal: withdrawalIntentSchema })
   .strict();
+/** "Não recebi" carries nothing: the path names the withdrawal. */
+export const withdrawalNotReceivedInputSchema = z.object({}).strict();
+export const withdrawalNotReceivedResponseSchema = z
+  .object({ withdrawalId: id, report: withdrawalNotReceivedReportSchema })
+  .strict();
+export type WithdrawalNotReceivedResponse = z.infer<
+  typeof withdrawalNotReceivedResponseSchema
+>;
 export const withdrawalListResponseSchema = z
   .object({ withdrawals: z.array(withdrawalIntentSchema) })
   .strict();

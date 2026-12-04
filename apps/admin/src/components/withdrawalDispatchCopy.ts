@@ -1,4 +1,5 @@
 import {
+  isWithdrawalLate,
   WITHDRAWAL_DISPATCH_CUTOFF_HOUR,
   type WithdrawalIntent,
   withdrawalDispatchDate,
@@ -41,6 +42,13 @@ export const withdrawalDispatchCopy = {
     `Saques pedidos até as ${WITHDRAWAL_DISPATCH_CUTOFF_HOUR}h (horário de Brasília) em dias úteis são enviados no mesmo dia. Depois disso, no próximo dia útil. ${forecast(withdrawalDispatchDate(new Date(requestedAt)))}.`,
   // Past the forecast day with no new status: never promise another date.
   sentToBank: "Enviado ao banco. A confirmação pode levar até 1 dia útil.",
+  // Past the late threshold: the status stays the provider's, the couple may
+  // tell the team the money has not arrived.
+  late: "O banco pode já ter creditado; a confirmação às vezes atrasa.",
+  notReceived: "Não recebi",
+  reported: (day: string) => `Avisamos nossa equipe em ${day}.`,
+  whatsApp: "Falar no WhatsApp",
+  reportFailed: "Não foi possível avisar agora. Tente de novo.",
 };
 
 /**
@@ -60,4 +68,40 @@ export function withdrawalDispatchLine(
   } catch {
     return null;
   }
+}
+
+/** What the history says under a withdrawal still processing. */
+export type WithdrawalDispatchNotice =
+  | { kind: "text"; text: string }
+  | { kind: "late" }
+  /** `reportedOn` is the São Paulo "DD/MM" of the stored report. */
+  | { kind: "reported"; reportedOn: string };
+
+/**
+ * The forecast line within the deadline, then the late line once the shared
+ * threshold passes, then the date the team was told. Null once the provider
+ * no longer reports the withdrawal as processing.
+ */
+export function withdrawalDispatchNotice(
+  withdrawal: Pick<
+    WithdrawalIntent,
+    "state" | "createdAt" | "notReceivedReport"
+  >,
+  now: number,
+): WithdrawalDispatchNotice | null {
+  if (withdrawal.state !== "PROCESSING") return null;
+  if (withdrawal.notReceivedReport)
+    return {
+      kind: "reported",
+      reportedOn: dayMonth.format(
+        new Date(withdrawal.notReceivedReport.reportedAt),
+      ),
+    };
+  try {
+    if (isWithdrawalLate(withdrawal.createdAt, now)) return { kind: "late" };
+  } catch {
+    return null;
+  }
+  const text = withdrawalDispatchLine(withdrawal, now);
+  return text ? { kind: "text", text } : null;
 }

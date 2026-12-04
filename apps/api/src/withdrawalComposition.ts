@@ -27,7 +27,7 @@ import { readFinancialWorkDueAt } from "./financialWorkSchedule";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
 import type { GiftPaymentWorkerResult } from "./giftPaymentWorker";
 import { createGiftPaymentWorkerLoop } from "./giftPaymentWorkerLoop";
-import { liveDemoSiteIdsSql } from "./liveSitePolicy";
+import { allowedLiveDemoSiteIds, liveDemoSiteIdsSql } from "./liveSitePolicy";
 import { mapWithConcurrency } from "./mapWithConcurrency";
 import { logObservabilityEvent } from "./observability";
 import { createPagarmeRecipientClient } from "./pagarmeRecipientClient";
@@ -59,6 +59,11 @@ import {
 } from "./withdrawalExecution";
 import { repairFailedWithdrawalFees } from "./withdrawalFailedFeeRepair";
 import { createWithdrawalHistoryRepository } from "./withdrawalHistoryRepository";
+import {
+  readWithdrawalNotReceivedReport,
+  reportWithdrawalNotReceived,
+  resolveWithdrawalNotReceivedAlert,
+} from "./withdrawalNotReceived";
 import { createWithdrawalOnDemandRefresh } from "./withdrawalOnDemandRefresh";
 import { createWithdrawalPostingRepository } from "./withdrawalPostingRepository";
 import {
@@ -554,6 +559,13 @@ export function createWithdrawalComposition(
         custody.loadCompletionProofInTransaction,
       loadTerminalFailureInTransaction:
         custody.loadTerminalFailureInTransaction,
+      // A settled withdrawal closes the couple's "Não recebi" alert with it.
+      async onSettledInTransaction(tx, correlation) {
+        await resolveWithdrawalNotReceivedAlert(tx, {
+          environment: correlation.environment,
+          withdrawalId: correlation.withdrawalId,
+        });
+      },
       async loadDispatchAuthorityInTransaction(tx, original, attempt) {
         const actor = attempt.actor;
         if (!actor) return null;
@@ -796,6 +808,28 @@ export function createWithdrawalComposition(
     }
   }
   async function decorateIntent(
+    intent: WithdrawalIntent,
+  ): Promise<WithdrawalIntent> {
+    const decorated = await decorateStored(intent);
+    if (decorated.state !== "PROCESSING") return decorated;
+    const report = await loadNotReceivedReport(intent.id);
+    return report ? { ...decorated, notReceivedReport: report } : decorated;
+  }
+  /**
+   * The couple's open "Não recebi" report. Presentation only: any read
+   * problem omits it.
+   */
+  async function loadNotReceivedReport(withdrawalId: string) {
+    try {
+      return await readWithdrawalNotReceivedReport(db, {
+        environment: mode,
+        withdrawalId,
+      });
+    } catch {
+      return null;
+    }
+  }
+  async function decorateStored(
     intent: WithdrawalIntent,
   ): Promise<WithdrawalIntent> {
     return db.transaction(async (tx) => {
@@ -1134,6 +1168,19 @@ export function createWithdrawalComposition(
             };
           }),
         readOverview: (siteId: string) => own(() => readOverview(siteId)),
+        reportNotReceived: (siteId: string, withdrawalId: string) =>
+          own(() =>
+            reportWithdrawalNotReceived(db, {
+              mode,
+              liveDemoSiteIds: allowedLiveDemoSiteIds({
+                mode,
+                ...liveSitePolicy,
+              }),
+              siteId,
+              withdrawalId,
+              now: now(),
+            }),
+          ),
       },
     }),
     service,
