@@ -1131,6 +1131,34 @@ describe("private withdrawal posting repository", () => {
       expect(f.tables.financial_ledger_entry).toHaveLength(0);
     },
   );
+  it("writes two rows per poll of a transfer still in flight (worker cost)", async () => {
+    const f = fixture();
+    const armed = await f.arm();
+    const observation = {
+      outcome: "ACCEPTED" as const,
+      correlation: armed.original.correlation,
+      holderBinding: structuredClone(armed.original.holderBinding),
+      fence: structuredClone(armed.fence),
+      providerReference: "transfer-1",
+      observedAt: f.time.toISOString(),
+      proofReference: null,
+    };
+    for (let poll = 0; poll < 2; poll++) {
+      const before = f.queries.length;
+      await f.repository.recordObservation(
+        armed.original,
+        armed.fence,
+        observation,
+      );
+      const writes = f.queries
+        .slice(before)
+        .filter((q) => /^(UPDATE|INSERT|DELETE)/.test(q.text));
+      // The intent and its operation are rewritten (updated_at) each poll.
+      expect(
+        writes.map((q) => q.text.split(" ").slice(0, 2).join(" ")),
+      ).toEqual(['UPDATE "withdrawal_intent"', 'UPDATE "financial_operation"']);
+    }
+  });
   it.each(["fence", "provider", "holder"])(
     "rejects stale/colliding observation %s",
     async (kind) => {

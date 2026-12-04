@@ -21,6 +21,7 @@ import {
   loadFinancialOverview,
 } from "./financialOverview";
 import { createFinancialOverviewRepository } from "./financialOverviewRepository";
+import { createFinancialReauthenticationRateLimit } from "./financialReauthenticationRateLimit";
 import { readFinancialWorkDueAt } from "./financialWorkSchedule";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
 import type { GiftPaymentWorkerResult } from "./giftPaymentWorker";
@@ -56,6 +57,7 @@ import {
 } from "./withdrawalExecution";
 import { repairFailedWithdrawalFees } from "./withdrawalFailedFeeRepair";
 import { createWithdrawalHistoryRepository } from "./withdrawalHistoryRepository";
+import { createWithdrawalOnDemandRefresh } from "./withdrawalOnDemandRefresh";
 import { createWithdrawalPostingRepository } from "./withdrawalPostingRepository";
 import {
   createWithdrawalReservationRepository,
@@ -1035,6 +1037,26 @@ export function createWithdrawalComposition(
       `);
       return { kind: "OBSERVED" };
     });
+  // Page load and "Atualizar" of the history: Pagar.me is asked now, at most
+  // once per withdrawal per minute across instances (persisted counter).
+  const refreshLimit = createFinancialReauthenticationRateLimit(db, {
+    maxAttempts: 1,
+    windowMs: 60_000,
+    namespace: "withdrawal-provider-refresh-v1",
+  });
+  const onDemand = createWithdrawalOnDemandRefresh({
+    listInFlight: async (siteId) =>
+      (
+        await db.execute(sql`
+          SELECT op.id AS "operationId",w.request_id AS "requestId"
+          ${eligibleRecoveries} AND w.site_id=${siteId}
+          ORDER BY op.id LIMIT 5`)
+      ).rows as { operationId: string; requestId: string }[],
+    consume: (operationId) => refreshLimit.consume(operationId),
+    reconcile: (siteId, requestId) =>
+      own(() => execution.reconcileExisting({ siteId, requestId })),
+    timeoutMs: 4_000,
+  });
   loop = (options.createWorkerLoop ?? createGiftPaymentWorkerLoop)({
     worker: { processNextReceivedPayment: reconcilePending },
     nextDueAt: nextRecoveryDueAt,
@@ -1060,6 +1082,8 @@ export function createWithdrawalComposition(
           ),
         listWithdrawalPage: (siteId: string, query: WithdrawalPageQuery) =>
           own(async () => {
+            // The first page is the page load or "Atualizar"; never a cursor.
+            if (!query.cursor) await onDemand.refresh(siteId);
             const page = await withdrawalHistory.listWithdrawalPage(
               siteId,
               query,

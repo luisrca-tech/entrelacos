@@ -13,6 +13,7 @@ import {
 } from "./withdrawalComposition";
 import type { OriginalWithdrawal } from "./withdrawalExecution";
 import * as repairModule from "./withdrawalFailedFeeRepair";
+import * as refreshModule from "./withdrawalOnDemandRefresh";
 import * as reservationModule from "./withdrawalReservations";
 
 const now = new Date("2026-11-18T12:00:00.000Z");
@@ -334,6 +335,50 @@ describe("withdrawal history ports", () => {
       await composition.close();
     },
   );
+
+  it("asks Pagar.me for in-flight withdrawals on the first history page only", async () => {
+    const refresh = vi.fn(async () => ({ checked: 1, limited: 0 }));
+    let options:
+      | Parameters<typeof refreshModule.createWithdrawalOnDemandRefresh>[0]
+      | undefined;
+    const spy = vi
+      .spyOn(refreshModule, "createWithdrawalOnDemandRefresh")
+      .mockImplementation((input) => {
+        options = input;
+        return { refresh };
+      });
+    const execute = vi.fn(async (query: SQL) =>
+      new PgDialect().sqlToQuery(query).sql.includes("w.request_id")
+        ? { rows: [{ operationId: "operation-1", requestId: "request-1" }] }
+        : { rows: [] },
+    );
+    const composition = createWithdrawalComposition(config, {
+      db: { execute, transaction: vi.fn() } as never,
+    });
+    try {
+      await composition.ports.finance
+        ?.listWithdrawalPage?.("site-1", { limit: 20 })
+        .catch(() => undefined);
+      expect(refresh).toHaveBeenCalledExactlyOnceWith("site-1");
+      await composition.ports.finance
+        ?.listWithdrawalPage?.("site-1", { limit: 20, cursor: "next" })
+        .catch(() => undefined);
+      expect(refresh).toHaveBeenCalledOnce();
+      // In-flight means what the worker polls, of this site only.
+      await expect(options?.listInFlight("site-1")).resolves.toEqual([
+        { operationId: "operation-1", requestId: "request-1" },
+      ]);
+      const listed = new PgDialect().sqlToQuery(
+        execute.mock.calls.at(-1)?.[0] as SQL,
+      );
+      expect(listed.sql).toContain("op.state IN ('PROCESSING','UNKNOWN')");
+      expect(listed.params).toEqual(expect.arrayContaining(["site-1"]));
+      expect(options?.timeoutMs).toBeGreaterThan(0);
+    } finally {
+      await composition.close();
+      spy.mockRestore();
+    }
+  });
 
   it("preserves stored withdrawal history site validation", async () => {
     const composition = createWithdrawalComposition(config, {

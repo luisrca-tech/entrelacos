@@ -730,6 +730,20 @@ describe("Pagar.me withdrawal lookup", () => {
     });
   });
 
+  it("costs one provider GET and one custody row per poll of a transfer in flight (worker cost)", async () => {
+    const s = setup({ withdrawal: withdrawalFixture("pending") });
+    await expect(
+      s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
+    ).resolves.toMatchObject({
+      outcome: "FOUND",
+      observation: { outcome: "ACCEPTED" },
+    });
+    expect(s.client.getWithdrawal).toHaveBeenCalledOnce();
+    expect(s.client.listWithdrawals).not.toHaveBeenCalled();
+    expect(s.client.createWithdrawal).not.toHaveBeenCalled();
+    expect(s.stored.size).toBe(1);
+  });
+
   it("recovers a lost POST response from the withdrawal list, never replaying the POST", async () => {
     const pending = withdrawalFixture("pending");
     const s = setup({
