@@ -4,11 +4,15 @@ import {
   receivingConsentCoversCreatedRecipient,
   type WithdrawalIntent,
   type WithdrawalPageQuery,
+  withdrawalFailureOutcome,
 } from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import { sql } from "drizzle-orm";
 import type { ApiOptions } from "./app";
-import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
+import {
+  insertFinancialOperatorAlert,
+  WITHDRAWAL_FAILED_ALERT_PREFIX,
+} from "./financialOperatorAlertRepository";
 import {
   type FinancialAccountBinding,
   FinancialOverviewServiceError,
@@ -638,6 +642,40 @@ export function createWithdrawalComposition(
         details: { reason, withdrawalId: c.withdrawalId },
       });
     },
+    // The alert kind check has no failure kind, so it reuses
+    // WITHDRAWAL_UNRESOLVED under its own reference prefix: one open alert per
+    // withdrawal, apart from any unresolved alert it may already have.
+    async onFailure(original, failure) {
+      const c = original.correlation;
+      await insertFinancialOperatorAlert(db, {
+        kind: "WITHDRAWAL_UNRESOLVED",
+        // A provider refusal or missing balance points at our integration or
+        // our balance reading; the rest is one transfer to follow up.
+        severity: [
+          "PROVIDER_REJECTED",
+          "PROVIDER_BALANCE_UNAVAILABLE",
+        ].includes(failure.reason)
+          ? "critical"
+          : "warning",
+        environment: c.environment,
+        siteId: c.siteId,
+        accountId: c.accountId,
+        paymentReference: `${WITHDRAWAL_FAILED_ALERT_PREFIX}${c.operationId}`,
+        details: {
+          reason: "WITHDRAWAL_FAILED",
+          reasonCode: failure.reason,
+          attribution: withdrawalFailureOutcome(failure.reason).attribution,
+          withdrawalId: c.withdrawalId,
+          amountCents: c.amountCents,
+          ...(failure.providerStatus === undefined
+            ? {}
+            : { providerStatus: failure.providerStatus }),
+          ...(failure.providerMessage === undefined
+            ? {}
+            : { providerMessage: failure.providerMessage }),
+        },
+      });
+    },
   });
   let loop: ReturnType<typeof createGiftPaymentWorkerLoop> | undefined;
   const execution = createWithdrawalExecutionService({
@@ -662,12 +700,18 @@ export function createWithdrawalComposition(
     dispatch: adapter,
     lookup: adapter,
   });
-  async function loadProof(
+  /** Reads a stored observation and hands it to one custody loader. */
+  async function loadStored<T>(
     tx: ReceivingTransaction,
     withdrawalId: string,
     reference: string,
-    failure = false,
-  ) {
+    load: (
+      tx: ReceivingTransaction,
+      original: OriginalWithdrawal,
+      fence: DispatchFence,
+      reference: string,
+    ) => Promise<T | null>,
+  ): Promise<T | null> {
     const selected = await tx.execute(
       sql`SELECT payload FROM withdrawal_provider_observation WHERE id=${reference} AND environment=${mode} AND payload->'original'->'correlation'->>'withdrawalId'=${withdrawalId} LIMIT 2`,
     );
@@ -676,11 +720,45 @@ export function createWithdrawalComposition(
       payload: { original: OriginalWithdrawal; fence: DispatchFence };
     }>(selected).payload;
     if (!body?.original || !body?.fence) return null;
-    return (
+    return load(tx, body.original, body.fence, reference);
+  }
+  function loadProof(
+    tx: ReceivingTransaction,
+    withdrawalId: string,
+    reference: string,
+    failure = false,
+  ) {
+    return loadStored<
+      WithdrawalCompletionProof | WithdrawalTerminalFailureProof
+    >(
+      tx,
+      withdrawalId,
+      reference,
       failure
         ? custody.loadTerminalFailureInTransaction
-        : custody.loadCompletionProofInTransaction
-    )(tx, body.original, body.fence, reference);
+        : custody.loadCompletionProofInTransaction,
+    );
+  }
+  /**
+   * The reason is presentation only: any read problem just omits it. It is
+   * the last statement of decorateIntent's own read-only transaction, so a
+   * failed SELECT only turns that commit into a rollback.
+   */
+  async function loadFailureReason(
+    tx: ReceivingTransaction,
+    withdrawalId: string,
+    reference: string,
+  ) {
+    try {
+      return await loadStored(
+        tx,
+        withdrawalId,
+        reference,
+        custody.loadFailureReasonInTransaction,
+      );
+    } catch {
+      return null;
+    }
   }
   async function decorateIntent(
     intent: WithdrawalIntent,
@@ -701,10 +779,23 @@ export function createWithdrawalComposition(
         )
       )
         return intent;
+      const decorated = {
+        ...intent,
+        feeSemantics: row.snapshot.feeQuote.feeSemantics,
+      };
       // The settlement comes from a Pagar.me custody proof. A previous
       // provider's withdrawal keeps its stored amounts, read-only, without it.
-      if (intent.state !== "COMPLETED" || row.provider !== "PAGARME")
-        return { ...intent, feeSemantics: row.snapshot.feeQuote.feeSemantics };
+      if (row.provider !== "PAGARME") return decorated;
+      if (intent.state === "FAILED" || intent.state === "CANCELLED") {
+        // Only the classified reason leaves custody, never provider text. A
+        // failure without a verifiable reason keeps the generic state.
+        const failureReason =
+          typeof row.reference === "string"
+            ? await loadFailureReason(tx, intent.id, row.reference)
+            : null;
+        return failureReason ? { ...decorated, failureReason } : decorated;
+      }
+      if (intent.state !== "COMPLETED") return decorated;
       const proof = await loadProof(tx, intent.id, row.reference);
       if (
         proof?.outcome !== "COMPLETED" ||

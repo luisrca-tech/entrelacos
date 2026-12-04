@@ -4117,6 +4117,53 @@ describe("actual React withdrawal DOM", () => {
       }
     },
   );
+  it("explains a withdrawal the bank refused for an incorrect destination account", async () => {
+    const prior = {
+      ...existing(),
+      withdrawal: {
+        ...existing().withdrawal,
+        state: "FAILED" as const,
+        failureReason: "DESTINATION_ACCOUNT_INVALID" as const,
+      },
+    };
+    const f = await fixture({
+      ...context("2"),
+      recoverableRequests: [prior],
+    });
+    try {
+      f.setRequest(prior);
+      const { writeWithdrawalMarker } = await import("./withdrawalClient");
+      writeWithdrawalMarker(f.storage, {
+        version: 1,
+        siteId: access.siteId,
+        operatorUserId: access.userId,
+        mode: "sandbox",
+        requestId: "request-a",
+      });
+      const { node } = await mount(f);
+      const status = [...node.querySelectorAll('[role="status"]')].find(
+        (region) => region.textContent?.includes("O banco recusou"),
+      );
+      // What happened, whose side and the fix are announced together.
+      expect(status?.textContent).toContain(
+        "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
+      );
+      expect(status?.textContent).toContain(
+        "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível. Depois de corrigir, solicite de novo.",
+      );
+      expect(status?.textContent).toContain("Corrigir conta bancária");
+      const link = [...node.querySelectorAll("a")].find(
+        (anchor) => anchor.textContent === "Corrigir conta bancária",
+      );
+      expect(link?.getAttribute("href")).toBe(
+        "/sites/wedding-a/receiving/settings#bank-account",
+      );
+      expect(node.textContent).not.toContain("Saque não concluído.");
+      expect(node.textContent).not.toContain("Retomar saque");
+    } finally {
+      f.cleanup();
+    }
+  });
   it("reports a rejected password inside the password dialog without page notification blocks", async () => {
     const error = vi.spyOn(toast, "error");
     const f = await fixture(openContext());

@@ -137,6 +137,39 @@ export interface PagarmeWithdrawal {
   readonly amountCents: number;
   readonly status: string;
   readonly updatedAt: string;
+  /**
+   * The destination bank's answer (`bank_response`), as bounded plain text.
+   * Absent when Pagar.me sent none. Only classified, never shown to couples.
+   */
+  readonly bankResponse?: string;
+}
+
+/** Longest `bank_response` kept, in characters; the rest is cut off. */
+export const PAGARME_BANK_RESPONSE_MAX_LENGTH = 240;
+
+/**
+ * Pagar.me free text (`bank_response`, a refusal message), reduced to one
+ * line of plain text that jsonb accepts: lone surrogates and invisible format
+ * characters are dropped, control and line separators become spaces,
+ * whitespace collapses and the text is cut at the limit by code point.
+ * Anything but a non-blank string is dropped, so an unexpected shape never
+ * refuses the transfer itself.
+ */
+export function readPagarmeProviderText(
+  value: unknown,
+  limit = PAGARME_BANK_RESPONSE_MAX_LENGTH,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  // Characters are dropped before NFC so the result is stable: reading it
+  // again gives the same text, which the custody capture requires.
+  const plain = value
+    .replace(/[\p{Cs}\p{Cf}]/gu, "")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!plain) return undefined;
+  return [...plain].slice(0, limit).join("").trim();
 }
 
 export interface PagarmePayable {
@@ -484,6 +517,7 @@ function readTransfer(value: unknown): ReadTransfer {
   const sources = [raw.source_id, raw.recipient_id]
     .filter((id) => id !== undefined)
     .map(readPagarmeRecipientId);
+  const bank = readPagarmeProviderText(raw.bank_response);
   return {
     withdrawal: Object.freeze({
       id: withdrawalId(raw.id),
@@ -495,6 +529,7 @@ function readTransfer(value: unknown): ReadTransfer {
           raw.date_created ??
           raw.created_at,
       ),
+      ...(bank === undefined ? {} : { bankResponse: bank }),
     }),
     sources,
   };

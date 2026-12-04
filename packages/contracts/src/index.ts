@@ -12,6 +12,7 @@ export * from "./internalGifts";
 export * from "./ownerFinance";
 export * from "./password";
 export * from "./settlementCalendar";
+export * from "./withdrawalFailure";
 
 const strictObject = <T extends z.ZodRawShape>(shape: T) =>
   z.object(shape).strict();
