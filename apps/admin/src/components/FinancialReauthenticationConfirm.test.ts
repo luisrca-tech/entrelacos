@@ -250,4 +250,40 @@ describe("financial password dialog that runs the action", () => {
     expect(document.activeElement).toBe(password());
     expect(password().getAttribute("aria-invalid")).toBe("true");
   });
+
+  it("never lets a closed, late password check unlock the action of a new one", async () => {
+    const pending: ((value: unknown) => void)[] = [];
+    let finish = () => {};
+    const f = setup({
+      request: () => new Promise((resolve) => pending.push(resolve)),
+      onVerified: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const proof = {
+      reauthenticationToken: token,
+      expiresAt: new Date(now + 240_000).toISOString(),
+    };
+    await f.render();
+    await open();
+    await submit();
+    const cancel = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent === "Cancelar",
+      );
+    await act(async () => cancel()?.click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    await open();
+    await submit();
+    await act(async () => pending[1]?.(proof));
+    expect(f.onVerified).toHaveBeenCalledTimes(1);
+    expect(cancel()?.disabled).toBe(true);
+    // The first, abandoned check answers late.
+    await act(async () => pending[0]?.(proof));
+    expect(cancel()?.disabled).toBe(true);
+    expect(f.onVerified).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+  });
 });

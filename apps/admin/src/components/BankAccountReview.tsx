@@ -43,6 +43,12 @@ export function bankAccountReviewRows(
   ];
 }
 
+/** The review's own digits in one sentence, for the password dialog. */
+export function bankAccountSummary(account: BankAccountReviewData): string {
+  const [bank, branch, number, digit] = bankAccountReviewRows(account, true);
+  return `${bank?.[1]}, agência ${branch?.[1]}, conta ${number?.[1]}, dígito ${digit?.[1]}`;
+}
+
 /**
  * The bank data in full before it is saved, with the holder's required check.
  * Shared by the registration and the account change.

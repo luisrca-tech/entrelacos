@@ -108,10 +108,14 @@ function FinancialReauthenticationRuntime(props: Props) {
   const acting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
-  // The action and guard of the latest render: a password check may rerender
+  // The current submit; a closed or replaced one settles without effect.
+  const run = useRef(0);
+  // The action and guard of the latest commit: a password check may rerender
   // the caller (fresh context) before the action runs.
   const latest = useRef(props);
-  latest.current = props;
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
   const scope = useRef(props).current;
   const controller = useRef<ReturnType<
     typeof createFinancialReauthenticationController
@@ -136,13 +140,19 @@ function FinancialReauthenticationRuntime(props: Props) {
     setReady(true);
     return () => {
       if (input.current) input.current.value = "";
+      // A password check on the replaced controller can never finish.
+      if (!acting.current) abandon();
       dispose();
     };
   }, [scope, updateState, props.guard, props.request, props.now, generation]);
-  function close() {
-    // A password check still pending is abandoned: its controller is gone.
+  function abandon() {
+    run.current++;
     running.current = false;
     setBusy(false);
+  }
+  function close() {
+    // A password check still pending is abandoned: its controller is gone.
+    abandon();
     if (input.current) input.current.value = "";
     // Drops any unspent proof: the next action asks for the password again.
     controller.current?.dispose();
@@ -169,11 +179,12 @@ function FinancialReauthenticationRuntime(props: Props) {
       return;
     running.current = true;
     setBusy(true);
+    const token = ++run.current;
     let done = false;
     void submitFinancialPassword(active, input.current)
       .then(async () => {
         // Closed while the password was checked: nothing else to do.
-        if (controller.current !== active) return;
+        if (run.current !== token || controller.current !== active) return;
         const verified = active.getState().status === "verified";
         // A failed password stays in the dialog with its message.
         if (!verified) return;
@@ -188,9 +199,9 @@ function FinancialReauthenticationRuntime(props: Props) {
         // The caller reports its own failure on the page.
       })
       .finally(() => {
+        if (run.current !== token) return;
         acting.current = false;
         setLocked(false);
-        if (controller.current !== active) return;
         running.current = false;
         setBusy(false);
         // The proof is spent or void: the caller's result is on the page.

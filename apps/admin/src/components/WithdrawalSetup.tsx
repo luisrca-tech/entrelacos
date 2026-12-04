@@ -2631,9 +2631,7 @@ function WithdrawalActions({
       : request.state === "EXISTING"
         ? {
             ...request.withdrawal,
-            maskedDestination:
-              request.preview?.maskedDestination ??
-              withdrawalFlowCopy.anyAccount,
+            maskedDestination: request.preview?.maskedDestination ?? null,
           }
         : null;
   return (
@@ -2738,7 +2736,8 @@ function WithdrawalActions({
             onVerified={(consumeProof) =>
               // The account read again while the dialog was open.
               action === "CONFIRM_NEW" && !destinationGate.ready
-                ? undefined
+                ? // The account must be checked again: say so beside it.
+                  setCheckMissing((count) => count + 1)
                 : controller
                     .act(
                       action,

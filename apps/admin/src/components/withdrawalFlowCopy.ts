@@ -18,8 +18,10 @@ export const withdrawalFlowCopy = {
   anyAccount: "a conta cadastrada",
   accountCheckNeeded: "Marque a conferência da conta para confirmar o saque.",
   // The password dialog restates what the click sends, nothing more.
-  arrives: (net: string, destination: string) =>
-    `${net} vão para ${destination}.`,
+  arrives: (net: string, destination: string | null) =>
+    destination
+      ? `Chegam ${net} em ${destination}.`
+      : `Chegam ${net} na conta cadastrada.`,
   registeredNotSent:
     "O saque foi registrado e ainda não foi enviado ao banco. Verifique o andamento.",
   changeAmount: "Mudar o valor",
