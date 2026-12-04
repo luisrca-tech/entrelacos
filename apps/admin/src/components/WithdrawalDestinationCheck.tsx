@@ -1,5 +1,10 @@
 import type { WithdrawalDestination } from "@entrelacos/contracts";
 import { useEffect, useState } from "react";
+import { bankAccountCopy } from "./bankAccountHints";
+import {
+  type BankAccountReviewStorage,
+  reviewedAccountMatches,
+} from "./bankAccountReviewRecord";
 import { accountTypeLabel, bankLabel } from "./receivingBankAccountForm";
 import {
   loadWithdrawalDestination,
@@ -47,6 +52,8 @@ export function WithdrawalDestinationCheck({
   request,
   disabled,
   onChange,
+  reviewStorage,
+  userId,
 }: {
   siteId: string;
   destinationVersion: number;
@@ -54,23 +61,50 @@ export function WithdrawalDestinationCheck({
   request?: WithdrawalTransport;
   disabled?: boolean;
   onChange(gate: WithdrawalDestinationGate): void;
+  /** Where a review made at registration or change is kept. */
+  reviewStorage?: BankAccountReviewStorage | null;
+  userId?: string | null;
 }) {
   const [destination, setDestination] = useState<
     WithdrawalDestination | "loading" | "unavailable"
   >("loading");
   const [checked, setChecked] = useState(false);
+  // The same account was just reviewed at registration or change: one line
+  // instead of the same review twice in a row.
+  const [reviewedBefore, setReviewedBefore] = useState(false);
   useEffect(() => {
     let active = true;
     setDestination("loading");
     setChecked(false);
-    loadWithdrawalDestination(siteId, request).then(
-      (value) => active && setDestination(value),
-      () => active && setDestination("unavailable"),
-    );
+    setReviewedBefore(false);
+    loadWithdrawalDestination(siteId, request)
+      .then(async (value) => {
+        const reused =
+          !!value.confirmationRequired &&
+          !!value.account &&
+          !!reviewStorage &&
+          !!userId &&
+          (await reviewedAccountMatches(
+            reviewStorage,
+            { siteId, userId },
+            {
+              bank: value.account.bankCode,
+              branchNumber: value.account.branchNumber,
+              branchCheckDigit: value.account.branchCheckDigit,
+              accountNumber: value.account.accountNumber,
+              accountCheckDigit: value.account.accountCheckDigit,
+            },
+            Date.now(),
+          ));
+        if (!active) return;
+        setReviewedBefore(reused);
+        setDestination(value);
+      })
+      .catch(() => active && setDestination("unavailable"));
     return () => {
       active = false;
     };
-  }, [siteId, request]);
+  }, [siteId, request, reviewStorage, userId]);
   const changed =
     typeof destination === "object" &&
     destination.destinationVersion !== destinationVersion;
@@ -84,11 +118,18 @@ export function WithdrawalDestinationCheck({
     onChange(
       required === false
         ? { ready: true }
-        : required && account && checked
+        : required && account && (checked || reviewedBefore)
           ? { ready: true, confirmedDestinationVersion: destinationVersion }
           : { ready: false },
     );
-  }, [required, account, checked, destinationVersion, onChange]);
+  }, [
+    required,
+    account,
+    checked,
+    reviewedBefore,
+    destinationVersion,
+    onChange,
+  ]);
   if (required === false) return null;
   const notice = (text: string) => (
     <p
@@ -106,6 +147,16 @@ export function WithdrawalDestinationCheck({
     );
   if (changed) return notice(withdrawalDestinationCopy.changed);
   if (!account) return notice(withdrawalDestinationCopy.unavailable);
+  if (reviewedBefore)
+    return notice(
+      bankAccountCopy.reviewedBefore(
+        `${bankLabel(account.bankCode)}, agência ${
+          account.branchCheckDigit
+            ? `${account.branchNumber}-${account.branchCheckDigit}`
+            : account.branchNumber
+        }, conta ${account.accountNumber}-${account.accountCheckDigit}`,
+      ),
+    );
   const branch = account.branchCheckDigit
     ? `${account.branchNumber}-${account.branchCheckDigit}`
     : account.branchNumber;

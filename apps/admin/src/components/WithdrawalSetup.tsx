@@ -1,6 +1,6 @@
 import {
-  GIFT_PLATFORM_TARIFFS,
   meResponseSchema,
+  PAGARME_WITHDRAWAL_FEE_CENTS,
   type SiteAccess,
   type WithdrawalIntent,
   type WithdrawalPreviewInput,
@@ -10,6 +10,7 @@ import {
 import { showSandboxNotice, toast } from "@entrelacos/ui";
 import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, apiRequest } from "../lib/apiClient";
+import { browserReviewStorage } from "./bankAccountReviewRecord";
 import {
   FinancialReauthenticationForm,
   type FinancialReauthenticationHandle,
@@ -1925,7 +1926,7 @@ function AmountRows({ rows }: { rows: [string, string][] }) {
   );
 }
 
-const withdrawalFeeCents = GIFT_PLATFORM_TARIFFS.withdrawalFeeCents;
+const withdrawalFeeCents = PAGARME_WITHDRAWAL_FEE_CENTS;
 // Estimates the net while the amount is typed; the preview holds the terms.
 function WithdrawalFeeNote({ amount }: { amount: string }) {
   const cents = parseGiftPriceToCents(amount);
@@ -2476,6 +2477,8 @@ function WithdrawalActions({
               request={ports?.request}
               disabled={state.busy}
               onChange={setDestinationGate}
+              reviewStorage={ports?.storage ?? browserReviewStorage()}
+              userId={scope.access?.userId}
             />
           )}
           <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">

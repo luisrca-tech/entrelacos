@@ -35,6 +35,7 @@ import {
 } from "../../../api/src/withdrawalReservations";
 import { createWithdrawalStoredPresentationLoader } from "../../../api/src/withdrawalStoredPresentation";
 import { ApiError, apiRequest } from "../lib/apiClient";
+import { recordReviewedAccount } from "./bankAccountReviewRecord";
 import { createPanelActorOwner } from "./panelActor";
 import {
   createWithdrawalSetupController,
@@ -4413,6 +4414,62 @@ describe("actual React withdrawal DOM", () => {
         expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
           false,
         );
+      } finally {
+        f.cleanup();
+      }
+    });
+    it("reuses a review of the same account made when it was registered", async () => {
+      const f = await fixture(openContext());
+      f.setDestination(payoutDestination(true));
+      const account = required(payoutDestination(true).account);
+      await recordReviewedAccount(
+        f.storage,
+        { siteId: access.siteId, userId: access.userId },
+        {
+          bank: account.bankCode,
+          branchNumber: account.branchNumber,
+          accountNumber: account.accountNumber,
+          accountCheckDigit: account.accountCheckDigit,
+        },
+        Date.now(),
+      );
+      try {
+        const { node } = await mount(f);
+        // One line instead of the same review twice in a row.
+        expect(node.textContent).toContain(
+          "Você conferiu esta conta no app do banco ao cadastrá-la: Nubank (260), agência 0001, conta 12345678-9.",
+        );
+        expect(node.textContent).not.toContain("Conferi banco, agência");
+        await act(async () =>
+          checkbox(node, "Confirmo os termos originais").click(),
+        );
+        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
+          false,
+        );
+      } finally {
+        f.cleanup();
+      }
+    });
+    it("asks again when the reviewed account is not the one Pagar.me holds", async () => {
+      const f = await fixture(openContext());
+      f.setDestination(payoutDestination(true));
+      await recordReviewedAccount(
+        f.storage,
+        { siteId: access.siteId, userId: access.userId },
+        {
+          bank: "260",
+          branchNumber: "0001",
+          accountNumber: "123456789",
+          accountCheckDigit: "9",
+        },
+        Date.now(),
+      );
+      try {
+        const { node } = await mount(f);
+        expect(node.textContent).toContain(
+          "Confira a conta antes do primeiro saque",
+        );
+        expect(node.textContent).not.toContain("Você conferiu esta conta");
       } finally {
         f.cleanup();
       }
