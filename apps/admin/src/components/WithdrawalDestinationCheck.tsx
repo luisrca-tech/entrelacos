@@ -30,7 +30,7 @@ export const withdrawalDestinationCopy = {
     `Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de ${money.format(feeCents / 100)} do saque não é devolvida.`,
   confirm: "Conferi banco, agência, conta, dígito e titular no app do banco.",
   changed:
-    "A conta de destino mudou depois desta prévia. Encerre a solicitação e consulte uma nova prévia.",
+    "A conta de destino mudou depois desta prévia. Use “Mudar o valor” para consultar uma nova prévia.",
   unavailable:
     "Não foi possível mostrar a conta de destino completa. Confira a conta em Recebimento e consulte a situação novamente.",
 };

@@ -10,8 +10,9 @@ export const withdrawalFlowCopy = {
   recoverCheck: "Confirmo que quero retomar este saque.",
   confirm: "Confirmar saque",
   recover: "Retomar saque",
-  confirmed: (net: string, destination: string, forecast: string | null) =>
-    `Saque solicitado: ${net} para ${destination}.${forecast ? ` Previsão de envio: ${forecast}.` : ""}`,
+  // `dispatch` is the forecast line, or the neutral line once its day passed.
+  confirmed: (net: string, destination: string, dispatch: string | null) =>
+    `Saque confirmado: ${net} para ${destination}.${dispatch ? ` ${dispatch.endsWith(".") ? dispatch : `${dispatch}.`}` : ""}`,
   completed: (net: string, destination: string) =>
     `Saque concluído: ${net} para ${destination}.`,
   cancelled: "Saque cancelado.",
@@ -19,6 +20,11 @@ export const withdrawalFlowCopy = {
   anyAccount: "a conta cadastrada",
   passwordNeeded: "Confirme a senha para continuar.",
   checkNeeded: "Marque “Confirmo este saque.” para continuar.",
+  recoverCheckNeeded:
+    "Marque “Confirmo que quero retomar este saque.” para continuar.",
+  accountCheckNeeded: "Marque a conferência da conta para continuar.",
+  registeredNotSent:
+    "O saque foi registrado e ainda não foi enviado ao banco. Verifique o andamento.",
   changeAmount: "Mudar o valor",
   restartExpired: "Fazer nova prévia",
   // History: the one pending state where the couple must wait.
