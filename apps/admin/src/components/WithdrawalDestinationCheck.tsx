@@ -26,8 +26,6 @@ const money = new Intl.NumberFormat("pt-BR", {
 export const withdrawalDestinationCopy = {
   loading: "Carregando a conta de destino…",
   title: "Confira a conta antes do primeiro saque",
-  intro:
-    "O banco só confere a conta depois do envio. Compare cada número com o app do banco.",
   feeWarning: (feeCents: number) =>
     `Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de ${money.format(feeCents / 100)} do saque não é devolvida.`,
   confirm: "Conferi banco, agência, conta, dígito e titular no app do banco.",
@@ -191,9 +189,6 @@ export function WithdrawalDestinationCheck({
       >
         {withdrawalDestinationCopy.title}
       </h3>
-      <p className="m-0 text-[13px] leading-[1.5] text-admin-text-secondary">
-        {withdrawalDestinationCopy.intro}
-      </p>
       <dl className="m-0 grid gap-1.5 text-sm">
         {rows.map(([label, value, hint]) => (
           <div key={label} className="flex min-w-0 justify-between gap-3">

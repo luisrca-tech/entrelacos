@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { createHash, createHmac, webcrypto } from "node:crypto";
+import { createHmac, webcrypto } from "node:crypto";
 import { createRequire } from "node:module";
 import { URL as NodeURL } from "node:url";
 import { transferableAbortController } from "node:util";
@@ -13,7 +13,7 @@ import {
   type WithdrawalRequestStatus,
 } from "@entrelacos/contracts";
 import { toast } from "@entrelacos/ui";
-import { act, createElement, StrictMode, useLayoutEffect } from "react";
+import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,8 +29,6 @@ import { loadReceivingContext } from "../../../api/src/receivingRepository";
 import { createWithdrawalReservationRepository } from "../../../api/src/withdrawalReservationRepository";
 import {
   createWithdrawalReservationService,
-  hashWithdrawalConsentSnapshot,
-  type WithdrawalConsentSnapshot,
   type WithdrawalFeeScope,
 } from "../../../api/src/withdrawalReservations";
 import { createWithdrawalStoredPresentationLoader } from "../../../api/src/withdrawalStoredPresentation";
@@ -1283,18 +1281,10 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
   timeout: 20_000,
 }, () => {
   it("installs a real SQL context ahead of the browser at once without repeating its read", async () => {
-    let sqlAheadMs = 0;
+    // The lead is there from the first read: the form reads on its own.
     const f = await withdrawalHttpBridge({
-      sqlNow: () => new Date(Date.now() + sqlAheadMs),
+      sqlNow: () => new Date(Date.now() + 500),
     });
-    sqlAheadMs = 500;
-    await act(async () =>
-      required(
-        [...f.node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Consultar situação",
-        ),
-      ).click(),
-    );
     await f.settle();
     const calls = f.request.mock.calls.length;
     expect(f.node.querySelector("#withdrawal-amount")).not.toBeNull();
@@ -1391,7 +1381,7 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
       f.state.commitLost = lost;
       const confirm = required(
         [...f.node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Confirmar solicitação de saque",
+          (button) => button.textContent === "Confirmar saque",
         ),
       );
       expect(confirm.disabled).toBe(true);
@@ -1494,7 +1484,9 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
     f.tables.withdrawal_intent[0].state = "UNKNOWN";
     f.tables.withdrawal_intent[0].updatedAt = new Date(start + 1).toISOString();
     await httpWithdrawalClick(f, "Consultar situação");
-    expect(f.node.textContent).toContain("Resultado em verificação");
+    expect(f.node.textContent).toContain(
+      "Há um saque em verificação em Histórico de saques. Aguarde o resultado antes de pedir outro.",
+    );
     expect(f.node.querySelector("#withdrawal-amount")).toBeNull();
     const context = await f.request("/v1/sites/wedding-a/withdrawals/context");
     expect(context).toMatchObject({
@@ -1544,169 +1536,6 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
     expect([...f.storage.data.values()]).toEqual(marker);
     expect(f.node.querySelector("#withdrawal-amount")).toBeNull();
     expect(f.responses.at(-1)?.status).toBe(503);
-  });
-  it("reads the real 100-row cursor page, separate OPEN obligation and deliberately selected exact original ID", async () => {
-    const f = await httpWithdrawalHistory();
-    const writes = f.queries.filter(
-      (value) =>
-        /^(?:update|insert)/i.test(value.sql) &&
-        !/^update "session"/i.test(value.sql),
-    ).length;
-    const activity = f.state.activity;
-    await httpWithdrawalClick(f, "Consultar situação");
-    await expect(
-      f.request("/v1/sites/wedding-a/withdrawals/context"),
-    ).resolves.toMatchObject({
-      context: {
-        openRequest: { requestId: "zz-open-original" },
-        newRequestAllowed: false,
-        reason: "OPEN_REQUEST",
-      },
-    });
-    const more = required(
-      [...f.node.querySelectorAll("button")].find(
-        (button) => button.textContent === "Carregar mais solicitações",
-      ),
-    );
-    expect(more.disabled).toBe(false);
-    expect(f.responses.at(-1)?.status).toBe(200);
-    expect(
-      f.request.mock.calls.some(([path]) => path.includes("cursor=")),
-    ).toBe(false);
-    await act(async () => {
-      more.click();
-      more.click();
-    });
-    await f.settle();
-    expect(
-      f.node.querySelector('[role="alert"]')?.textContent ?? null,
-    ).toBeNull();
-    expect(f.owner.getSnapshot().status).toBe("verified");
-    expect(
-      f.request.mock.calls
-        .filter(([path]) => path.includes("cursor="))
-        .map(([path]) => path),
-    ).toEqual([
-      "/v1/sites/wedding-a/withdrawals/context?cursor=wc1%3Ahistory-099",
-    ]);
-    await httpWithdrawalSelect(f, "history-099");
-    expect(
-      f.request.mock.calls.some(([path]) =>
-        path.endsWith("/requests/history-099"),
-      ),
-    ).toBe(true);
-    expect(
-      f.node.querySelector('[data-request-id="history-099"]'),
-    ).not.toBeNull();
-    expect(f.node.textContent).toContain("Retomar solicitação em andamento");
-    expect(
-      f.queries.filter(
-        (value) =>
-          /^(?:update|insert)/i.test(value.sql) &&
-          !/^update "session"/i.test(value.sql),
-      ),
-    ).toHaveLength(writes);
-    expect(f.state.activity).toBe(activity + 1);
-    expect(
-      f.responses
-        .filter((value) => value.method === "GET")
-        .every((value) => value.cookie === null),
-    ).toBe(true);
-    expect(f.tables.withdrawal_intent).toHaveLength(101);
-    expect(
-      f.tables.withdrawal_request.filter((row) => row.state === "OPEN"),
-    ).toHaveLength(1);
-  });
-  it("keeps the actual driver request pending after abort and keyed owner replacement until it settles", async () => {
-    const f = await httpWithdrawalHistory();
-    await httpWithdrawalClick(f, "Consultar situação");
-    const gate = f.block(/FROM "withdrawal_request" r/);
-    const refresh = required(
-      [...f.node.querySelectorAll("button")].find(
-        (button) => button.textContent === "Carregar mais solicitações",
-      ),
-    );
-    await act(async () => refresh.click());
-    await gate.entered.promise;
-    expect(f.pending.size).toBe(1);
-    const oldWork = required([...f.pending][0]);
-    const nativeRequest = required(f.nativeRequests.at(-1));
-    const reads = f.request.mock.calls.length;
-    await act(async () => {
-      f.owner.invalidate(false);
-      await f.owner.load();
-    });
-    await act(async () =>
-      f.root.render(
-        createElement(
-          StrictMode,
-          null,
-          createElement(WithdrawalSetup, {
-            ...f.scope,
-            sessionEpoch: f.owner.getSnapshot().sessionEpoch,
-            ports: f.ports,
-          }),
-        ),
-      ),
-    );
-    expect(nativeRequest.signal.aborted).toBe(true);
-    for (;;) {
-      const issued = f.request.mock.calls.length;
-      await act(async () => {
-        await Promise.allSettled(
-          [...f.pending].filter((work) => work !== oldWork),
-        );
-      });
-      if (
-        f.pending.size === 1 &&
-        f.pending.has(oldWork) &&
-        f.request.mock.calls.length === issued
-      )
-        break;
-    }
-    expect(f.pending.has(oldWork)).toBe(true);
-    expect(f.pending.size).toBe(1);
-    const count = f.request.mock.calls.length;
-    const more = required(
-      [...f.node.querySelectorAll("button")].find(
-        (button) => button.textContent === "Carregar mais solicitações",
-      ),
-    );
-    await act(async () => more.click());
-    expect(f.request.mock.calls.length).toBe(count);
-    expect(count).toBeGreaterThan(reads);
-    const replacement = f.owner.getSnapshot();
-    gate.release.resolve();
-    await f.settle();
-    expect(f.pending.size).toBe(0);
-    expect(f.owner.getSnapshot()).toBe(replacement);
-    expect(f.node.innerHTML).not.toContain("fr1.");
-    expect(f.tables.withdrawal_request).toHaveLength(102);
-  });
-  it("rejects a real-router exact observation older than its freshly read canonical UNKNOWN floor", async () => {
-    const f = await httpWithdrawalHistory(true);
-    const intent = required(
-      f.tables.withdrawal_intent.find((row) => row.requestId === "history-099"),
-    );
-    const older = structuredClone(intent);
-    older.state = "REQUESTED";
-    older.updatedAt = new Date(start + 1).toISOString();
-    await httpWithdrawalSelect(f, "history-099");
-    expect(f.node.textContent).toContain("Resultado em verificação");
-    const marker = [...f.storage.data.values()];
-    f.state.exactNativeOverride = older;
-    await httpWithdrawalSelect(f, "history-099");
-    expect(f.responses.at(-1)).toMatchObject({
-      path: "/v1/sites/wedding-a/withdrawals/requests/history-099",
-      status: 200,
-    });
-    expect(f.node.textContent).toContain("Resultado em verificação");
-    expect(f.node.querySelector("#withdrawal-amount")).toBeNull();
-    expect([...f.storage.data.values()]).toEqual(marker);
-    expect(f.tables.withdrawal_intent).toHaveLength(101);
-    expect(
-      f.tables.withdrawal_request.filter((row) => row.state === "OPEN"),
-    ).toHaveLength(1);
   });
   it("rejects another purpose's real proof before any new hold", async () => {
     const f = await withdrawalHttpBridge();
@@ -1768,19 +1597,6 @@ async function httpWithdrawalClick(
   await act(async () => button.click());
   await f.settle();
 }
-async function httpWithdrawalSelect(
-  f: Awaited<ReturnType<typeof withdrawalHttpBridge>>,
-  requestId: string,
-) {
-  const row = required(
-    f.node.querySelector(`[data-request-id="${requestId}"]`),
-  );
-  const select = row.querySelector<HTMLButtonElement>("button");
-  if (select) {
-    await act(async () => select.click());
-    await f.settle();
-  } else await httpWithdrawalClick(f, "Consultar situação");
-}
 async function httpWithdrawalReserved() {
   const f = await withdrawalHttpBridge();
   await httpWithdrawalPreview(f);
@@ -1790,111 +1606,10 @@ async function httpWithdrawalReserved() {
       f.node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
     ).click(),
   );
-  await httpWithdrawalClick(f, "Confirmar solicitação de saque");
+  await httpWithdrawalClick(f, "Confirmar saque");
   expect(f.tables.withdrawal_intent).toHaveLength(1);
   return f;
 }
-async function httpWithdrawalHistory(unknown = false) {
-  const f = await httpWithdrawalReserved();
-  const originalRequest = required(f.tables.withdrawal_request[0]);
-  const originalIntent = required(f.tables.withdrawal_intent[0]);
-  const originalOperation = required(f.tables.financial_operation[0]);
-  for (let index = 0; index < 100; index++) {
-    const requestId = `history-${String(index).padStart(3, "0")}`;
-    const request = structuredClone(originalRequest);
-    const intent = structuredClone(originalIntent);
-    const operation = structuredClone(originalOperation);
-    const originalPreview = structuredClone(
-      request.previewSnapshot,
-    ) as WithdrawalConsentSnapshot;
-    const preview = {
-      ...originalPreview,
-      preview: { ...originalPreview.preview, requestId },
-    };
-    const requestHash = createHash("sha256")
-      .update(
-        JSON.stringify([
-          "withdrawal.reservation.v1",
-          access.siteId,
-          requestId,
-          "admin-a",
-          "sandbox",
-          10000,
-          3,
-        ]),
-      )
-      .digest("hex");
-    Object.assign(intent, {
-      id: `intent-${requestId}`,
-      requestId,
-      requestHash,
-    });
-    const snapshot = operation.requestSnapshot as {
-      requestId: string;
-      operationId: string;
-      requestHash: string;
-      intent: { id: string };
-    };
-    snapshot.requestId = requestId;
-    snapshot.operationId = `operation-${requestId}`;
-    snapshot.requestHash = requestHash;
-    snapshot.intent.id = intent.id as string;
-    Object.assign(operation, {
-      id: snapshot.operationId,
-      withdrawalIntentId: intent.id,
-      requestId,
-      requestHash,
-    });
-    Object.assign(request, {
-      id: `association-${requestId}`,
-      requestId,
-      withdrawalIntentId: intent.id,
-      previewSnapshot: preview,
-      previewHash: hashWithdrawalConsentSnapshot(preview),
-    });
-    f.tables.withdrawal_request.push(request);
-    f.tables.withdrawal_intent.push(intent);
-    f.tables.financial_operation.push(operation);
-  }
-  const context = (await f.request(
-    "/v1/sites/wedding-a/withdrawals/context",
-  )) as { context: WithdrawalRequestContext };
-  await f.request("/v1/sites/wedding-a/withdrawals/preview", {
-    method: "POST",
-    body: {
-      requestId: "zz-open-original",
-      amountCents: 10000,
-      scopeRevision: context.context.scopeRevision,
-    },
-  });
-  // A separate clean viewer has no retained action marker; the original viewer keeps its marker.
-  if (unknown) {
-    vi.setSystemTime(start + 2);
-    const intent = required(
-      f.tables.withdrawal_intent.find((row) => row.requestId === "history-099"),
-    );
-    intent.state = "UNKNOWN";
-    intent.updatedAt = new Date(start + 2).toISOString();
-  }
-  const originalMarker = [...f.storage.data.values()];
-  const cleanStorage = memory();
-  await act(async () =>
-    f.root.render(
-      createElement(
-        StrictMode,
-        null,
-        createElement(WithdrawalSetup, {
-          ...f.scope,
-          ports: { ...f.ports, storage: cleanStorage },
-        }),
-      ),
-    ),
-  );
-  await f.settle();
-  expect([...f.storage.data.values()]).toEqual(originalMarker);
-  return f;
-}
-
 async function httpWithdrawalPreview(
   f: Awaited<ReturnType<typeof withdrawalHttpBridge>>,
 ) {
@@ -2031,6 +1746,210 @@ describe("withdrawal request without balance", () => {
   });
 });
 
+describe("simple withdrawal flow", () => {
+  const token = `fr1.cHJvb2Y.${"A".repeat(43)}`;
+  const text = (node: HTMLElement) =>
+    (node.textContent ?? "").replace(/\s+/g, " ");
+  // The main view without the collapsed "Detalhes".
+  const mainText = (node: HTMLElement) => {
+    const copy = node.cloneNode(true) as HTMLElement;
+    for (const details of copy.querySelectorAll("details")) details.remove();
+    return text(copy);
+  };
+  const buttons = (node: HTMLElement) =>
+    [...node.querySelectorAll("button")].map((value) => value.textContent);
+  const posts = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.request.mock.calls.filter(
+      ([path, options]) =>
+        path.endsWith("/withdrawals") && options?.method === "POST",
+    );
+  function serve(
+    f: Awaited<ReturnType<typeof fixture>>,
+    confirm: () => Promise<unknown>,
+  ) {
+    const native = required(f.request.getMockImplementation());
+    f.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/financial-reauthentication"))
+        return {
+          reauthenticationToken: token,
+          expiresAt: new Date(start + 300000).toISOString(),
+        };
+      if (path.endsWith("/withdrawals") && options?.method === "POST")
+        return confirm();
+      return native(path, options);
+    });
+  }
+  async function confirmWithdrawal(node: HTMLElement) {
+    const input = required(
+      document.querySelector<HTMLInputElement>('input[type="password"]'),
+    );
+    input.value = "synthetic-password";
+    await act(async () =>
+      required(input.closest("form")).dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      ),
+    );
+    await act(async () =>
+      required(
+        node.querySelector<HTMLInputElement>('input[type="checkbox"]'),
+      ).click(),
+    );
+    await act(async () =>
+      required(
+        [...node.querySelectorAll("button")].find(
+          (value) => value.textContent === "Confirmar saque",
+        ),
+      ).click(),
+    );
+  }
+
+  it("summarizes amount, fee, net and account in plain words, with one validity timer", async () => {
+    const f = await fixture(openContext());
+    try {
+      const { node } = await mount(f);
+      const main = mainText(node);
+      const summary = [
+        ...required(node.querySelector("dl")).querySelectorAll("div"),
+      ].map((row) =>
+        [row.querySelector("dt"), row.querySelector("dd")].map((cell) =>
+          text(required(cell)),
+        ),
+      );
+      expect(summary).toEqual([
+        ["Valor do saque", "R$ 100,00"],
+        ["Tarifa", "R$ 2,50"],
+        ["Chega na conta", "R$ 97,50"],
+        ["Conta de destino", "Banco **** 1234"],
+      ]);
+      expect(main).not.toMatch(/máxim|mínim|limite aprovado/i);
+      // One clock: the countdown, never an expiry time of day beside it.
+      expect(main.match(/Prévia válida por/g)).toHaveLength(1);
+      expect(main).not.toContain("Validade da prévia");
+      expect(main).not.toContain("Nome no perfil");
+      expect(buttons(node)).toContain("Confirmar saque");
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("returns to the initial form after a confirmed withdrawal, with its forecast", async () => {
+    const f = await fixture(openContext());
+    const processing = {
+      ...existing().withdrawal,
+      state: "PROCESSING" as const,
+    };
+    serve(f, async () => {
+      f.setContext(context("2"));
+      f.setRequest({ ...existing(), withdrawal: processing });
+      return { requestId: "request-a", withdrawal: processing };
+    });
+    try {
+      const { node } = await mount(f);
+      await confirmWithdrawal(node);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const content = text(node);
+      // Requested Monday 12/10 at 15:00 in São Paulo, a bank holiday.
+      expect(content).toContain(
+        "Saque solicitado: R$ 97,50 para Banco **** 1234. Previsão de envio: terça, 13/10.",
+      );
+      expect(content).toContain(
+        "Acompanhe em Histórico de saques. Um novo saque é outra transferência, com outra tarifa.",
+      );
+      // Initial state: no preview, no timer, no checkbox, an empty amount.
+      expect(content).not.toContain("Prévia válida por");
+      expect(content).not.toContain("Chega na conta");
+      expect(node.querySelector('input[type="checkbox"]')).toBeNull();
+      expect(
+        required(node.querySelector<HTMLInputElement>("#withdrawal-amount"))
+          .value,
+      ).toBe("");
+      // Tracking lives in the history only.
+      expect(buttons(node)).not.toContain("Consultar situação");
+      expect(buttons(node)).not.toContain("Encerrar solicitação");
+      expect(content).not.toContain("Solicitações para acompanhar");
+      // The server holds the withdrawal: nothing left to recover here.
+      expect(f.storage.data.size).toBe(0);
+      expect(posts(f)).toHaveLength(1);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("keeps an ambiguous confirmation on the same request: no second withdrawal, the retry reuses it", async () => {
+    const f = await fixture(openContext());
+    serve(f, async () => {
+      throw new DOMException("Timed out", "TimeoutError");
+    });
+    try {
+      const { node } = await mount(f);
+      await confirmWithdrawal(node);
+      const content = text(node);
+      expect(content).toContain(
+        "Não foi possível confirmar se o saque foi feito. Ele aparece em Histórico de saques assim que for registrado. Verifique antes de pedir de novo.",
+      );
+      // No form for a new withdrawal while the outcome is unknown.
+      expect(node.querySelector("#withdrawal-amount")).toBeNull();
+      expect(content).not.toContain("Solicitações para acompanhar");
+      expect(f.storage.data.size).toBe(1);
+      await act(async () =>
+        required(
+          [...node.querySelectorAll("button")].find(
+            (value) => value.textContent === "Verificar o saque",
+          ),
+        ).click(),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () =>
+        [...node.querySelectorAll("button")]
+          .find((value) => value.textContent === "Confirmar senha")
+          ?.click(),
+      );
+      await confirmWithdrawal(node);
+      // Both attempts carry the one request id: the API keeps one withdrawal.
+      expect(
+        posts(f).map(
+          ([, options]) =>
+            (required(options).body as { requestId: string }).requestId,
+        ),
+      ).toEqual(["request-a", "request-a"]);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("does not list requests to track, but offers to resume one never sent to the bank", async () => {
+    const sent = {
+      ...existing(open("request-b")),
+      withdrawal: {
+        ...existing().withdrawal,
+        id: "withdrawal-b",
+        state: "PROCESSING" as const,
+      },
+    };
+    const neverSent = existing(open("request-c"));
+    const f = await fixture({
+      ...context("2"),
+      recoverableRequests: [sent, neverSent],
+    });
+    try {
+      const { node } = await mount(f, false);
+      const content = text(node);
+      expect(content).not.toContain("Solicitações para acompanhar");
+      expect(content).not.toContain("Em acompanhamento");
+      expect(content).toContain(
+        "Um saque de R$ 100,00 ainda não foi enviado ao banco.",
+      );
+      expect(buttons(node)).toContain("Retomar este saque");
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
 describe("withdrawal fee before confirmation", () => {
   const fee = GIFT_PLATFORM_TARIFFS.withdrawalFeeCents;
   const text = (node: HTMLElement) =>
@@ -2072,7 +1991,7 @@ describe("withdrawal fee before confirmation", () => {
       expect(content).toContain("R$ 3,67");
       expect(content).toContain("Valor líquido");
       expect(content).toContain("R$ 96,33");
-      const confirm = content.indexOf("Confirmar solicitação de saque");
+      const confirm = content.indexOf("Confirmar saque");
       expect(confirm).toBeGreaterThan(content.indexOf("R$ 96,33"));
       expect(content).toContain("Conta de destino");
     } finally {
@@ -2086,12 +2005,10 @@ describe("withdrawal fee before confirmation", () => {
       const { node } = await mount(f, false);
       const content = text(node);
       const forecast = content.search(
-        /Saques pedidos até as 15h \(horário de Brasília\) em dias úteis são enviados no mesmo dia\. Depois disso, no próximo dia útil\. Previsão de envio: [a-zç]+, \d\d\/\d\d\./,
+        /Saques pedidos até as 15h \(horário de Brasília\) em dias úteis são enviados no mesmo dia\. Depois disso, no próximo dia útil\. Previsão de envio: terça, 13\/10\./,
       );
       expect(forecast).toBeGreaterThan(-1);
-      expect(content.indexOf("Confirmar solicitação de saque")).toBeGreaterThan(
-        forecast,
-      );
+      expect(content.indexOf("Confirmar saque")).toBeGreaterThan(forecast);
     } finally {
       f.cleanup();
     }
@@ -2156,7 +2073,11 @@ describe("withdrawal setup owned source lifecycle", () => {
   });
   it("propagates only a successful explicit mounted status consultation", async () => {
     const changed = vi.fn();
-    const f = await fixture(context(), changed);
+    // Offered only when something is left to check, as here.
+    const f = await fixture(
+      { ...context(), newRequestAllowed: false, reason: "CONTEXT_UNAVAILABLE" },
+      changed,
+    );
     try {
       const { node } = await mount(f);
       expect(changed).not.toHaveBeenCalled();
@@ -3902,19 +3823,23 @@ describe("actual React withdrawal DOM", () => {
         },
       },
     };
-    const f = await fixture(openContext(original));
+    const f = await fixture({ ...context("2"), recoverableRequests: [] });
+    f.setRequest(request);
+    const { writeWithdrawalMarker } = await import("./withdrawalClient");
+    writeWithdrawalMarker(f.storage, {
+      version: 1,
+      siteId: access.siteId,
+      operatorUserId: access.userId,
+      mode: "sandbox",
+      requestId: request.requestId,
+    });
     try {
       const { node } = await mount(f, false);
-      f.setRequest(request);
-      f.setContext({ ...context("2"), recoverableRequests: [] });
-      await act(async () =>
-        [...node.querySelectorAll("button")]
-          .find((button) => button.textContent === "Consultar situação")
-          ?.click(),
-      );
-      expect(node.textContent).toContain("Valor do saque");
-      expect(node.textContent).toContain("97,50");
-      expect(node.textContent).not.toMatch(
+      const main = node.cloneNode(true) as HTMLElement;
+      for (const details of main.querySelectorAll("details")) details.remove();
+      expect(main.textContent).toContain("Valor do saque");
+      expect(main.textContent).toContain("97,50");
+      expect(main.textContent).not.toMatch(
         /Taxa máxima|Taxa efetiva|Líquido mínimo|O valor líquido é fixo/,
       );
     } finally {
@@ -3983,7 +3908,7 @@ describe("actual React withdrawal DOM", () => {
       await act(async () =>
         required(
           [...node.querySelectorAll("button")].find(
-            (button) => button.textContent === "Confirmar solicitação de saque",
+            (button) => button.textContent === "Confirmar saque",
           ),
         ).click(),
       );
@@ -4041,13 +3966,12 @@ describe("actual React withdrawal DOM", () => {
         });
         const { node } = await mount(f);
         const buttons = () => [...node.querySelectorAll("button")];
-        const consult = required(
-          buttons().find(
-            (button) => button.textContent === "Consultar situação",
-          ),
+        const consult = buttons().find(
+          (button) => button.textContent === "Consultar situação",
         );
-        expect(consult.disabled).toBe(false);
         if (state === "COMPLETED") {
+          // Ended: tracking lives in the history, nothing to consult here.
+          expect(consult).toBeUndefined();
           expect(node.textContent).toContain("Concluído pelo provedor.");
           expect(node.querySelector("#withdrawal-amount")).not.toBeNull();
           expect(
@@ -4076,6 +4000,8 @@ describe("actual React withdrawal DOM", () => {
             document.querySelector('input[type="password"]'),
           ).not.toBeNull();
         }
+        if (!consult) return;
+        expect(consult.disabled).toBe(false);
         const reads = f.request.mock.calls.length;
         await act(async () => consult.click());
         expect(f.request.mock.calls.length).toBeGreaterThan(reads);
@@ -4234,7 +4160,11 @@ describe("actual React withdrawal DOM", () => {
   });
   it("uses toast feedback and a busy label for an explicit failed situation read", async () => {
     const error = vi.spyOn(toast, "error");
-    const f = await fixture();
+    const f = await fixture({
+      ...context(),
+      newRequestAllowed: false,
+      reason: "CONTEXT_UNAVAILABLE",
+    });
     const pending = deferred<unknown>();
     try {
       const { node } = await mount(f);
@@ -4260,7 +4190,8 @@ describe("actual React withdrawal DOM", () => {
       expect(error).toHaveBeenCalledWith(
         "Não foi possível verificar a situação do saque. Consulte novamente.",
       );
-      expect(node.querySelector('[role="alert"], [role="status"]')).toBeNull();
+      // The failure is a toast; the inline status is only the blocker.
+      expect(node.querySelector('[role="alert"]')).toBeNull();
       expect(node.textContent).not.toContain(
         "Não foi possível verificar a situação do saque.",
       );
@@ -4375,10 +4306,10 @@ describe("actual React withdrawal DOM", () => {
     // Nothing left to confirm: no terms checkbox and no dead confirm button.
     expect(
       [...node.querySelectorAll("button")].some(
-        (value) => value.textContent === "Confirmar solicitação de saque",
+        (value) => value.textContent === "Confirmar saque",
       ),
     ).toBe(false);
-    expect(node.textContent).not.toContain("Confirmo os termos originais");
+    expect(node.textContent).not.toContain("Confirmo este saque");
     expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(
       [...node.querySelectorAll("button")].some(
@@ -4419,18 +4350,12 @@ describe("actual React withdrawal DOM", () => {
         expect(text).toContain(
           "Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de R$\u00a02,50 do saque não é devolvida.",
         );
-        await act(async () =>
-          checkbox(node, "Confirmo os termos originais").click(),
-        );
-        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
-          true,
-        );
+        await act(async () => checkbox(node, "Confirmo este saque").click());
+        expect(button(node, "Confirmar saque").disabled).toBe(true);
         await act(async () =>
           checkbox(node, "Conferi banco, agência, conta").click(),
         );
-        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
-          false,
-        );
+        expect(button(node, "Confirmar saque").disabled).toBe(false);
       } finally {
         f.cleanup();
       }
@@ -4466,12 +4391,8 @@ describe("actual React withdrawal DOM", () => {
           ),
         ).toEqual([]);
         expect(node.textContent).not.toContain("Conferi banco, agência");
-        await act(async () =>
-          checkbox(node, "Confirmo os termos originais").click(),
-        );
-        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
-          false,
-        );
+        await act(async () => checkbox(node, "Confirmo este saque").click());
+        expect(button(node, "Confirmar saque").disabled).toBe(false);
       } finally {
         f.cleanup();
       }
@@ -4505,12 +4426,8 @@ describe("actual React withdrawal DOM", () => {
       try {
         const { node } = await mount(f);
         expect(node.textContent).not.toContain("Confira a conta antes");
-        await act(async () =>
-          checkbox(node, "Confirmo os termos originais").click(),
-        );
-        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
-          false,
-        );
+        await act(async () => checkbox(node, "Confirmo este saque").click());
+        expect(button(node, "Confirmar saque").disabled).toBe(false);
       } finally {
         f.cleanup();
       }
@@ -4533,12 +4450,8 @@ describe("actual React withdrawal DOM", () => {
         const { node } = await mount(f);
         expect(node.textContent).toContain(message);
         expect(node.textContent).not.toContain("Conferi banco, agência");
-        await act(async () =>
-          checkbox(node, "Confirmo os termos originais").click(),
-        );
-        expect(button(node, "Confirmar solicitação de saque").disabled).toBe(
-          true,
-        );
+        await act(async () => checkbox(node, "Confirmo este saque").click());
+        expect(button(node, "Confirmar saque").disabled).toBe(true);
       } finally {
         f.cleanup();
       }
@@ -4815,7 +4728,7 @@ describe("actual React withdrawal DOM", () => {
     });
     const button = required(
       [...node.querySelectorAll("button")].find(
-        (value) => value.textContent === "Confirmar solicitação de saque",
+        (value) => value.textContent === "Confirmar saque",
       ),
     );
     expect(button.disabled).toBe(true);
@@ -4892,7 +4805,7 @@ describe("actual React withdrawal DOM", () => {
     f.setRequest(pending);
     const { node } = await mount(f);
     expect(node.textContent).toContain(
-      "Resultado em verificação. Consulte a situação.",
+      "Não foi possível confirmar se o saque foi feito. Ele aparece em Histórico de saques assim que for registrado. Verifique antes de pedir de novo.",
     );
     expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(f.request.mock.calls.filter(([, options]) => options)).toHaveLength(
@@ -5292,34 +5205,6 @@ describe("deliberate withdrawal discovery paging", () => {
       f.cleanup();
     }
   });
-  it("shows a load-more control in the real mounted setup without automatically traversing history", async () => {
-    const f = await pagingFixture();
-    try {
-      f.controller.dispose();
-      const { node } = await mount(f);
-      expect(
-        f.request.mock.calls.filter(([path]) => path.includes("?cursor=")),
-      ).toHaveLength(0);
-      const button = [...node.querySelectorAll("button")].find((value) =>
-        value.textContent?.includes("Carregar mais solicitações"),
-      );
-      expect(button).toBeDefined();
-      await act(async () => {
-        button?.click();
-        await flush();
-      });
-      expect(
-        node.querySelector('[data-request-id="request-b"]'),
-      ).not.toBeNull();
-      expect(
-        f.request.mock.calls.filter(([path]) => path.includes("?cursor=")),
-      ).toHaveLength(1);
-      expect(f.storage.setItem).not.toHaveBeenCalled();
-    } finally {
-      f.cleanup();
-    }
-  });
-
   it("preserves the latest unresolved floor when selecting a different discovered ID", async () => {
     const unresolved: WithdrawalRequestStatus = {
       siteId: access.siteId,
@@ -5499,78 +5384,6 @@ describe("deliberate withdrawal discovery paging", () => {
       expect(await work).toBe(false);
       expect(replacement.owner.getSnapshot().status).toBe("verified");
     } finally {
-      f.cleanup();
-      replacement.cleanup();
-    }
-  });
-  it("keeps the unkeyed mounted pending slot until an old scope's actual read settles", async () => {
-    const f = await pagingFixture();
-    const replacement = await pagingFixture();
-    const waiting = deferred<unknown>();
-    try {
-      const original = required(f.request.getMockImplementation());
-      f.request.mockImplementation((path, options) =>
-        path.includes("?cursor=") ? waiting.promise : original(path, options),
-      );
-      f.controller.dispose();
-      replacement.controller.dispose();
-      replacement.owner.invalidate(false);
-      await replacement.owner.load();
-      const replacementEpoch = replacement.owner.getSnapshot().sessionEpoch;
-      expect(replacementEpoch).not.toBe(f.scope.sessionEpoch);
-      const { root, node } = await mount(f);
-      const more = () =>
-        [...node.querySelectorAll("button")].find((button) =>
-          button.textContent?.includes("Carregar mais solicitações"),
-        );
-      await act(async () => {
-        more()?.click();
-        await flush();
-      });
-      await act(async () => {
-        root.render(
-          createElement(
-            StrictMode,
-            null,
-            createElement(WithdrawalSetup, {
-              ...replacement.scope,
-              sessionEpoch: replacementEpoch,
-              ports: replacement.ports,
-            }),
-          ),
-        );
-        await flush();
-      });
-      await act(async () => {
-        more()?.click();
-        await flush();
-      });
-      expect(
-        replacement.request.mock.calls.some(([path]) =>
-          path.includes("?cursor="),
-        ),
-      ).toBe(false);
-      await act(async () => {
-        waiting.resolve({ context: f.next });
-        await flush();
-      });
-      expect(node.textContent).not.toContain("request-b");
-      expect(
-        replacement.request.mock.calls.some(([path]) =>
-          path.includes("?cursor="),
-        ),
-      ).toBe(false);
-      await act(async () => {
-        more()?.click();
-        await flush();
-      });
-      expect(
-        replacement.request.mock.calls.filter(([path]) =>
-          path.includes("?cursor="),
-        ),
-      ).toHaveLength(1);
-    } finally {
-      waiting.resolve({ context: f.next });
       f.cleanup();
       replacement.cleanup();
     }
@@ -5810,71 +5623,6 @@ describe("deliberate withdrawal discovery paging", () => {
       }
     },
   );
-  it("uses the guarded existing-only consultation from the mounted history control", async () => {
-    const f = await pagingFixture();
-    try {
-      f.controller.dispose();
-      const { node } = await mount(f);
-      const button = (text: string) =>
-        [...node.querySelectorAll("button")].find(
-          (value) => value.textContent === text,
-        );
-      await act(async () => {
-        button("Carregar mais solicitações")?.click();
-        await flush();
-      });
-      const count = f.request.mock.calls.length;
-      await act(async () => {
-        node
-          .querySelector<HTMLButtonElement>(
-            '[data-request-id="request-b"] button',
-          )
-          ?.click();
-        await flush();
-      });
-      expect(f.request.mock.calls.slice(count).map(([path]) => path)).toEqual([
-        "/v1/sites/wedding-a/withdrawals/context",
-        "/v1/sites/wedding-a/withdrawals/requests/request-b",
-      ]);
-      expect(node.textContent).toContain("Solicitação original registrada");
-      expect(f.storage.removeItem).not.toHaveBeenCalled();
-    } finally {
-      f.cleanup();
-    }
-  });
-
-  it("masks private history on mounted same-object owner replacement before another request", async () => {
-    const f = await pagingFixture();
-    const replacement = await pagingFixture();
-    try {
-      f.controller.dispose();
-      const { root, node } = await mount(f);
-      expect(
-        node.querySelector('[data-request-id="request-a"]'),
-      ).not.toBeNull();
-      f.ports.owner = replacement.owner;
-      const count = replacement.request.mock.calls.length;
-      await act(async () => {
-        root.render(
-          createElement(
-            StrictMode,
-            null,
-            createElement(WithdrawalSetup, {
-              ...f.scope,
-              ports: f.ports,
-              onFinancialChange: f.onFinancialChange,
-            }),
-          ),
-        );
-      });
-      expect(node.textContent).not.toContain("request-a");
-      expect(node.textContent).toContain("Acesso financeiro restrito");
-      expect(replacement.request.mock.calls).toHaveLength(count);
-    } finally {
-      f.cleanup();
-      replacement.cleanup();
-    }
-  });
   it("holds the actual native JSON read after headers and timeout before permitting another page", async () => {
     const f = await pagingFixture();
     const body = deferred<unknown>();
@@ -6026,60 +5774,6 @@ describe("deliberate withdrawal discovery paging", () => {
       f.cleanup();
     }
   });
-  it.each(["owner", "request", "clock", "storage"] as const)(
-    "masks old history before sibling layout effects on distinct rendered %s ports",
-    async (kind) => {
-      const f = await pagingFixture();
-      const replacement = await pagingFixture(head([historical("request-z")]));
-      const node = document.createElement("div");
-      document.body.append(node);
-      const root = createRoot(node);
-      mounts.push({ root, node });
-      let inspect = false;
-      const beforeEffects: string[] = [];
-      function Probe() {
-        useLayoutEffect(() => {
-          if (inspect) beforeEffects.push(node.innerHTML);
-        });
-        return null;
-      }
-      const render = (ports: typeof f.ports) =>
-        createElement(
-          StrictMode,
-          null,
-          createElement(
-            "div",
-            null,
-            createElement(Probe, { key: "probe" }),
-            createElement(WithdrawalSetup, { ...f.scope, ports, key: "setup" }),
-          ),
-        );
-      try {
-        f.controller.dispose();
-        await act(async () => {
-          root.render(render(f.ports));
-        });
-        expect(
-          node.querySelector('[data-request-id="request-a"]'),
-        ).not.toBeNull();
-        const next = { ...f.ports };
-        if (kind === "owner") next.owner = replacement.owner;
-        if (kind === "request") next.request = replacement.request;
-        if (kind === "clock") next.now = () => Date.now();
-        if (kind === "storage") next.storage = replacement.storage;
-        inspect = true;
-        await act(async () => {
-          root.render(render(next));
-        });
-        expect(beforeEffects.length).toBeGreaterThan(0);
-        expect(beforeEffects[0]).not.toContain("request-a");
-        expect(beforeEffects[0]).toContain("Acesso financeiro restrito");
-      } finally {
-        f.cleanup();
-        replacement.cleanup();
-      }
-    },
-  );
   it("resamples actual ports and owner after the final reentrant clock getter before private projection", async () => {
     const f = await pagingFixture();
     const replacement = await fixture();
@@ -6565,7 +6259,7 @@ describe("withdrawal confirmation refused before any reservation", () => {
     await act(async () =>
       required(
         [...node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Confirmar solicitação de saque",
+          (button) => button.textContent === "Confirmar saque",
         ),
       ).click(),
     );
@@ -6599,7 +6293,7 @@ describe("withdrawal confirmation refused before any reservation", () => {
       failPost(f, new ApiError(503, "WITHDRAWAL_UNAVAILABLE"));
       const node = await confirmInDom(f);
       expect(node.textContent).toContain(
-        "Resultado em verificação. Consulte a situação.",
+        "Não foi possível confirmar se o saque foi feito. Ele aparece em Histórico de saques assim que for registrado. Verifique antes de pedir de novo.",
       );
       expect(node.textContent).not.toContain("Nada foi reservado");
     } finally {

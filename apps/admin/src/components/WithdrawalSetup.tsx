@@ -6,6 +6,7 @@ import {
   type WithdrawalPreviewInput,
   type WithdrawalRequestContext,
   type WithdrawalRequestStatus,
+  withdrawalDispatchDate,
 } from "@entrelacos/contracts";
 import { showSandboxNotice, toast } from "@entrelacos/ui";
 import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
@@ -26,7 +27,6 @@ import {
   readyQuietButton,
   receivingPrimaryAction,
   receivingSecondaryAction,
-  ToneBadge,
 } from "./receivingUi";
 import {
   WithdrawalDestinationCheck,
@@ -52,8 +52,11 @@ import {
   type WithdrawalTransport,
   writeWithdrawalMarker,
 } from "./withdrawalClient";
-import { withdrawalDispatchCopy } from "./withdrawalDispatchCopy";
-import { isActionableWithdrawalRequest } from "./withdrawalPresentation";
+import {
+  formatDispatchDate,
+  withdrawalDispatchCopy,
+} from "./withdrawalDispatchCopy";
+import { withdrawalFlowCopy } from "./withdrawalFlowCopy";
 import { useObservedNow } from "./withdrawalPreviewClock";
 
 export type WithdrawalSetupScope = {
@@ -1712,6 +1715,44 @@ export function createWithdrawalSetupController(
       }
     }
   }
+  /**
+   * After a confirmed withdrawal the server holds it, and its request id is
+   * idempotent: the form returns to its initial state and tracking moves to
+   * the history. An unknown or never-sent outcome keeps its request instead.
+   */
+  async function finishConfirmed(): Promise<boolean> {
+    const done = state.acknowledgment;
+    if (
+      !current() ||
+      busy ||
+      !done ||
+      done.state === "UNKNOWN" ||
+      done.state === "REQUESTED"
+    )
+      return false;
+    try {
+      if (marker && marker.requestId === state.request?.requestId) {
+        if (!removeWithdrawalMarker(storage(), marker)) throw new Error();
+        marker = null;
+      }
+    } catch {
+      storageFailure();
+      return false;
+    }
+    selectedId = null;
+    floor = null;
+    discard();
+    publish({
+      ...state,
+      request: null,
+      acknowledgment: null,
+      uncertain: false,
+      refusal: null,
+      proofRevision: state.proofRevision + 1,
+    });
+    await refresh();
+    return true;
+  }
   if (!frame()) {
     invalidated = true;
     state = { ...state, status: "denied" };
@@ -1751,6 +1792,7 @@ export function createWithdrawalSetupController(
     canSeal,
     resumePreview,
     act,
+    finishConfirmed,
     resetConsent() {
       if (!current()) return;
       discard();
@@ -1901,14 +1943,6 @@ const muted = "m-0 text-sm leading-[1.5] text-admin-text-secondary";
 const body = "m-0 text-sm leading-[1.55] text-admin-text";
 const amountBox =
   "m-0 grid w-full max-w-[420px] gap-2 rounded-xl bg-admin-canvas px-4 py-3.5 text-sm";
-const timeOnly = new Intl.DateTimeFormat("pt-BR", {
-  timeStyle: "medium",
-  timeZone: "America/Sao_Paulo",
-});
-function previewTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : timeOnly.format(date);
-}
 function AmountRows({ rows }: { rows: [string, string][] }) {
   return (
     <dl className={amountBox}>
@@ -1966,6 +2000,11 @@ function WithdrawalSetupView({
 }) {
   const [amount, setAmount] = useState("");
   const [formOpen, setFormOpen] = useState(!layout.collapsible);
+  // The last confirmed withdrawal, shown once the form is back to its start.
+  const [confirmed, setConfirmed] = useState<{
+    withdrawal: WithdrawalIntent;
+    destination: string;
+  } | null>(null);
   const deadline =
     state.request?.state === "OPEN"
       ? Date.parse(state.request.preview.expiresAt)
@@ -1981,14 +2020,40 @@ function WithdrawalSetupView({
       : state.request?.state === "EXISTING"
         ? state.request.preview
         : null;
-  const current = state.status === "ready" && !state.busy;
   const withdrawal =
     state.acknowledgment ??
     (state.request?.state === "EXISTING" ? state.request.withdrawal : null);
   const result = withdrawal ? withdrawalResultCopy(withdrawal) : null;
-  const pendingRequests = state.discovery.requests.filter(
-    isActionableWithdrawalRequest,
-  );
+  const confirmedResult = confirmed
+    ? withdrawalResultCopy(confirmed.withdrawal)
+    : null;
+  // A request reserved but never sent to the bank is only sent from here.
+  const neverSent = state.request
+    ? undefined
+    : state.discovery.requests.find(
+        (request) =>
+          request.state === "EXISTING" &&
+          request.withdrawal.state === "REQUESTED",
+      );
+  function onConfirmed() {
+    const done = controller?.getState();
+    const ack = done?.acknowledgment;
+    if (
+      !controller ||
+      !ack ||
+      ack.state === "UNKNOWN" ||
+      ack.state === "REQUESTED" ||
+      done?.request?.state !== "OPEN"
+    )
+      return;
+    setConfirmed({
+      withdrawal: ack,
+      destination: done.request.preview.maskedDestination,
+    });
+    setAmount("");
+    setFormOpen(!layout.collapsible);
+    void controller.finishConfirmed();
+  }
   const blockedReason = state.context?.reason;
   const blocker =
     blockedReason === "RECIPIENT_REQUIRED"
@@ -2000,8 +2065,17 @@ function WithdrawalSetupView({
           : blockedReason === "CONTEXT_UNAVAILABLE"
             ? "Não foi possível confirmar a disponibilidade para saque. Consulte a situação novamente."
             : blockedReason === "UNRESOLVED_OPERATION"
-              ? "Há uma operação em verificação. Acompanhe a solicitação existente antes de iniciar outra."
+              ? "Há um saque em verificação em Histórico de saques. Aguarde o resultado antes de pedir outro."
               : null;
+  // Re-reading is offered only when something is left to check.
+  const canRecheck =
+    state.status === "unavailable" ||
+    state.status === "storage_unavailable" ||
+    blockedReason === "CONTEXT_UNAVAILABLE" ||
+    blockedReason === "UNRESOLVED_OPERATION" ||
+    state.request?.state === "UNRESOLVED" ||
+    withdrawal?.state === "UNKNOWN" ||
+    withdrawal?.state === "REQUESTED";
   return (
     <section
       className="grid min-w-0 gap-4"
@@ -2030,7 +2104,51 @@ function WithdrawalSetupView({
         </p>
       )}
       {state.uncertain && !withdrawal && (
-        <p className={muted}>Resultado em verificação. Consulte a situação.</p>
+        <div className="grid min-w-0 justify-items-start gap-2">
+          <p role="status" className={body}>
+            {withdrawalFlowCopy.ambiguous}
+          </p>
+          <button
+            type="button"
+            className={readyQuietButton}
+            disabled={state.busy || state.status === "loading"}
+            onClick={() => void controller?.refresh(undefined, true)}
+          >
+            {withdrawalFlowCopy.verify}
+          </button>
+        </div>
+      )}
+      {confirmed && !state.request && (
+        <div
+          role="status"
+          className="grid min-w-0 max-w-[420px] gap-1 rounded-xl bg-admin-canvas px-4 py-3"
+        >
+          {confirmedResult ? (
+            <>
+              <p className={`${body} font-semibold`}>
+                {confirmedResult.summary ?? "Saque não concluído."}
+              </p>
+              <WithdrawalResultDetail
+                copy={confirmedResult}
+                siteId={scope.siteId}
+                className={body}
+              />
+            </>
+          ) : (
+            <>
+              <p className={`${body} font-semibold`}>
+                {withdrawalFlowCopy.confirmed(
+                  money.format(confirmed.withdrawal.netCents / 100),
+                  confirmed.destination,
+                  formatDispatchDate(
+                    withdrawalDispatchDate(confirmed.withdrawal.createdAt),
+                  ),
+                )}
+              </p>
+              <p className={muted}>{withdrawalFlowCopy.afterConfirmed}</p>
+            </>
+          )}
+        </div>
       )}
       {state.refusal && !state.uncertain && (
         <p
@@ -2041,49 +2159,91 @@ function WithdrawalSetupView({
         </p>
       )}
       {preview && (
-        <div className="grid min-w-0 gap-3 border-t border-admin-subtle pt-[18px]">
-          <AmountRows
-            rows={withdrawalAmountRows(
-              withdrawal?.settlement ? withdrawal : preview,
-            ).map(([label, cents]) => [label, money.format(cents / 100)])}
-          />
-          <dl className="m-0 grid w-full max-w-[420px] gap-1.5 text-[13px]">
+        <div className="grid min-w-0 gap-3">
+          <dl className={amountBox}>
             {[
-              ["Conta de destino", preview.maskedDestination],
-              ...(preview.payoutRecipientName
-                ? [["Titular da conta", preview.payoutRecipientName]]
+              [
+                withdrawalFlowCopy.amount,
+                money.format(preview.amountCents / 100),
+              ],
+              ...(preview.feeCents > 0
+                ? [
+                    [
+                      withdrawalFlowCopy.fee,
+                      money.format(preview.feeCents / 100),
+                    ],
+                    [
+                      withdrawalFlowCopy.net,
+                      money.format(preview.netCents / 100),
+                    ],
+                  ]
                 : []),
-              ["Nome no perfil", preview.operatorDisplayName],
-              ["Validade da prévia", previewTime(preview.expiresAt)],
+              [withdrawalFlowCopy.destination, preview.maskedDestination],
             ].map(([label, value]) => (
               <div key={label} className="flex min-w-0 justify-between gap-3">
-                <dt className="text-admin-text-secondary">{label}</dt>
-                <dd className="m-0 text-right text-admin-text [overflow-wrap:anywhere]">
+                <dt className="text-admin-text">{label}</dt>
+                <dd className="m-0 text-right font-semibold text-admin-text [overflow-wrap:anywhere]">
                   {value}
                 </dd>
               </div>
             ))}
           </dl>
+          {state.request?.state === "OPEN" && (
+            <p className="m-0 max-w-[420px] text-[13px] leading-[1.5] text-admin-text-secondary">
+              {withdrawalDispatchCopy.beforeConfirm(observedNow)}
+            </p>
+          )}
+          {/* The approved limits stay available, out of the main summary. */}
+          <details className="max-w-[420px] text-[13px] text-admin-text-secondary">
+            <summary className="cursor-pointer font-semibold">
+              {withdrawalFlowCopy.details}
+            </summary>
+            <div className="mt-2 grid gap-2">
+              <AmountRows
+                rows={withdrawalAmountRows(
+                  withdrawal?.settlement ? withdrawal : preview,
+                ).map(([label, cents]) => [label, money.format(cents / 100)])}
+              />
+              <dl className="m-0 grid gap-1.5">
+                {[
+                  ...(preview.payoutRecipientName
+                    ? [["Titular da conta", preview.payoutRecipientName]]
+                    : []),
+                  ["Nome no perfil", preview.operatorDisplayName],
+                ].map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="flex min-w-0 justify-between gap-3"
+                  >
+                    <dt>{label}</dt>
+                    <dd className="m-0 text-right text-admin-text [overflow-wrap:anywhere]">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {preview.feeCents > 0 &&
+                !withdrawal?.settlement &&
+                preview.feeSemantics === "MAXIMUM" && (
+                  <p className="m-0">
+                    O valor líquido é fixo. A taxa efetiva pode ser menor que o
+                    limite; a reserva não utilizada volta ao saldo após a
+                    confirmação.
+                  </p>
+                )}
+              {preview.feeCents > 0 &&
+                !withdrawal?.settlement &&
+                preview.feeSemantics === "MAXIMUM_WITH_MINIMUM_NET" && (
+                  <p className="m-0">
+                    O débito não ultrapassa o limite aprovado. O valor líquido é
+                    o mínimo; uma taxa efetiva menor aumenta o valor enviado ao
+                    recebedor.
+                  </p>
+                )}
+            </div>
+          </details>
         </div>
       )}
-      {preview &&
-        preview.feeCents > 0 &&
-        !withdrawal?.settlement &&
-        preview.feeSemantics === "MAXIMUM" && (
-          <p className={muted}>
-            O valor líquido é fixo. A taxa efetiva pode ser menor que o limite;
-            a reserva não utilizada volta ao saldo após a confirmação.
-          </p>
-        )}
-      {preview &&
-        preview.feeCents > 0 &&
-        !withdrawal?.settlement &&
-        preview.feeSemantics === "MAXIMUM_WITH_MINIMUM_NET" && (
-          <p className={muted}>
-            O débito não ultrapassa o limite aprovado. O valor líquido é o
-            mínimo; uma taxa efetiva menor aumenta o valor enviado ao recebedor.
-          </p>
-        )}
       {!preview && state.request?.state === "EXISTING" && (
         <AmountRows
           rows={withdrawalAmountRows(state.request.withdrawal).map(
@@ -2138,6 +2298,7 @@ function WithdrawalSetupView({
             className="grid min-w-0 gap-4 border-t border-admin-subtle pt-[18px]"
             onSubmit={(event: FormEvent) => {
               event.preventDefault();
+              setConfirmed(null);
               void controller?.preview(amount);
             }}
           >
@@ -2249,9 +2410,10 @@ function WithdrawalSetupView({
             scope={scope}
             ports={ports}
             state={state}
+            onConfirmed={onConfirmed}
           />
         )}
-      {!!scope.sessionEpoch && state.status !== "denied" && (
+      {!!scope.sessionEpoch && state.status !== "denied" && canRecheck && (
         <div>
           <button
             type="button"
@@ -2267,70 +2429,23 @@ function WithdrawalSetupView({
           </button>
         </div>
       )}
-      {pendingRequests.length > 0 && (
-        <div className="grid min-w-0 gap-2 border-t border-admin-subtle pt-[18px]">
-          <h3 className="m-0 text-[15px] font-bold text-admin-text">
-            Solicitações para acompanhar
-          </h3>
-          <ul className="m-0 grid list-none gap-2 p-0">
-            {pendingRequests.map((request) => (
-              <li
-                key={request.requestId}
-                data-request-id={request.requestId}
-                className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-admin-canvas px-4 py-3"
-              >
-                <span className="grid min-w-0 flex-1 gap-1">
-                  <strong className="text-[15px] text-admin-text">
-                    {request.state === "EXISTING"
-                      ? money.format(request.withdrawal.amountCents / 100)
-                      : request.state === "OPEN"
-                        ? money.format(request.preview.amountCents / 100)
-                        : "Em verificação"}
-                  </strong>
-                  {request.state === "EXISTING" && (
-                    <span className="text-xs text-admin-text-secondary">
-                      {new Date(request.withdrawal.createdAt).toLocaleString(
-                        "pt-BR",
-                        {
-                          timeZone: "America/Sao_Paulo",
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        },
-                      )}
-                    </span>
-                  )}
-                </span>
-                <ToneBadge tone="pending">
-                  {request.state === "OPEN"
-                    ? "Prévia em andamento"
-                    : request.state === "UNRESOLVED"
-                      ? "Resultado em verificação"
-                      : request.state === "EXISTING" &&
-                          request.withdrawal.state === "UNKNOWN"
-                        ? "Resultado em verificação"
-                        : "Em acompanhamento"}
-                </ToneBadge>
-                {request.requestId === state.request?.requestId ? (
-                  <span className="text-sm text-admin-text-secondary">
-                    Selecionada
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={readyLinkButton}
-                    disabled={state.busy}
-                    onClick={() =>
-                      void controller?.selectDiscoveredRequest(
-                        request.requestId,
-                      )
-                    }
-                  >
-                    Acompanhar
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+      {neverSent?.state === "EXISTING" && (
+        <div className="grid min-w-0 justify-items-start gap-2 border-t border-admin-subtle pt-[18px]">
+          <p className={body}>
+            {withdrawalFlowCopy.neverSent(
+              money.format(neverSent.withdrawal.amountCents / 100),
+            )}
+          </p>
+          <button
+            type="button"
+            className={receivingSecondaryAction}
+            disabled={state.busy}
+            onClick={() =>
+              void controller?.selectDiscoveredRequest(neverSent.requestId)
+            }
+          >
+            {withdrawalFlowCopy.resumeNeverSent}
+          </button>
         </div>
       )}
       {state.context?.openRequest &&
@@ -2349,24 +2464,6 @@ function WithdrawalSetupView({
             Retomar solicitação em andamento
           </button>
         )}
-      {state.discovery.nextCursor !== null && (
-        <div className="grid gap-2">
-          <p className={muted}>
-            Existem outras solicitações. Esta página não confirma ausência de
-            operações anteriores.
-          </p>
-          <button
-            type="button"
-            className={`${receivingSecondaryAction} min-h-11`}
-            disabled={!current || state.discovery.status === "loading"}
-            onClick={() => void controller?.loadMore()}
-          >
-            {state.discovery.status === "loading"
-              ? "Consultando solicitações…"
-              : "Carregar mais solicitações"}
-          </button>
-        </div>
-      )}
     </section>
   );
 }
@@ -2375,11 +2472,13 @@ function WithdrawalActions({
   scope,
   ports,
   state,
+  onConfirmed,
 }: {
   controller: ReturnType<typeof createWithdrawalSetupController>;
   scope: WithdrawalSetupScope;
   ports?: WithdrawalSetupPorts;
   state: WithdrawalSetupState;
+  onConfirmed?: () => void;
 }) {
   const proof = useRef<FinancialReauthenticationHandle | null>(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -2458,14 +2557,18 @@ function WithdrawalActions({
             )
               return;
             setConfirmed(false);
-            void controller.act(
-              action,
-              () => proof.current?.consumeProof() ?? null,
-              confirmed,
-              action === "CONFIRM_NEW"
-                ? destinationGate.confirmedDestinationVersion
-                : undefined,
-            );
+            void controller
+              .act(
+                action,
+                () => proof.current?.consumeProof() ?? null,
+                confirmed,
+                action === "CONFIRM_NEW"
+                  ? destinationGate.confirmedDestinationVersion
+                  : undefined,
+              )
+              .then((done) => {
+                if (done && action === "CONFIRM_NEW") onConfirmed?.();
+              });
           }}
         >
           {request.state === "OPEN" && !expired && (
@@ -2482,11 +2585,6 @@ function WithdrawalActions({
               userId={scope.access?.userId}
             />
           )}
-          {request.state === "OPEN" && (
-            <p className="m-0 text-[13px] leading-[1.5] text-admin-text-secondary">
-              {withdrawalDispatchCopy.beforeConfirm(observedNow)}
-            </p>
-          )}
           <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
             <input
               type="checkbox"
@@ -2497,7 +2595,9 @@ function WithdrawalActions({
               onChange={(event) => setConfirmed(event.target.checked)}
               className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
             />
-            Confirmo os termos originais exibidos desta solicitação.
+            {action === "CONFIRM_NEW"
+              ? withdrawalFlowCopy.confirmCheck
+              : withdrawalFlowCopy.recoverCheck}
           </label>
           <button
             type="submit"
@@ -2513,8 +2613,8 @@ function WithdrawalActions({
             {state.busy
               ? "Processando…"
               : action === "CONFIRM_NEW"
-                ? "Confirmar solicitação de saque"
-                : "Retomar saque"}
+                ? withdrawalFlowCopy.confirm
+                : withdrawalFlowCopy.recover}
           </button>
         </form>
       )}

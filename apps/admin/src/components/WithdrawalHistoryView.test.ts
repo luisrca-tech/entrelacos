@@ -484,6 +484,23 @@ describe("dispatch forecast in the history", () => {
     expect(text(html)).not.toContain("Previsão de envio");
   });
 
+  it("keeps an ambiguous withdrawal visible as its own status, without a forecast", () => {
+    // Tracking lives here: an unknown or never-sent outcome stays listed.
+    const html = render(
+      {
+        status: "ready",
+        withdrawals: [
+          { ...late, state: "UNKNOWN" },
+          { ...late, id: "withdrawal-b", state: "REQUESTED" },
+        ],
+      },
+      { now: () => Date.parse("2026-12-04T13:00:00Z") },
+    );
+    expect(html).toMatch(/">Em verificação</);
+    expect(html).toMatch(/">Solicitado</);
+    expect(text(html)).not.toContain("Previsão de envio");
+  });
+
   it("shows no forecast for completed or failed withdrawals", () => {
     const html = render(
       {
