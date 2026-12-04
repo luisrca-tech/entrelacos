@@ -52,6 +52,7 @@ import {
   type WithdrawalTransport,
   writeWithdrawalMarker,
 } from "./withdrawalClient";
+import { withdrawalDispatchCopy } from "./withdrawalDispatchCopy";
 import { isActionableWithdrawalRequest } from "./withdrawalPresentation";
 import { useObservedNow } from "./withdrawalPreviewClock";
 
@@ -2480,6 +2481,11 @@ function WithdrawalActions({
               reviewStorage={ports?.storage ?? browserReviewStorage()}
               userId={scope.access?.userId}
             />
+          )}
+          {request.state === "OPEN" && (
+            <p className="m-0 text-[13px] leading-[1.5] text-admin-text-secondary">
+              {withdrawalDispatchCopy.beforeConfirm(observedNow)}
+            </p>
           )}
           <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
             <input

@@ -16,6 +16,7 @@ import {
   withdrawalResultCopy,
 } from "./WithdrawalResultNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
+import { withdrawalDispatchLine } from "./withdrawalDispatchCopy";
 import type { WithdrawalHistoryResult } from "./withdrawalHistory";
 import { parseWithdrawalHistory } from "./withdrawalHistory";
 
@@ -69,8 +70,15 @@ export function WithdrawalStateBadge({
   return <ToneBadge tone={tone}>{label}</ToneBadge>;
 }
 
-function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
+function WithdrawalRecord({
+  withdrawal,
+  now,
+}: {
+  withdrawal: WithdrawalIntent;
+  now: number;
+}) {
   const result = withdrawalResultCopy(withdrawal);
+  const dispatch = withdrawalDispatchLine(withdrawal, now);
   return (
     <li className="border-t border-admin-subtle px-6 py-4 [@media(max-width:760px)]:px-5">
       <details className="group">
@@ -84,6 +92,9 @@ function WithdrawalRecord({ withdrawal }: { withdrawal: WithdrawalIntent }) {
                 {formatDate(withdrawal.createdAt)}
               </time>
             </span>
+            {dispatch && (
+              <span className="text-[13px] text-admin-text">{dispatch}</span>
+            )}
           </span>
           <WithdrawalStateBadge state={withdrawal.state} />
           <span className="text-sm font-semibold text-admin-accent-hover underline underline-offset-4">
@@ -218,6 +229,7 @@ export function WithdrawalHistoryView({
   onLoadMore,
   loadingMore,
   pageError,
+  now = Date.now,
 }: {
   siteId: string;
   access: SiteAccess | null;
@@ -226,12 +238,15 @@ export function WithdrawalHistoryView({
   onLoadMore?: (cursor: string) => Promise<void>;
   loadingMore?: boolean;
   pageError?: boolean;
+  /** Clock for the dispatch forecast; read once per render. */
+  now?: () => number;
 }) {
   const { authorized, withdrawals, invalid } = readWithdrawals(
     siteId,
     access,
     result,
   );
+  const renderedAt = now();
   return (
     <section
       aria-labelledby="withdrawal-history-title"
@@ -264,7 +279,11 @@ export function WithdrawalHistoryView({
       ) : withdrawals && withdrawals.length > 0 ? (
         <ul className="m-0 list-none p-0">
           {withdrawals.map((withdrawal) => (
-            <WithdrawalRecord key={withdrawal.id} withdrawal={withdrawal} />
+            <WithdrawalRecord
+              key={withdrawal.id}
+              withdrawal={withdrawal}
+              now={renderedAt}
+            />
           ))}
         </ul>
       ) : (
