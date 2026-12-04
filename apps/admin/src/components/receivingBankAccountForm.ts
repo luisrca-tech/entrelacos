@@ -54,26 +54,10 @@ export function readBankAccountChange(values: Partial<Record<string, unknown>>):
 }
 
 /** "Nubank (260)"; "Banco 999" for a bank outside the list. */
-function bankLabel(code: string): string {
+export function bankLabel(code: string): string {
   return (
     brazilianBanks.find((bank) => bank.code === code)?.label ?? `Banco ${code}`
   );
-}
-
-/** The new account, as the holder should find it in the bank app. */
-export function bankAccountChangeSentence(
-  account: ReceivingBankAccountChangeAccount,
-): string {
-  const label = bankLabel(account.bank);
-  const bank = label.startsWith("Banco ") ? label : `Banco ${label}`;
-  const branch = account.branchCheckDigit
-    ? `${account.branchNumber}-${account.branchCheckDigit}`
-    : account.branchNumber;
-  // A letter digit is sent to Pagar.me as 0: the sentence says so.
-  const digit = /^[Xx]$/.test(account.accountCheckDigit)
-    ? "0 (X no app do banco)"
-    : account.accountCheckDigit;
-  return `${bank}, agência ${branch}, conta ${account.accountNumber}, dígito ${digit}. Confira no app do seu banco.`;
 }
 
 export function accountTypeLabel(type: "checking" | "savings" | null) {

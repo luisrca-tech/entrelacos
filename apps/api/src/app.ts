@@ -68,7 +68,10 @@ export type ApiOptions = GiftPaymentsHttpOptions &
     GiftMediaHttpOptions,
     "storage" | "storageNamespace" | "processing" | "decode"
   > &
-  Pick<FinanceHttpOptions, "finance" | "withdrawalReservation"> &
+  Pick<
+    FinanceHttpOptions,
+    "finance" | "withdrawalReservation" | "withdrawalDestination"
+  > &
   Pick<
     ReceivingNominationHttpOptions,
     "receivingNominationContext" | "readAdministrativeSession"

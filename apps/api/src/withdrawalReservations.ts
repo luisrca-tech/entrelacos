@@ -178,6 +178,18 @@ export interface WithdrawalRequestReadAttempt extends WithdrawalReadAttempt {
 export interface WithdrawalProtectedRequestAttempt
   extends WithdrawalRequestReadAttempt {
   recentAuth: RecentFinancialAuthenticationEvidence | null;
+  /**
+   * The destination version whose full account the holder confirmed; only
+   * read by confirmNew while that version has no completed payout.
+   */
+  confirmedDestinationVersion?: number;
+}
+/** The payout account version a withdrawal would go to. */
+export interface WithdrawalDestinationScope {
+  siteId: string;
+  accountId: string;
+  environment: Environment;
+  destinationVersion: number;
 }
 export interface WithdrawalSealRequestAttempt
   extends WithdrawalRequestReadAttempt {
@@ -521,6 +533,13 @@ export type WithdrawalReservationOptions =
         ): Promise<ProviderBalanceObservation>;
       };
       repository: WithdrawalReservationRepository;
+      /**
+       * Whether a withdrawal to this destination version already completed.
+       * Until one has, a new withdrawal needs the holder's confirmation of the
+       * full account: Pagar.me does not validate it before the TED, and a
+       * bank refusal keeps the fee. Absent or failing, confirmation is asked.
+       */
+      destinationPaidOut?(scope: WithdrawalDestinationScope): Promise<boolean>;
     };
 
 export interface WithdrawalReservationAttempt {
@@ -572,6 +591,7 @@ export class WithdrawalReservationServiceError extends Error {
       | "PROVIDER_BALANCE_UNAVAILABLE"
       | "FINANCIAL_EVENTS_UNRESOLVED"
       | "INSUFFICIENT_FUNDS"
+      | "DESTINATION_CONFIRMATION_REQUIRED"
       | "WITHDRAWAL_UNAVAILABLE",
   ) {
     super("Withdrawal reservation is unavailable");
@@ -1240,6 +1260,14 @@ export function createWithdrawalReservationService(
       options.repository,
     );
     const loadPresentation = options.loadVerifiedPresentation?.bind(options);
+    const destinationPaidOut = options.destinationPaidOut?.bind(options);
+    const paidOut = async (scope: WithdrawalDestinationScope) => {
+      try {
+        return (await destinationPaidOut?.(scope)) === true;
+      } catch {
+        return false;
+      }
+    };
     const readAttempt = (value: WithdrawalReadAttempt) => {
       const currentActor = actor(value.actor);
       eligible(value.access, currentActor);
@@ -1466,6 +1494,17 @@ export function createWithdrawalReservationService(
             await findConsent(selected),
           );
           if (consent.state !== "OPEN") return deny("REQUEST_CONFLICT", 409);
+          const destinationVersion = current.preview.destinationVersion;
+          if (
+            attempt.confirmedDestinationVersion !== destinationVersion &&
+            !(await paidOut({
+              siteId: selected.actor.siteId,
+              accountId: consent.snapshot.scope.accountId,
+              environment: mode,
+              destinationVersion,
+            }))
+          )
+            return deny("DESTINATION_CONFIRMATION_REQUIRED", 409);
           return service.createWithdrawal({
             ...selected,
             input: {

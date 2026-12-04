@@ -11,6 +11,13 @@ export const PIX_FIXED_CENTS = 55;
 export type CouplesSplitMode = "charge_total" | "per_installment";
 
 /**
+ * The flat fee Pagar.me debits from the recipient balance on each withdrawal
+ * (TED). The single source of this amount: the API charges and checks it, the
+ * admin shows it, and it is not refunded when the bank refuses the transfer.
+ */
+export const PAGARME_WITHDRAWAL_FEE_CENTS = 367;
+
+/**
  * Single source of truth for every tariff number used to price a gift on
  * Pagar.me (API quotes, couple preview and landing).
  *
@@ -46,7 +53,7 @@ export const GIFT_PLATFORM_TARIFFS = {
     mdrBasisPoints: { 1: 264, "2to6": 429 },
   },
   anticipationMonthlyBasisPoints: 272,
-  withdrawalFeeCents: 367,
+  withdrawalFeeCents: PAGARME_WITHDRAWAL_FEE_CENTS,
   minimumInstallmentCents: 500,
   maxInstallments: 6,
   couplesSplitMode: "charge_total" as CouplesSplitMode,

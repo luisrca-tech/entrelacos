@@ -78,6 +78,7 @@ function state(
       bankReference: "ba_fixtureBankAcct01",
       maskedDescriptor: "Conta **** 3456",
       bankState: "VERIFIED",
+      paidOut: false,
     },
     changeBlock: null,
     ...overrides,
@@ -112,6 +113,7 @@ function repository(initial = state()) {
         bankReference: provider.id,
         maskedDescriptor: provider.maskedAccount,
         bankState: "PENDING",
+        paidOut: false,
       },
     };
     records.push({
@@ -759,5 +761,84 @@ describe("receiving bank account change", () => {
     expect(view.recipient?.maskedDocument).toBe("***.456.789-**");
     expect(view.recipient?.maskedPhone).toBe("(21) *****-7568");
     expect(view.holderName).toBe("Fixture Holder");
+  });
+});
+
+describe("payout destination for the withdrawal confirmation", () => {
+  it("gives the holder the full current account and asks for confirmation before its first payout", async () => {
+    const { value } = service(repository());
+    expect(await value.readPayoutDestination(actor)).toEqual({
+      siteId: "site-one",
+      mode: "sandbox",
+      destinationVersion: 1,
+      confirmationRequired: true,
+      account: {
+        bankCode: "341",
+        branchNumber: "1234",
+        branchCheckDigit: null,
+        accountNumber: "12345",
+        accountCheckDigit: "1",
+        type: "checking",
+        holderName: "FIXTURE HOLDER",
+      },
+    });
+  });
+
+  it("asks nothing and reads nothing from Pagar.me once this version was paid out", async () => {
+    const repo = repository(
+      state({
+        destination: {
+          ...(state().destination as NonNullable<
+            ReceivingBankAccountState["destination"]
+          >),
+          paidOut: true,
+        },
+      }),
+    );
+    const { value, getRecipient } = service(repo);
+    expect(await value.readPayoutDestination(actor)).toMatchObject({
+      confirmationRequired: false,
+      account: null,
+    });
+    expect(getRecipient).not.toHaveBeenCalled();
+  });
+
+  it("refuses anyone but the receiving holder before reading Pagar.me", async () => {
+    const { value, getRecipient } = service(
+      repository(state({ holderUserId: "someone-else" })),
+    );
+    await expect(value.readPayoutDestination(actor)).rejects.toMatchObject({
+      status: 403,
+      code: "RECIPIENT_REQUIRED",
+    });
+    expect(getRecipient).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Pagar.me holds another account", vi.fn(async () => movedRecipient)],
+    [
+      "Pagar.me cannot be read",
+      vi.fn(async () => {
+        throw new Error("timeout");
+      }),
+    ],
+  ])(
+    "shows no account when %s, still asking for confirmation",
+    async (_case, getRecipient) => {
+      const { value } = service(repository(), { getRecipient });
+      expect(await value.readPayoutDestination(actor)).toMatchObject({
+        destinationVersion: 1,
+        confirmationRequired: true,
+        account: null,
+      });
+    },
+  );
+
+  it("needs a current destination", async () => {
+    const { value } = service(repository(state({ destination: null })));
+    await expect(value.readPayoutDestination(actor)).rejects.toMatchObject({
+      status: 409,
+      code: "RECEIVING_ACCOUNT_REQUIRED",
+    });
   });
 });

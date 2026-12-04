@@ -1004,6 +1004,16 @@ export const withdrawalCreateInputSchema = z.discriminatedUnion("action", [
       requestId: id,
       reauthenticationToken:
         financialReauthenticationResponseSchema.shape.reauthenticationToken,
+      /**
+       * The destination version whose full account the holder confirmed.
+       * Required by the server until a withdrawal to it has completed.
+       */
+      confirmedDestinationVersion: z
+        .number()
+        .int()
+        .min(1)
+        .max(2147483647)
+        .optional(),
     })
     .strict(),
   z

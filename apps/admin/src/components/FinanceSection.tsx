@@ -353,7 +353,7 @@ export function FinanceSection({
               </li>
               <li>Confirme com sua senha do Entrelaços.</li>
               <li>
-                A Pagar.me transfere para a conta bancária cadastrada no seu
+                O valor é transferido para a conta bancária cadastrada no seu
                 CPF.
               </li>
             </ol>

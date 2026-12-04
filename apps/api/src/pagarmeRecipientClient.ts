@@ -1,5 +1,5 @@
 import {
-  GIFT_PLATFORM_TARIFFS,
+  PAGARME_WITHDRAWAL_FEE_CENTS,
   type PagarmeKycStatus,
   type PagarmeKycStatusReason,
   pagarmeKycStatuses,
@@ -19,10 +19,6 @@ import {
   pagarmeRecipientIdPattern,
   pagarmeTransferIdPattern,
 } from "./pagarmeIds";
-
-/** Flat fee Pagar.me debits from the recipient balance on each withdrawal. */
-export const PAGARME_WITHDRAWAL_FEE_CENTS =
-  GIFT_PLATFORM_TARIFFS.withdrawalFeeCents;
 
 export const pagarmeRecipientStatuses = [
   "registration",

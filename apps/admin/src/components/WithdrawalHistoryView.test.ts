@@ -44,6 +44,7 @@ function render(
     siteId?: string;
     access?: SiteAccess | null;
     onRefresh?: () => void;
+    now?: () => number;
   } = {},
 ) {
   return renderToStaticMarkup(
@@ -52,6 +53,7 @@ function render(
       access: options.access === undefined ? access : options.access,
       result,
       onRefresh: options.onRefresh,
+      now: options.now,
     }),
   );
 }
@@ -150,7 +152,7 @@ describe("withdrawal history view", () => {
       "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
     );
     expect(html).toContain(
-      "Precisa de ajuste nos seus dados bancários. O valor voltou para o saldo disponível. Depois de corrigir, solicite de novo.",
+      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida. Depois de corrigir, solicite de novo.",
     );
     expect(html).toContain(bankAccountLink);
     expect(html).toContain("Corrigir conta bancária</a>");
@@ -183,20 +185,20 @@ describe("withdrawal history view", () => {
     [
       "FAILED",
       "PROVIDER_FAILED",
-      "A Pagar.me não concluiu a transferência.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. O valor voltou para o saldo disponível.",
+      "A transferência não foi concluída.",
+      "Problema do nosso lado, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
     ],
     [
       "CANCELLED",
       "PROVIDER_CANCELLED",
       "A transferência foi cancelada.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. O valor voltou para o saldo disponível.",
+      "Problema do nosso lado, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
     ],
     [
       "FAILED",
       "PROVIDER_REJECTED",
-      "A Pagar.me recusou o pedido de transferência.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Nada foi debitado do seu saldo.",
+      "O pedido de transferência foi recusado.",
+      "Problema do nosso lado, não nos seus dados — vamos verificar. Nada foi debitado do seu saldo.",
     ],
   ] as const)(
     "tells the couple %s/%s is on our side",
@@ -222,7 +224,7 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("O banco recusou a transferência.");
     expect(html).toContain(
-      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me. O valor voltou para o saldo disponível.",
+      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida.",
     );
     expect(html).not.toContain("não nos seus dados");
   });
@@ -239,9 +241,7 @@ describe("withdrawal history view", () => {
       ],
     });
 
-    expect(html).toContain(
-      "A Pagar.me ainda não liberou esse valor para saque.",
-    );
+    expect(html).toContain("Esse valor ainda não foi liberado para saque.");
     expect(html).toContain(
       "Não houve problema nos seus dados. Nada foi debitado do seu saldo. Tente de novo mais tarde.",
     );
@@ -264,7 +264,7 @@ describe("withdrawal history view", () => {
     expect(html).not.toContain("Corrigir conta bancária");
   });
 
-  it("says the amount is back for a failure recorded without a reason", () => {
+  it("claims no amount back for a failure recorded without a reason", () => {
     const html = render({
       status: "ready",
       withdrawals: [{ ...withdrawal, state: "FAILED" }],
@@ -272,7 +272,8 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("Não concluído");
     expect(html).not.toContain("Falha informada");
-    expect(html).toContain("O valor voltou para o saldo disponível.");
+    expect(html).toContain("Confira no saldo disponível o valor que voltou.");
+    expect(html).not.toContain("O valor voltou");
     expect(html).not.toContain("recusou");
     expect(html).not.toContain("vamos verificar");
   });
@@ -451,6 +452,71 @@ it("marks each state with a colored badge", () => {
   expect(html).toMatch(/bg-admin-success-subtle[^"]*">Concluído</);
   expect(html).toMatch(/bg-admin-danger-subtle[^"]*">Não concluído</);
   expect(html).toContain("Detalhes");
+});
+
+describe("dispatch forecast in the history", () => {
+  // Requested 2026-12-03 23:55 in São Paulo, after the 15h cutoff.
+  const late = {
+    ...withdrawal,
+    createdAt: "2026-12-04T02:55:00.000Z",
+    updatedAt: "2026-12-04T02:56:00.000Z",
+  };
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ");
+
+  it("shows when a processing withdrawal is expected to leave", () => {
+    const html = render(
+      { status: "ready", withdrawals: [late] },
+      { now: () => Date.parse("2026-12-04T13:00:00Z") },
+    );
+    expect(text(html)).toContain("Previsão de envio: sexta, 04/12");
+  });
+
+  it("says it was sent, without a new date, once the forecast day passed", () => {
+    const html = render(
+      { status: "ready", withdrawals: [late] },
+      { now: () => Date.parse("2026-12-07T13:00:00Z") },
+    );
+    expect(text(html)).toContain(
+      "Enviado ao banco. A confirmação pode levar até 1 dia útil.",
+    );
+    expect(text(html)).not.toContain("Previsão de envio");
+  });
+
+  it("keeps an ambiguous withdrawal visible as its own status, without a forecast", () => {
+    // Tracking lives here: an unknown or never-sent outcome stays listed.
+    const html = render(
+      {
+        status: "ready",
+        withdrawals: [
+          { ...late, state: "UNKNOWN" },
+          { ...late, id: "withdrawal-b", state: "REQUESTED" },
+        ],
+      },
+      { now: () => Date.parse("2026-12-04T13:00:00Z") },
+    );
+    expect(html).toMatch(/">Em verificação</);
+    expect(html).toMatch(/">Solicitado</);
+    expect(text(html)).not.toContain("Previsão de envio");
+    // The one case where the couple must wait, said under the date.
+    expect(text(html)).toContain(
+      "Aguarde a verificação antes de pedir outro saque.",
+    );
+  });
+
+  it("shows no forecast for completed or failed withdrawals", () => {
+    const html = render(
+      {
+        status: "ready",
+        withdrawals: [
+          { ...late, state: "COMPLETED" },
+          { ...late, id: "withdrawal-b", state: "FAILED" },
+        ],
+      },
+      { now: () => Date.parse("2026-12-04T13:00:00Z") },
+    );
+    expect(text(html)).not.toContain("Previsão de envio");
+    expect(text(html)).not.toContain("Enviado ao banco");
+  });
 });
 
 it("lists only the three latest withdrawals on the overview", () => {
