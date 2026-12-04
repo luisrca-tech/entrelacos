@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { WithdrawalFailureReason } from "@entrelacos/contracts";
 import type { DatabaseConnection } from "@entrelacos/database";
 import {
   financialOperation,
@@ -7,6 +8,7 @@ import {
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
 import { databaseTimestampEpochMicroseconds } from "./databaseTimestamp";
+import { logObservabilityEvent, redactProviderText } from "./observability";
 import { PagarmeRejectedError } from "./pagarmeHttpClient";
 import { pagarmeTransferIdPattern } from "./pagarmeIds";
 import {
@@ -16,7 +18,14 @@ import {
   type PagarmeWithdrawal,
   pagarmeWithdrawalStatuses,
   pagarmeWithdrawalTransferCents,
+  readPagarmeProviderText,
 } from "./pagarmeRecipientClient";
+import {
+  alertsOperator,
+  type PagarmeLocalRejection,
+  pagarmeWithdrawalFailureReason,
+  rejectedWithdrawalReference,
+} from "./pagarmeWithdrawalFailure";
 import type { ReceivingTransaction } from "./receivingRepository";
 import {
   captureDispatchFence,
@@ -81,12 +90,12 @@ export function readPagarmeBalanceObservation(
   };
 }
 
-/**
- * Local reference of a withdrawal Pagar.me refused outright (4xx): no
- * provider withdrawal exists, so the hold is released with a failure proof
- * bound to this command instead of waiting for a lookup that can never match.
+/*
+ * A withdrawal Pagar.me refused outright (4xx) or the guard never sent has a
+ * local `rejected_` reference: no provider withdrawal exists, so the hold is
+ * released with a failure proof bound to this command instead of waiting for
+ * a lookup that can never match.
  */
-const rejectedWithdrawalReference = /^rejected_[a-f0-9]{32}$/;
 /** 4xx that answer the command itself; auth, conflict and throttling do not. */
 const definitiveRejections = new Set([400, 404, 412, 422]);
 /**
@@ -123,6 +132,47 @@ export interface PagarmeWithdrawalObservation {
   environment: "sandbox" | "live";
   observedAt: string;
   withdrawal: PagarmeWithdrawal;
+  /** Only on a local `rejected_` withdrawal: why it was refused. */
+  rejection?: PagarmeLocalRejection;
+  /**
+   * Set on a failed provider transfer read after `bank_response` started
+   * being kept, so a failure without one can be told from an older
+   * observation. Only failed observations carry it.
+   */
+  bankResponseRead?: true;
+}
+
+/** A failed or canceled withdrawal an operator is told about. */
+export interface PagarmeWithdrawalFailure {
+  reason: WithdrawalFailureReason;
+  /** HTTP status of a refused POST /transfers. */
+  providerStatus?: number;
+  /** Redacted, bounded provider message; operator-only. */
+  providerMessage?: string;
+}
+
+function captureRejection(value: unknown): PagarmeLocalRejection | undefined {
+  if (value === undefined) return undefined;
+  const r = value as Record<string, unknown>;
+  if (r?.cause === "NOT_SENT" && Object.keys(r).length === 1)
+    return { cause: "NOT_SENT" };
+  if (
+    r?.cause !== "REFUSED" ||
+    !Number.isInteger(r.httpStatus) ||
+    (r.httpStatus as number) < 400 ||
+    (r.httpStatus as number) > 499 ||
+    Object.keys(r).some(
+      (key) => !["cause", "httpStatus", "message"].includes(key),
+    ) ||
+    (r.message !== undefined &&
+      readPagarmeProviderText(r.message) !== r.message)
+  )
+    unavailable();
+  return {
+    cause: "REFUSED",
+    httpStatus: r.httpStatus as number,
+    ...(r.message === undefined ? {} : { message: r.message as string }),
+  };
 }
 
 export interface PagarmeWithdrawalCustody {
@@ -193,9 +243,19 @@ export function capturePagarmeWithdrawal(
     w.amountCents !== pagarmeWithdrawalTransferCents(c.amountCents) ||
     w.amountCents !== c.netCents ||
     !(pagarmeWithdrawalStatuses as readonly string[]).includes(w.status) ||
-    typeof w.updatedAt !== "string"
+    typeof w.updatedAt !== "string" ||
+    (w.bankResponse !== undefined &&
+      (w.status !== "failed" ||
+        readPagarmeProviderText(w.bankResponse) !== w.bankResponse)) ||
+    (input.rejection !== undefined &&
+      !rejectedWithdrawalReference.test(w.id)) ||
+    (input.bankResponseRead !== undefined &&
+      (input.bankResponseRead !== true ||
+        w.status !== "failed" ||
+        rejectedWithdrawalReference.test(w.id)))
   )
     unavailable();
+  const rejection = captureRejection(input.rejection);
   const observedAt = withdrawalInstant(input.observedAt);
   const updatedAt = withdrawalInstant(w.updatedAt);
   if (
@@ -216,7 +276,10 @@ export function capturePagarmeWithdrawal(
       amountCents: w.amountCents,
       status: w.status,
       updatedAt,
+      ...(w.bankResponse === undefined ? {} : { bankResponse: w.bankResponse }),
     },
+    ...(rejection === undefined ? {} : { rejection }),
+    ...(input.bankResponseRead ? { bankResponseRead: true as const } : {}),
   };
 }
 
@@ -248,6 +311,17 @@ export interface PagarmeWithdrawalAdapterOptions {
     original: OriginalWithdrawal,
     reason: "NO_PROVIDER_MATCH" | "AMBIGUOUS_PROVIDER_MATCH",
   ): Promise<void>;
+  /**
+   * Opens an operator alert for a failed or canceled withdrawal (not for one
+   * never sent). It runs after the observation is recorded and before the
+   * failure is returned: for a provider transfer a failed write keeps the
+   * hold and the next lookup retries; a local refusal has nothing to look
+   * up, so its alert is best effort and a failure is only logged.
+   */
+  onFailure?(
+    original: OriginalWithdrawal,
+    failure: PagarmeWithdrawalFailure,
+  ): Promise<void>;
 }
 
 export function createPagarmeWithdrawalAdapter(
@@ -261,6 +335,7 @@ export function createPagarmeWithdrawalAdapter(
   const replayWindowMs = options.replayWindowMs ?? defaultReplayWindowMs;
   async function send(
     original: OriginalWithdrawal,
+    refused: (rejection: PagarmeLocalRejection) => void,
   ): Promise<PagarmeWithdrawal> {
     const c = original.correlation;
     const key = pagarmeWithdrawalIdempotencyKey(c);
@@ -276,6 +351,20 @@ export function createPagarmeWithdrawalAdapter(
         !isDefinitiveRejection(error)
       )
         throw error;
+      // Cleaned first so invisible characters cannot hide digits from the
+      // redaction, then reduced like bank_response: the cut never ends in a
+      // space or a lone surrogate the capture or jsonb would refuse.
+      const message = readPagarmeProviderText(
+        redactProviderText(
+          readPagarmeProviderText(error.providerMessage, 1_000),
+          1_000,
+        ),
+      );
+      refused({
+        cause: "REFUSED",
+        httpStatus: error.status,
+        ...(message ? { message } : {}),
+      });
       return localRejection(original);
     }
   }
@@ -290,13 +379,57 @@ export function createPagarmeWithdrawalAdapter(
       updatedAt: now().toISOString(),
     };
   }
+  async function alert(
+    original: OriginalWithdrawal,
+    observation: PagarmeWithdrawalObservation,
+  ) {
+    const reason = pagarmeWithdrawalFailureReason(
+      observation.withdrawal,
+      observation.rejection,
+      observation.bankResponseRead,
+    );
+    if (reason === null || !alertsOperator(reason) || !options.onFailure)
+      return;
+    const refusal =
+      observation.rejection?.cause === "REFUSED"
+        ? observation.rejection
+        : undefined;
+    const failure: PagarmeWithdrawalFailure = {
+      reason,
+      ...(refusal ? { providerStatus: refusal.httpStatus } : {}),
+      ...(refusal?.message ? { providerMessage: refusal.message } : {}),
+    };
+    if (!rejectedWithdrawalReference.test(observation.withdrawal.id)) {
+      await options.onFailure(original, failure);
+      return;
+    }
+    try {
+      await options.onFailure(original, failure);
+    } catch {
+      logObservabilityEvent({
+        level: "error",
+        event: "withdrawal_failure_alert_unwritten",
+        operation: "withdrawalFailureAlert",
+        siteId: original.correlation.siteId,
+        errorCode: reason,
+      });
+    }
+  }
   async function observe(
     original: OriginalWithdrawal,
     fence: DispatchFence,
     withdrawal: PagarmeWithdrawal,
-    notSent = false,
+    rejection?: PagarmeLocalRejection,
   ): Promise<WithdrawalDispatchObservation> {
+    const notSent = rejection?.cause === "NOT_SENT";
     const c = original.correlation;
+    const local = rejectedWithdrawalReference.test(withdrawal.id);
+    // The bank's text is kept only where it explains a failure.
+    const { bankResponse, ...kept } = withdrawal;
+    const observed =
+      withdrawal.status === "failed" && bankResponse !== undefined
+        ? withdrawal
+        : kept;
     const observation = capturePagarmeWithdrawal(
       original,
       {
@@ -307,7 +440,11 @@ export function createPagarmeWithdrawalAdapter(
         accountReference: c.accountReference,
         environment: c.environment,
         observedAt: now().toISOString(),
-        withdrawal,
+        withdrawal: observed,
+        ...(rejection === undefined ? {} : { rejection }),
+        ...(local || withdrawal.status !== "failed"
+          ? {}
+          : { bankResponseRead: true as const }),
       },
       now(),
     );
@@ -319,6 +456,7 @@ export function createPagarmeWithdrawalAdapter(
       fence,
     };
     const status = observation.withdrawal.status;
+    await alert(original, observation);
     if (status === "failed" || status === "canceled")
       return {
         ...identity,
@@ -360,19 +498,29 @@ export function createPagarmeWithdrawalAdapter(
         // (budget, destination, consent, stale quote, lease) is a local,
         // provable rejection that releases the hold; recovery never replays.
         let sent = false;
+        let refusal: PagarmeLocalRejection | undefined;
         let withdrawal: PagarmeWithdrawal;
         try {
           withdrawal = await guard(original, fence, () => {
             if (Date.parse(fence.leaseExpiresAt) <= now().getTime())
               unavailable();
             sent = true;
-            return send(original);
+            return send(original, (rejection) => {
+              refusal = rejection;
+            });
           });
         } catch (error) {
           if (sent) throw error;
-          return await observe(original, fence, localRejection(original), true);
+          return await observe(original, fence, localRejection(original), {
+            cause: "NOT_SENT",
+          });
         }
-        return await observe(original, fence, withdrawal);
+        return await observe(
+          original,
+          fence,
+          withdrawal,
+          rejectedWithdrawalReference.test(withdrawal.id) ? refusal : undefined,
+        );
       } catch {
         // An unknown or unverifiable outcome keeps the hold for lookup.
         return unresolved;
@@ -565,6 +713,16 @@ export function createPagarmeWithdrawalCustody(
     fence: DispatchFence,
     reference: string,
   ): Promise<WithdrawalCompletionProof | null>;
+  /**
+   * Why a failed or canceled observation ended; null when it did not end,
+   * predates recorded causes or does not verify.
+   */
+  loadFailureReasonInTransaction(
+    tx: ReceivingTransaction,
+    original: OriginalWithdrawal,
+    fence: DispatchFence,
+    reference: string,
+  ): Promise<WithdrawalFailureReason | null>;
 } {
   const { mode, applicationEnvironment, now } = options;
   async function read(
@@ -712,6 +870,31 @@ export function createPagarmeWithdrawalCustody(
           observedAt: stored.observation.observedAt,
           recordedAt: withdrawalInstant(stored.row.recordedAt),
         };
+      } catch {
+        return null;
+      }
+    },
+    async loadFailureReasonInTransaction(
+      tx,
+      originalInput,
+      fenceInput,
+      reference,
+    ) {
+      try {
+        const { original, fence } = inputs(
+          mode,
+          applicationEnvironment,
+          originalInput,
+          fenceInput,
+        );
+        const stored = await read(tx, original, fence, reference);
+        return stored
+          ? pagarmeWithdrawalFailureReason(
+              stored.observation.withdrawal,
+              stored.observation.rejection,
+              stored.observation.bankResponseRead,
+            )
+          : null;
       } catch {
         return null;
       }

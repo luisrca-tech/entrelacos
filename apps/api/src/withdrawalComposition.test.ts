@@ -4,6 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
+import * as withdrawalClientModule from "./pagarmeWithdrawalClient";
 import { PAGARME_WITHDRAWAL_POLICY_VERSION } from "./pagarmeWithdrawalClient";
 import {
   createWithdrawalComposition,
@@ -447,6 +448,216 @@ describe("withdrawal decoration of a previous provider's account", () => {
       });
     } finally {
       await composition.close();
+    }
+  });
+});
+
+describe("withdrawal refused by the destination bank", () => {
+  const failed = {
+    id: "withdrawal-failed",
+    siteId: "site-1",
+    amountCents: 2_000,
+    feeCents: 367,
+    netCents: 1_633,
+    currency: "BRL" as const,
+    destinationVersion: 1,
+    state: "FAILED" as const,
+    createdAt: "2026-12-03T12:00:00.000Z",
+    updatedAt: "2026-12-03T12:30:00.000Z",
+    mode: "sandbox" as const,
+  };
+  const original = {
+    correlation: {
+      withdrawalId: failed.id,
+      operationId: "operation-1",
+      siteId: "site-1",
+      accountId: "account-1",
+      environment: "sandbox",
+      amountCents: 2_000,
+    },
+    holderBinding: {},
+  };
+  function failedDatabase(reference: string | null) {
+    const statements: { sql: string; params: unknown[] }[] = [];
+    const execute = vi.fn(async (query: SQL) => {
+      const compiled = new PgDialect().sqlToQuery(query);
+      statements.push({ sql: compiled.sql, params: compiled.params });
+      if (compiled.sql.includes("withdrawal_provider_observation"))
+        return {
+          rows: [{ payload: { original, fence: { leaseOwner: "worker" } } }],
+        };
+      if (compiled.sql.includes("financial_operator_alert"))
+        return { rows: [{ id: "alert-1" }] };
+      return {
+        rows: [
+          {
+            reference,
+            snapshot: { feeQuote: { feeSemantics: "MAXIMUM" } },
+            provider: "PAGARME",
+          },
+        ],
+      };
+    });
+    return {
+      statements,
+      db: {
+        execute,
+        transaction: vi.fn(async (run: (tx: unknown) => unknown) =>
+          run({ execute }),
+        ),
+      },
+    };
+  }
+  function withFailureReason(reason: string | null) {
+    const actual = withdrawalClientModule.createPagarmeWithdrawalCustody;
+    return vi
+      .spyOn(withdrawalClientModule, "createPagarmeWithdrawalCustody")
+      .mockImplementation((db, options) => ({
+        ...actual(db, options),
+        loadFailureReasonInTransaction: vi.fn(async () => reason as never),
+      }));
+  }
+
+  it("exposes the classified bank reason on the failed withdrawal", async () => {
+    withFailureReason("DESTINATION_ACCOUNT_INVALID");
+    const { db } = failedDatabase(`pagarme-withdrawal:${"a".repeat(64)}`);
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      const decorated = await composition.decorateIntent(failed);
+      expect(decorated).toEqual({
+        ...failed,
+        feeSemantics: "MAXIMUM",
+        failureReason: "DESTINATION_ACCOUNT_INVALID",
+      });
+      expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
+    } finally {
+      await composition.close();
+    }
+  });
+
+  it("keeps a failed withdrawal without a bank reason unchanged", async () => {
+    for (const [reason, reference] of [
+      [null, `pagarme-withdrawal:${"a".repeat(64)}`],
+      ["BANK_REJECTED", null],
+    ] as const) {
+      const spy = withFailureReason(reason);
+      const { db } = failedDatabase(reference);
+      const composition = createWithdrawalComposition(config, {
+        db: db as never,
+      });
+      try {
+        await expect(composition.decorateIntent(failed)).resolves.toEqual({
+          ...failed,
+          feeSemantics: "MAXIMUM",
+        });
+      } finally {
+        await composition.close();
+        spy.mockRestore();
+      }
+    }
+  });
+
+  async function alertInserts(
+    failure: Parameters<
+      NonNullable<
+        Parameters<
+          typeof withdrawalClientModule.createPagarmeWithdrawalAdapter
+        >[0]["onFailure"]
+      >
+    >[1],
+  ) {
+    const actual = withdrawalClientModule.createPagarmeWithdrawalAdapter;
+    let options:
+      | Parameters<
+          typeof withdrawalClientModule.createPagarmeWithdrawalAdapter
+        >[0]
+      | undefined;
+    const spy = vi
+      .spyOn(withdrawalClientModule, "createPagarmeWithdrawalAdapter")
+      .mockImplementation((input) => {
+        options = input;
+        return actual(input);
+      });
+    const { db, statements } = failedDatabase(null);
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      await options?.onFailure?.(original as never, failure);
+      return statements.filter((statement) =>
+        statement.sql.startsWith('INSERT INTO "financial_operator_alert"'),
+      );
+    } finally {
+      await composition.close();
+      spy.mockRestore();
+    }
+  }
+
+  it("opens one operator alert per failed withdrawal with its reason", async () => {
+    const inserts = await alertInserts({
+      reason: "DESTINATION_ACCOUNT_INVALID",
+    });
+    expect(inserts).toHaveLength(1);
+    const [insert] = inserts;
+    expect(insert.sql).toContain(
+      "ON CONFLICT (environment, kind, payment_reference) WHERE resolved_at IS NULL DO NOTHING",
+    );
+    expect(insert.params.slice(1, 9)).toEqual([
+      "WITHDRAWAL_UNRESOLVED",
+      "warning",
+      "sandbox",
+      "site-1",
+      "account-1",
+      "withdrawal-failed:operation-1",
+      null,
+      JSON.stringify({
+        reason: "WITHDRAWAL_FAILED",
+        reasonCode: "DESTINATION_ACCOUNT_INVALID",
+        attribution: "COUPLE",
+        withdrawalId: failed.id,
+        amountCents: 2_000,
+      }),
+    ]);
+  });
+
+  it("raises a provider refusal as critical with its status and message", async () => {
+    const [insert] = await alertInserts({
+      reason: "PROVIDER_REJECTED",
+      providerStatus: 422,
+      providerMessage: "The amount field is invalid",
+    });
+    expect(insert.params[2]).toBe("critical");
+    expect(JSON.parse(insert.params[8] as string)).toEqual({
+      reason: "WITHDRAWAL_FAILED",
+      reasonCode: "PROVIDER_REJECTED",
+      attribution: "PLATFORM",
+      withdrawalId: failed.id,
+      amountCents: 2_000,
+      providerStatus: 422,
+      providerMessage: "The amount field is invalid",
+    });
+  });
+
+  it("exposes a provider cancellation on a cancelled withdrawal", async () => {
+    const spy = withFailureReason("PROVIDER_CANCELLED");
+    const { db } = failedDatabase(`pagarme-withdrawal:${"a".repeat(64)}`);
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      const cancelled = { ...failed, state: "CANCELLED" as const };
+      const decorated = await composition.decorateIntent(cancelled);
+      expect(decorated).toEqual({
+        ...cancelled,
+        feeSemantics: "MAXIMUM",
+        failureReason: "PROVIDER_CANCELLED",
+      });
+      expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
+    } finally {
+      await composition.close();
+      spy.mockRestore();
     }
   });
 });

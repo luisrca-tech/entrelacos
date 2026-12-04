@@ -13,6 +13,7 @@ import {
   createPagarmeWithdrawalAdapter,
   createPagarmeWithdrawalCustody,
   PAGARME_WITHDRAWAL_POLICY_VERSION,
+  type PagarmeWithdrawalFailure,
   type PagarmeWithdrawalObservation,
   pagarmeWithdrawalIdempotencyKey,
 } from "./pagarmeWithdrawalClient";
@@ -279,6 +280,7 @@ function setup(
     ),
   };
   const alerts: string[] = [];
+  const failures: PagarmeWithdrawalFailure[] = [];
   const adapter = createPagarmeWithdrawalAdapter({
     mode,
     applicationEnvironment,
@@ -288,8 +290,22 @@ function setup(
     async onUnresolved(_original, reason) {
       alerts.push(reason);
     },
+    async onFailure(original, failure) {
+      expect(original.correlation.operationId).toBe(
+        f.original.correlation.operationId,
+      );
+      failures.push(failure);
+    },
   });
-  return { ...f, ...database, custody, client, adapter, alerts };
+  return {
+    ...f,
+    ...database,
+    custody,
+    client,
+    adapter,
+    alerts,
+    failures,
+  };
 }
 
 describe("Pagar.me withdrawal dispatch", () => {
@@ -775,6 +791,338 @@ describe("Pagar.me withdrawal lookup", () => {
     await expect(
       s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
     ).resolves.toEqual({ outcome: "UNRESOLVED" });
+  });
+});
+
+describe("Pagar.me withdrawal failure reasons", () => {
+  // GET /core/v5/transfers/544399917, live, 2026-12-03.
+  const rejection =
+    "A agência ou conta do destino estão incorretas. Por favor, confira os dados e tente novamente";
+  const bankFailed = (bankResponse?: string): PagarmeWithdrawal => ({
+    ...withdrawalFixture("failed"),
+    ...(bankResponse === undefined ? {} : { bankResponse }),
+  });
+  async function lookedUp(
+    s: ReturnType<typeof setup>,
+    reason = "PAGARME_WITHDRAWAL_FAILED",
+  ): Promise<string> {
+    const found = await s.adapter.lookup(
+      s.original,
+      s.fence,
+      "with_fixtureWithdraw01",
+    );
+    expect(found).toMatchObject({
+      outcome: "FOUND",
+      observation: { outcome: "REJECTED", reason },
+    });
+    return found.outcome === "FOUND" && found.observation.outcome === "REJECTED"
+      ? (found.observation.proofReference ?? "")
+      : "";
+  }
+  function storedObservation(s: ReturnType<typeof setup>, reference: string) {
+    return (
+      s.stored.get(reference) as {
+        payload: { observation: PagarmeWithdrawalObservation };
+      }
+    ).payload.observation;
+  }
+  function failureReason(s: ReturnType<typeof setup>, reference: string) {
+    return s.custody.loadFailureReasonInTransaction(
+      s.tx as never,
+      s.original,
+      s.fence,
+      reference,
+    );
+  }
+
+  it("keeps the bank response in the immutable observation and proves its reason", async () => {
+    const s = setup({ withdrawal: bankFailed(rejection) });
+    const reference = await lookedUp(s);
+    expect(storedObservation(s, reference).withdrawal).toMatchObject({
+      status: "failed",
+      bankResponse: rejection,
+    });
+    await expect(
+      s.custody.loadTerminalFailureInTransaction(
+        s.tx as never,
+        s.original,
+        s.fence,
+        reference,
+      ),
+    ).resolves.toMatchObject({ outcome: "FAILED", proofReference: reference });
+    await expect(failureReason(s, reference)).resolves.toBe(
+      "DESTINATION_ACCOUNT_INVALID",
+    );
+    expect(s.failures).toEqual([{ reason: "DESTINATION_ACCOUNT_INVALID" }]);
+  });
+
+  it("alerts a generic bank refusal and a failure without bank response", async () => {
+    const refused = setup({ withdrawal: bankFailed("Recusado pelo banco") });
+    await lookedUp(refused);
+    expect(refused.failures).toEqual([{ reason: "BANK_REJECTED" }]);
+    const silent = setup({ withdrawal: bankFailed() });
+    const reference = await lookedUp(silent);
+    expect(storedObservation(silent, reference).withdrawal).not.toHaveProperty(
+      "bankResponse",
+    );
+    await expect(failureReason(silent, reference)).resolves.toBe(
+      "PROVIDER_FAILED",
+    );
+    expect(silent.failures).toEqual([{ reason: "PROVIDER_FAILED" }]);
+    expect(silent.alerts).toEqual([]);
+  });
+
+  it("alerts a transfer the provider canceled", async () => {
+    const s = setup({
+      withdrawal: { ...withdrawalFixture("failed"), status: "canceled" },
+    });
+    const reference = await lookedUp(s, "PAGARME_WITHDRAWAL_CANCELLED");
+    await expect(failureReason(s, reference)).resolves.toBe(
+      "PROVIDER_CANCELLED",
+    );
+    expect(s.failures).toEqual([{ reason: "PROVIDER_CANCELLED" }]);
+  });
+
+  it("neither alerts nor gives a reason while the transfer is not over", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(rejection), status: "transferred" },
+    });
+    await expect(
+      s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
+    ).resolves.toMatchObject({
+      outcome: "FOUND",
+      observation: { outcome: "ACCEPTED" },
+    });
+    expect(s.failures).toEqual([]);
+  });
+
+  it("records the refusal of an insufficient balance and alerts it", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(403, null, "Saldo insuficiente."),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    expect(observation).toMatchObject({
+      outcome: "REJECTED",
+      reason: "PAGARME_WITHDRAWAL_FAILED",
+    });
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    expect(storedObservation(s, reference).rejection).toEqual({
+      cause: "REFUSED",
+      httpStatus: 403,
+      message: "Saldo insuficiente.",
+    });
+    await expect(failureReason(s, reference)).resolves.toBe(
+      "PROVIDER_BALANCE_UNAVAILABLE",
+    );
+    expect(s.failures).toEqual([
+      {
+        reason: "PROVIDER_BALANCE_UNAVAILABLE",
+        providerStatus: 403,
+        providerMessage: "Saldo insuficiente.",
+      },
+    ]);
+  });
+
+  it("keeps a redacted, bounded provider message of a 4xx refusal for the operator", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(
+        422,
+        "validation_error",
+        `The amount field is invalid for account 12345-6 ${"x".repeat(400)}`,
+      ),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    const rejection = storedObservation(s, reference).rejection as {
+      httpStatus: number;
+      message: string;
+    };
+    expect(rejection.httpStatus).toBe(422);
+    expect(rejection.message).toContain("The amount field is invalid");
+    expect(rejection.message).not.toContain("12345");
+    expect(rejection.message.length).toBeLessThanOrEqual(240);
+    await expect(failureReason(s, reference)).resolves.toBe(
+      "PROVIDER_REJECTED",
+    );
+    expect(s.failures).toEqual([
+      {
+        reason: "PROVIDER_REJECTED",
+        providerStatus: 422,
+        providerMessage: rejection.message,
+      },
+    ]);
+  });
+
+  it("still releases a refusal whose redacted message is cut at a space", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(
+        422,
+        "validation_error",
+        `${"a".repeat(239)} ${"b".repeat(40)} \ud800`,
+      ),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    expect(observation).toMatchObject({ outcome: "REJECTED" });
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    const message = (
+      storedObservation(s, reference).rejection as { message: string }
+    ).message;
+    expect(message).toBe("a".repeat(239));
+  });
+
+  it("redacts a refusal message whose digits hide behind invisible characters", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(
+        422,
+        "validation_error",
+        "Documento 123\u200b.456\u200b.789\u200b-00 inválido",
+      ),
+    );
+    const observation = await s.adapter.dispatch(s.original, s.fence);
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    const message = (
+      storedObservation(s, reference).rejection as { message: string }
+    ).message;
+    expect(message).not.toMatch(/\d{3}/);
+  });
+
+  it("marks only a failed provider transfer as read for bank responses", async () => {
+    const pending = setup({ withdrawal: withdrawalFixture("pending") });
+    const accepted = await pending.adapter.dispatch(
+      pending.original,
+      pending.fence,
+    );
+    expect(accepted.outcome).toBe("ACCEPTED");
+    const [stored] = [...pending.stored.values()] as {
+      payload: { observation: PagarmeWithdrawalObservation };
+    }[];
+    expect(stored.payload.observation).not.toHaveProperty("bankResponseRead");
+    const failed = setup({ withdrawal: bankFailed() });
+    const reference = await lookedUp(failed);
+    expect(storedObservation(failed, reference).bankResponseRead).toBe(true);
+  });
+
+  it("keeps a bank response only on a failed transfer", async () => {
+    const s = setup({
+      withdrawal: { ...bankFailed(rejection), status: "canceled" },
+    });
+    const reference = await lookedUp(s, "PAGARME_WITHDRAWAL_CANCELLED");
+    expect(storedObservation(s, reference).withdrawal).not.toHaveProperty(
+      "bankResponse",
+    );
+  });
+
+  it("records a withdrawal the guard never sent without alerting", async () => {
+    const s = setup();
+    const adapter = createPagarmeWithdrawalAdapter({
+      mode: s.mode,
+      applicationEnvironment: "test",
+      now: () => new Date(),
+      client: s.client,
+      custody: s.custody,
+      async guardDispatch() {
+        throw new Error("quote expired");
+      },
+      async onFailure(_original, failure) {
+        s.failures.push(failure);
+      },
+    });
+    const observation = await adapter.dispatch(s.original, s.fence);
+    expect(observation).toMatchObject({
+      outcome: "REJECTED",
+      reason: "PAGARME_WITHDRAWAL_NOT_SENT",
+    });
+    const reference =
+      observation.outcome === "REJECTED"
+        ? (observation.proofReference ?? "")
+        : "";
+    expect(storedObservation(s, reference).rejection).toEqual({
+      cause: "NOT_SENT",
+    });
+    await expect(failureReason(s, reference)).resolves.toBe("NOT_SENT");
+    expect(s.failures).toEqual([]);
+  });
+
+  it("keeps the hold for a retry when the alert of a provider failure cannot be written", async () => {
+    const s = setup({ withdrawal: bankFailed(rejection) });
+    const adapter = createPagarmeWithdrawalAdapter({
+      mode: s.mode,
+      applicationEnvironment: "test",
+      now: () => new Date(),
+      client: s.client,
+      custody: s.custody,
+      async onFailure() {
+        throw new Error("alert store down");
+      },
+    });
+    await expect(
+      adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
+    ).resolves.toEqual({ outcome: "UNRESOLVED" });
+  });
+
+  it("still releases a local refusal when its alert cannot be written", async () => {
+    const s = setup();
+    s.client.createWithdrawal.mockRejectedValueOnce(
+      new PagarmeRejectedError(422, "validation_error", "invalid"),
+    );
+    const adapter = createPagarmeWithdrawalAdapter({
+      mode: s.mode,
+      applicationEnvironment: "test",
+      now: () => new Date(),
+      client: s.client,
+      custody: s.custody,
+      async onFailure() {
+        throw new Error("alert store down");
+      },
+    });
+    // Nothing exists at Pagar.me to look up later, so holding would strand it.
+    await expect(adapter.dispatch(s.original, s.fence)).resolves.toMatchObject({
+      outcome: "REJECTED",
+    });
+  });
+
+  it("refuses to record a bank response that is not bounded plain text", async () => {
+    for (const bankResponse of ["a\u0000b", " padded ", "x".repeat(241)]) {
+      const s = setup({ withdrawal: bankFailed(bankResponse) });
+      await expect(
+        s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
+      ).resolves.toEqual({ outcome: "UNRESOLVED" });
+      expect(s.stored.size).toBe(0);
+      expect(s.failures).toEqual([]);
+    }
+  });
+
+  it("refuses a recorded cause on a transfer that exists at the provider", async () => {
+    const s = setup();
+    await expect(
+      s.custody.record(s.original, s.fence, {
+        source: "provider",
+        provider: "PAGARME",
+        siteId: "site-1",
+        accountBindingId: "account-1",
+        accountReference: recipient,
+        environment: "sandbox",
+        observedAt: new Date().toISOString(),
+        withdrawal: withdrawalFixture("failed"),
+        rejection: { cause: "NOT_SENT" },
+      }),
+    ).rejects.toThrow();
   });
 });
 

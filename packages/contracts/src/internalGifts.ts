@@ -4,6 +4,7 @@ import {
   PASSWORD_MIN_LENGTH,
   PASSWORD_VERIFY_MAX_LENGTH,
 } from "./password";
+import { withdrawalFailureReasonSchema } from "./withdrawalFailure";
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const instant = z
@@ -913,6 +914,8 @@ export const withdrawalIntentSchema = z
     currency: z.literal("BRL"),
     destinationVersion: z.number().int().positive(),
     state: withdrawalStateSchema,
+    // Why a FAILED or CANCELLED withdrawal ended; absent on older rows.
+    failureReason: withdrawalFailureReasonSchema.optional(),
     createdAt: instant,
     updatedAt: instant,
     mode: receivingModeSchema,
@@ -921,6 +924,11 @@ export const withdrawalIntentSchema = z
   .refine(
     (value) =>
       value.netCents + value.feeCents === value.amountCents &&
+      (value.failureReason === undefined ||
+        value.state ===
+          (value.failureReason === "PROVIDER_CANCELLED"
+            ? "CANCELLED"
+            : "FAILED")) &&
       (value.feeSemantics !== "MAXIMUM_WITH_MINIMUM_NET" ||
         value.mode === "live") &&
       (!value.settlement ||

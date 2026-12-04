@@ -33,6 +33,10 @@ import {
   receivingSecondaryAction,
   ToneBadge,
 } from "./receivingUi";
+import {
+  WithdrawalResultDetail,
+  withdrawalResultCopy,
+} from "./WithdrawalResultNotice";
 import { withdrawalAmountRows } from "./withdrawalAmountRows";
 import {
   compareWithdrawalContexts,
@@ -1926,6 +1930,7 @@ function WithdrawalSetupView({
   const withdrawal =
     state.acknowledgment ??
     (state.request?.state === "EXISTING" ? state.request.withdrawal : null);
+  const result = withdrawal ? withdrawalResultCopy(withdrawal) : null;
   const pendingRequests = state.discovery.requests.filter(
     isActionableWithdrawalRequest,
   );
@@ -2031,21 +2036,37 @@ function WithdrawalSetupView({
           )}
         />
       )}
-      {withdrawal && (
-        <p role="status" className={body}>
-          {withdrawal.state === "UNKNOWN"
-            ? "Resultado em verificação. Consulte a solicitação original."
-            : withdrawal.state === "COMPLETED"
+      {withdrawal && result ? (
+        // One live region: what happened, whose side and the fix together.
+        <div role="status" className="grid min-w-0 gap-2">
+          {(result.summary || withdrawal.state !== "UNKNOWN") && (
+            <p className={`${body} font-semibold`}>
+              {result.summary ??
+                (withdrawal.state === "FAILED"
+                  ? "Saque não concluído."
+                  : "Saque cancelado.")}
+            </p>
+          )}
+          <WithdrawalResultDetail
+            copy={result}
+            siteId={scope.siteId}
+            className={body}
+          />
+        </div>
+      ) : (
+        withdrawal && (
+          <p role="status" className={body}>
+            {withdrawal.state === "COMPLETED"
               ? "Concluído pelo provedor."
-              : withdrawal.state === "FAILED"
-                ? "Saque não concluído."
-                : withdrawal.state === "CANCELLED"
-                  ? "Saque cancelado."
-                  : "Solicitação original registrada. Transferência em acompanhamento."}
-        </p>
+              : "Solicitação original registrada. Transferência em acompanhamento."}
+          </p>
+        )
       )}
       {state.request?.state === "EXISTING" &&
-        state.request.preview === null && (
+        state.request.preview === null &&
+        // Only useful while the request can still be resumed; next to an
+        // ended result it reads like the reason or the account to fix.
+        (!result || withdrawal?.state === "UNKNOWN") && (
           <p className={muted}>
             Os dados do destino original não estão disponíveis.
           </p>
