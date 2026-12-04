@@ -796,3 +796,136 @@ describe("withdrawal refused by the destination bank", () => {
     }
   });
 });
+
+describe("withdrawal the couple reported as not received", () => {
+  const processing = {
+    id: "withdrawal-late",
+    siteId: "site-1",
+    amountCents: 10_000,
+    feeCents: 367,
+    netCents: 9_633,
+    currency: "BRL" as const,
+    destinationVersion: 1,
+    state: "PROCESSING" as const,
+    createdAt: "2026-12-04T12:00:00.000Z",
+    updatedAt: "2026-12-04T12:00:00.000Z",
+    mode: "sandbox" as const,
+  };
+  function database(report: Record<string, unknown> | null) {
+    const statements: { sql: string; params: unknown[] }[] = [];
+    const execute = vi.fn(async (query: SQL) => {
+      const compiled = new PgDialect().sqlToQuery(query);
+      statements.push({ sql: compiled.sql, params: compiled.params });
+      if (compiled.sql.includes("financial_operator_alert"))
+        return { rows: report ? [report] : [] };
+      return {
+        rows: [
+          {
+            reference: null,
+            snapshot: { feeQuote: { feeSemantics: "MAXIMUM" } },
+            provider: "PAGARME",
+          },
+        ],
+      };
+    });
+    return {
+      statements,
+      execute,
+      db: {
+        execute,
+        transaction: vi.fn(async (run: (tx: unknown) => unknown) =>
+          run({ execute }),
+        ),
+      },
+    };
+  }
+
+  it("shows the open report on a processing withdrawal", async () => {
+    const { db, statements } = database({
+      reportedAt: new Date("2026-12-07T13:30:00.000Z"),
+      transferReference: "544417786",
+    });
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      const decorated = await composition.decorateIntent(processing);
+      expect(decorated).toEqual({
+        ...processing,
+        feeSemantics: "MAXIMUM",
+        notReceivedReport: {
+          reportedAt: "2026-12-07T13:30:00.000Z",
+          transferReference: "544417786",
+        },
+      });
+      expect(withdrawalIntentSchema.safeParse(decorated).success).toBe(true);
+      const read = statements.find((s) =>
+        s.sql.includes("financial_operator_alert"),
+      );
+      expect(read?.params).toEqual(
+        expect.arrayContaining([
+          "sandbox",
+          "withdrawal-not-received:withdrawal-late",
+        ]),
+      );
+    } finally {
+      await composition.close();
+    }
+  });
+
+  it("leaves a processing withdrawal without a report unchanged", async () => {
+    const { db } = database(null);
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      await expect(composition.decorateIntent(processing)).resolves.toEqual({
+        ...processing,
+        feeSemantics: "MAXIMUM",
+      });
+    } finally {
+      await composition.close();
+    }
+  });
+
+  it("resolves the report when the provider settles the withdrawal", async () => {
+    const postingModule = await import("./withdrawalPostingRepository");
+    const actual = postingModule.createWithdrawalPostingRepository;
+    let ports: Parameters<typeof actual>[1] | undefined;
+    const spy = vi
+      .spyOn(postingModule, "createWithdrawalPostingRepository")
+      .mockImplementation((db, options) => {
+        ports = options;
+        return actual(db, options);
+      });
+    const { db, statements, execute } = database(null);
+    const composition = createWithdrawalComposition(config, {
+      db: db as never,
+    });
+    try {
+      const settle =
+        ports && "ports" in ports ? ports.ports?.onSettledInTransaction : null;
+      expect(settle).toBeTypeOf("function");
+      await settle?.(
+        { execute } as never,
+        {
+          withdrawalId: "withdrawal-late",
+          environment: "sandbox",
+        } as never,
+      );
+      const update = statements.find((s) =>
+        s.sql.startsWith('UPDATE "financial_operator_alert"'),
+      );
+      expect(update?.params).toEqual(
+        expect.arrayContaining([
+          "sandbox",
+          "WITHDRAWAL_UNRESOLVED",
+          "withdrawal-not-received:withdrawal-late",
+        ]),
+      );
+    } finally {
+      await composition.close();
+      spy.mockRestore();
+    }
+  });
+});

@@ -246,6 +246,12 @@ function detailAmount(details: unknown): number | null {
     : null;
 }
 
+function detailText(details: unknown, key: string): string | null {
+  if (!details || typeof details !== "object") return null;
+  const value = (details as Row)[key];
+  return typeof value === "string" && value ? value : null;
+}
+
 export async function listOwnerFinanceAlerts(
   db: OwnerFinanceDatabase,
   query: OwnerFinanceAlertListQuery,
@@ -303,6 +309,7 @@ export async function listOwnerFinanceAlerts(
           : null,
       // Pagar.me has no stable public dashboard URL per charge.
       providerPaymentUrl: null,
+      providerTransferReference: detailText(row.details, "transferReference"),
       resolvedAt: row.resolved_at ? iso(row.resolved_at) : null,
       resolvedNote:
         typeof row.resolved_note === "string" ? row.resolved_note : null,

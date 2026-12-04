@@ -21,6 +21,8 @@ export const ownerFinanceAlertKinds = [
   "CARD_RECEIVABLE_SHORTFALL",
   // Stored as WITHDRAWAL_UNRESOLVED; told apart by its reference prefix.
   "LEDGER_BALANCE_GAP",
+  // Stored as WITHDRAWAL_UNRESOLVED; told apart by its reference prefix.
+  "WITHDRAWAL_NOT_RECEIVED",
 ] as const;
 
 /**
@@ -142,6 +144,8 @@ export const ownerFinanceAlertSchema = z
     dueAt: instant.nullable(),
     // Provider dashboard link for the payment, when one exists.
     providerPaymentUrl: z.string().nullable(),
+    // Pagar.me transfer id of a withdrawal alert, when the provider gave one.
+    providerTransferReference: z.string().nullable().optional(),
     resolvedAt: instant.nullable(),
     resolvedNote: z.string().nullable(),
   })

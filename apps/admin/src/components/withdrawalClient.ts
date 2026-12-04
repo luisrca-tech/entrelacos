@@ -4,11 +4,14 @@ import {
   type WithdrawalCreateInput,
   type WithdrawalDestination,
   type WithdrawalIntent,
+  type WithdrawalNotReceivedReport,
   type WithdrawalPreviewInput,
   type WithdrawalRequestContext,
   type WithdrawalRequestStatus,
   withdrawalCreateInputSchema,
   withdrawalDestinationResponseSchema,
+  withdrawalNotReceivedInputSchema,
+  withdrawalNotReceivedResponseSchema,
   withdrawalPreviewInputSchema,
   withdrawalRequestContextResponseSchema,
   withdrawalRequestContextSchema,
@@ -146,6 +149,26 @@ export async function sealWithdrawalRequest(
     siteId,
     validId,
   );
+}
+
+/** "Não recebi": tells the team a late withdrawal has not arrived. */
+export async function reportWithdrawalNotReceived(
+  siteId: string,
+  withdrawalId: string,
+  request: WithdrawalTransport = apiRequest,
+): Promise<WithdrawalNotReceivedReport> {
+  const path = withdrawalPath(siteId);
+  const validId =
+    withdrawalNotReceivedResponseSchema.shape.withdrawalId.parse(withdrawalId);
+  const response = withdrawalNotReceivedResponseSchema.parse(
+    await request(
+      `${path}/${encodeURIComponent(validId).replaceAll(".", "%2E")}/not-received`,
+      { method: "POST", body: withdrawalNotReceivedInputSchema.parse({}) },
+    ),
+  );
+  if (response.withdrawalId !== validId)
+    throw new Error("Unexpected withdrawal report scope");
+  return response.report;
 }
 
 export type WithdrawalObservationComparison =
