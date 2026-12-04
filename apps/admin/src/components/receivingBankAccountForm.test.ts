@@ -88,6 +88,20 @@ describe("bank account change form", () => {
     });
   });
 
+  it("blocks an account with more digits than the bank uses, even a leading 0", () => {
+    expect(
+      readBankAccountChange({
+        bank: "001",
+        accountType: "checking",
+        branch: "1584-9",
+        accountNumber: "000210169",
+        accountCheckDigit: "6",
+      }),
+    ).toEqual({
+      errors: { accountNumber: "Conta: use até 8 números, sem o dígito." },
+    });
+  });
+
   it("sends a Nubank digit off the bank pattern only after the holder's check", () => {
     const typed = {
       bank: "260",

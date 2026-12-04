@@ -297,13 +297,6 @@ describe("bank account rules: generated invalid digits", () => {
 
 describe("bank account rules: formats", () => {
   it("pads short accounts the banks pad, and refuses longer ones", () => {
-    // Itaú: leading zeros beyond 5 digits are stripped.
-    ok({
-      bank: "341",
-      branchNumber: "2545",
-      accountNumber: "0002366",
-      accountCheckDigit: "1",
-    });
     ok({
       bank: "341",
       branchNumber: "2545",
@@ -327,6 +320,62 @@ describe("bank account rules: formats", () => {
       accountNumber: "210169",
       accountCheckDigit: "6",
     });
+  });
+
+  it.each([
+    // An extra leading 0 used to pass: zeros were stripped before padding,
+    // and the account was then sent to Pagar.me as typed.
+    {
+      bank: "341",
+      branchNumber: "2545",
+      accountNumber: "002366",
+      accountCheckDigit: "1",
+    },
+    {
+      bank: "001",
+      branchNumber: "1584",
+      branchCheckDigit: "9",
+      accountNumber: "000210169",
+      accountCheckDigit: "6",
+    },
+    {
+      bank: "237",
+      branchNumber: "1425",
+      branchCheckDigit: "7",
+      accountNumber: "00238069",
+      accountCheckDigit: "2",
+    },
+    {
+      bank: "033",
+      branchNumber: "2001",
+      accountNumber: "001038237",
+      accountCheckDigit: "7",
+    },
+    {
+      bank: "041",
+      branchNumber: "2664",
+      accountNumber: "0358507670",
+      accountCheckDigit: "6",
+    },
+  ])(
+    "blocks a $bank account with more digits than the bank uses, even leading zeros",
+    (input) => {
+      expect(issues(input)).toEqual([
+        { level: "error", field: "accountNumber", code: "ACCOUNT_FORMAT" },
+      ]);
+    },
+  );
+
+  it("never blocks a Nubank account on its length: no source publishes one", () => {
+    for (const accountNumber of ["5216125", "52161250", "052161250"])
+      expect(
+        checkBankAccount({
+          bank: "260",
+          branchNumber: "0001",
+          accountNumber,
+          accountCheckDigit: "0",
+        }).every((issue) => issue.level !== "error"),
+      ).toBe(true);
   });
 
   it("requires a 4-digit agency where the digit depends on it", () => {

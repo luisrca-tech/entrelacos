@@ -139,6 +139,26 @@ describe("bank rules in the request contracts", () => {
     ]);
   });
 
+  it("refuses an Itaú account longer than 5 digits, even with a leading 0", () => {
+    const parsed = receivingBankAccountChangeInputSchema.safeParse({
+      bankAccount: {
+        bank: "341",
+        branchNumber: "2545",
+        accountNumber: "002366",
+        accountCheckDigit: "1",
+        type: "checking",
+      },
+      reauthenticationToken: token,
+      confirmSameHolderDocument: true,
+    });
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["bankAccount", "accountNumber"],
+        message: "ACCOUNT_FORMAT",
+      }),
+    ]);
+  });
+
   it("lets a Nubank digit through only once the holder confirmed it", () => {
     const base = {
       bankAccount: nubank,
