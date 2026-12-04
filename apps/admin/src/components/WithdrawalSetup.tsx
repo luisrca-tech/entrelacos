@@ -121,9 +121,21 @@ const withdrawalErrors: Record<string, string> = {
     "A prévia expirou. Encerre a solicitação sem reserva e consulte uma nova prévia.",
 };
 // Shown when the page's own consistency checks still fail after a silent
-// retry, which usually means the computer clock is far off.
+// retry; a device clock far off the server clock is the usual cause.
 const refreshConsistencyFailure =
-  "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do computador estão corretas ou fale com o suporte.";
+  "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do seu dispositivo estão corretas ou fale com o suporte.";
+// A client-side check rejected the server answer. API errors keep their own
+// mapping, and network or abort failures are not consistency failures, so
+// neither is retried nor blamed on the clock.
+function isConsistencyFailure(cause: unknown) {
+  return (
+    !(cause instanceof ApiError) &&
+    !(
+      cause instanceof Error &&
+      (cause.name === "TypeError" || cause.name === "AbortError")
+    )
+  );
+}
 function refusalText(refusal: WithdrawalRefusal) {
   return refusal === "PREVIEW_EXPIRED"
     ? `${withdrawalErrors[refusal]} Nada foi reservado.`
@@ -143,7 +155,9 @@ type PageReadSlot = { pending: object | null };
 // lifetime, so an observation further ahead still signals a broken clock or a
 // forged response and is rejected. It only relaxes comparisons against the
 // browser wall clock; ordering, revision, amount, expiry and session checks
-// between server observations are unchanged.
+// between server observations are unchanged. A lagging browser may show a
+// preview as live for up to its lag after it expires; the server still
+// refuses it with PREVIEW_EXPIRED and nothing is reserved.
 export const MAX_SERVER_CLOCK_LEAD_MS = 30_000;
 function aheadOfBrowserClock(instant: string, time: number) {
   return Date.parse(instant) > time + MAX_SERVER_CLOCK_LEAD_MS;
@@ -370,7 +384,7 @@ export function createWithdrawalSetupController(
               (action === "PREVIEW"
                 ? "Não foi possível consultar a prévia. Consulte a situação antes de tentar novamente."
                 : action === "REFRESH"
-                  ? cause !== undefined && !(cause instanceof ApiError)
+                  ? cause !== undefined && isConsistencyFailure(cause)
                     ? refreshConsistencyFailure
                     : "Não foi possível verificar a situação do saque. Consulte novamente."
                   : "Não foi possível confirmar o resultado. Consulte a solicitação original antes de tentar novamente."),
@@ -738,7 +752,7 @@ export function createWithdrawalSetupController(
     return (
       preview !== null &&
       JSON.stringify(preview) !== expiredKey &&
-      !aheadOfBrowserClock(preview.issuedAt, time) &&
+      time + MAX_SERVER_CLOCK_LEAD_MS >= Date.parse(preview.issuedAt) &&
       time < Date.parse(preview.expiresAt)
     );
   }
@@ -897,9 +911,12 @@ export function createWithdrawalSetupController(
             await read();
           } catch (cause) {
             // A client-side consistency check can fail on a transient race
-            // between reads; read once more before reporting it. API errors
-            // keep their own mapping and are never retried here.
-            if (cause instanceof ApiError || !current() || active !== revision)
+            // between reads; read once more before reporting it.
+            if (
+              !isConsistencyFailure(cause) ||
+              !current() ||
+              active !== revision
+            )
               throw cause;
             await read();
           }

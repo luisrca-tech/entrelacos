@@ -3577,7 +3577,7 @@ describe("withdrawal setup owned source lifecycle", () => {
     try {
       const { node } = await mount(f);
       expect(error).toHaveBeenCalledWith(
-        "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do computador estão corretas ou fale com o suporte.",
+        "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do seu dispositivo estão corretas ou fale com o suporte.",
       );
       expect(node.querySelector("#withdrawal-amount")).toBeNull();
     } finally {
@@ -6471,7 +6471,7 @@ describe("withdrawal page while the browser clock lags the server", () => {
   );
   const beyond = MAX_SERVER_CLOCK_LEAD_MS + 1;
   const reloadMessage =
-    "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do computador estão corretas ou fale com o suporte.";
+    "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do seu dispositivo estão corretas ou fale com o suporte.";
 
   it("accepts a context exactly at the tolerated lead", async () => {
     const f = await fixture(loadedContext(MAX_SERVER_CLOCK_LEAD_MS));
@@ -6584,6 +6584,43 @@ describe("withdrawal page while the browser clock lags the server", () => {
         "Não foi possível verificar o saldo. Consulte a situação novamente.",
       );
       expect(error).not.toHaveBeenCalledWith(reloadMessage);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("does not retry a network failure or blame the clock for it", async () => {
+    const error = vi.spyOn(toast, "error");
+    const f = await fixture(loadedContext(0));
+    const native = required(f.request.getMockImplementation());
+    f.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/context")) throw new TypeError("Failed to fetch");
+      return native(path, options);
+    });
+    try {
+      await mount(f);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(contextReads(f)).toBe(1);
+      expect(error).toHaveBeenCalledWith(
+        "Não foi possível verificar a situação do saque. Consulte novamente.",
+      );
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("admits confirmation of a preview issued at the tolerated lead", async () => {
+    const f = await fixture(
+      serverAhead(openContext(), MAX_SERVER_CLOCK_LEAD_MS),
+    );
+    try {
+      await f.controller.refresh();
+      const consume = vi.fn(() => `fr1.cHJvb2Y.${"A".repeat(43)}`);
+      await f.controller.act("CONFIRM_NEW", consume, true);
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(
+        f.request.mock.calls.filter(
+          ([, options]) => options?.method === "POST",
+        ),
+      ).toHaveLength(1);
     } finally {
       f.cleanup();
     }
