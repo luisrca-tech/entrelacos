@@ -29,36 +29,31 @@ export function createWithdrawalOnDemandRefresh(
     async refresh(
       siteId: string,
     ): Promise<{ checked: number; limited: number }> {
-      let inFlight: { operationId: string; requestId: string }[];
-      try {
-        inFlight = await options.listInFlight(siteId);
-      } catch {
-        return { checked: 0, limited: 0 };
-      }
       let checked = 0;
       let limited = 0;
-      const reads: Promise<unknown>[] = [];
-      for (const withdrawal of inFlight) {
-        let allowed = false;
-        try {
-          allowed = await options.consume(withdrawal.operationId);
-        } catch {
-          allowed = false;
-        }
-        if (!allowed) {
-          limited++;
-          continue;
-        }
-        checked++;
-        reads.push(
-          Promise.resolve()
-            .then(() => options.reconcile(siteId, withdrawal.requestId))
-            .catch(() => undefined),
+      // The timeout bounds the whole refresh, limit reads included.
+      const work = (async () => {
+        const inFlight = await options.listInFlight(siteId);
+        await Promise.all(
+          inFlight.map(async (withdrawal) => {
+            let allowed = false;
+            try {
+              allowed = await options.consume(withdrawal.operationId);
+            } catch {
+              allowed = false;
+            }
+            if (!allowed) {
+              limited++;
+              return;
+            }
+            checked++;
+            await options.reconcile(siteId, withdrawal.requestId);
+          }),
         );
-      }
+      })().catch(() => undefined);
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
-        Promise.all(reads),
+        work,
         new Promise<void>((resolve) => {
           timer = setTimeout(resolve, options.timeoutMs);
         }),

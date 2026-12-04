@@ -544,7 +544,36 @@ describe("stored financial overview projection", () => {
     expect(
       (await loadFinancialOverview(input)).cardAwaitingReleaseCents ?? 0,
     ).toBe(0);
-    expect(reportBalanceGap).not.toHaveBeenCalled();
+    // No gap: the caller closes an alert a previous gap opened.
+    expect(reportBalanceGap.mock.calls).toEqual([
+      [input.binding, null],
+      [input.binding, null],
+    ]);
+  });
+
+  it("caps the held releases at the card total the repository credited", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 1_500,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      // A payment's pending items sum above its credited net.
+      cardAwaitingReleaseCents: 1_000,
+      releaseSchedule: [
+        { date: "2026-10-13", cents: 600, card: true },
+        { date: "2026-10-20", cents: 600, card: true },
+      ],
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 900 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.cardAwaitingReleaseCents).toBe(600);
+    expect(overview.nextRelease).toEqual({
+      date: "2026-10-20",
+      amountCents: 600,
+    });
   });
 
   it("answers the overview when the gap report fails", async () => {

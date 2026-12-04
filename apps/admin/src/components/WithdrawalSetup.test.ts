@@ -4628,7 +4628,7 @@ describe("actual React withdrawal DOM", () => {
         "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
       );
       expect(status?.textContent).toContain(
-        "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a097,50 para o saldo disponível. A tarifa de R$\u00a02,50 foi cobrada pelo Pagar.me e não é devolvida. Depois de corrigir, solicite de novo.",
+        "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a097,50 para o saldo disponível. Depois de corrigir, solicite de novo.",
       );
       expect(status?.textContent).not.toContain("O valor voltou");
       expect(status?.textContent).toContain("Corrigir conta bancária");

@@ -907,11 +907,12 @@ describe("Pagar.me withdrawal failure reasons", () => {
     ).resolves.toMatchObject({ outcome: "CANCELLED", feeCents: 0 });
   });
 
-  it("refuses a kept fee above the fee quoted for the withdrawal", async () => {
+  it("records a failure whose kept fee is above the quote, charging only the quoted fee", async () => {
+    // The couple was warned of the quoted fee; any excess shows as a ledger
+    // gap to operators instead of holding the withdrawal as unknown.
     const s = setup({ withdrawal: { ...bankFailed(), feeCents: 368 } });
-    await expect(
-      s.adapter.lookup(s.original, s.fence, "with_fixtureWithdraw01"),
-    ).resolves.toEqual({ outcome: "UNRESOLVED" });
+    const reference = await lookedUp(s);
+    expect(storedObservation(s, reference).withdrawal.feeCents).toBe(367);
   });
 
   it("alerts a generic bank refusal and a failure without bank response", async () => {

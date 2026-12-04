@@ -441,7 +441,11 @@ export function createPagarmeWithdrawalAdapter(
     const observed = {
       ...kept,
       ...(failed && bankResponse !== undefined ? { bankResponse } : {}),
-      ...(failed && !local && feeCents !== undefined ? { feeCents } : {}),
+      // Never above the quoted fee the couple was warned of: an excess shows
+      // as a ledger gap to operators instead of holding the withdrawal.
+      ...(failed && !local && feeCents !== undefined
+        ? { feeCents: Math.min(feeCents, c.feeCents) }
+        : {}),
     };
     const observation = capturePagarmeWithdrawal(
       original,

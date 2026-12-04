@@ -210,7 +210,7 @@ describe("financial overview card", () => {
     expect(html).toContain("Em conferência");
     expect(html).not.toContain("Ainda não liberado pela Pagar.me");
     expect(html).toContain("R$\u00a0450,00");
-    expect(html).toContain("bg-admin-border-strong/60");
+    expect(html).toContain("bg-admin-text-secondary/30");
   });
 
   it("shows what is still to be released once, as an amount with no date", () => {

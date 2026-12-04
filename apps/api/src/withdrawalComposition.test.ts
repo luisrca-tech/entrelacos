@@ -372,6 +372,8 @@ describe("withdrawal history ports", () => {
         execute.mock.calls.at(-1)?.[0] as SQL,
       );
       expect(listed.sql).toContain("op.state IN ('PROCESSING','UNKNOWN')");
+      // Never inside the dispatch lease: the POST may still be in flight.
+      expect(listed.sql).toContain("op.lease_expires_at<=clock_timestamp()");
       expect(listed.params).toEqual(expect.arrayContaining(["site-1"]));
       expect(options?.timeoutMs).toBeGreaterThan(0);
     } finally {

@@ -13,6 +13,7 @@ import type { ApiOptions } from "./app";
 import {
   insertFinancialOperatorAlert,
   ledgerBalanceGapAlert,
+  resolveFinancialOperatorAlert,
   WITHDRAWAL_FAILED_ALERT_PREFIX,
 } from "./financialOperatorAlertRepository";
 import {
@@ -979,11 +980,17 @@ export function createWithdrawalComposition(
       now,
       freshnessMs: balanceFreshnessMs,
       // One open alert per site account; a repeat finds it open.
+      // One open alert per site account; a closed gap resolves it.
       reportBalanceGap: async (scope, gap) => {
-        await insertFinancialOperatorAlert(
-          db,
-          ledgerBalanceGapAlert(scope, gap),
-        );
+        const alert = ledgerBalanceGapAlert(scope, gap ?? undefined);
+        if (gap) await insertFinancialOperatorAlert(db, alert);
+        else
+          await resolveFinancialOperatorAlert(db, {
+            environment: alert.environment,
+            kind: alert.kind,
+            paymentReference: alert.paymentReference,
+            note: "Ledger matches the Pagar.me balance again",
+          });
       },
     });
   }
@@ -1050,7 +1057,8 @@ export function createWithdrawalComposition(
         await db.execute(sql`
           SELECT op.id AS "operationId",w.request_id AS "requestId"
           ${eligibleRecoveries} AND w.site_id=${siteId}
-          ORDER BY op.id LIMIT 5`)
+            AND op.lease_expires_at<=clock_timestamp()
+          ORDER BY ${recoveryDueAt},op.id LIMIT 5`)
       ).rows as { operationId: string; requestId: string }[],
     consume: (operationId) => refreshLimit.consume(operationId),
     reconcile: (siteId, requestId) =>
@@ -1113,7 +1121,13 @@ export function createWithdrawalComposition(
       // Once per process (each deploy): fees kept on failures recorded
       // before fees were read. Read-only on Pagar.me; retried next start.
       void own(() =>
-        repairFailedWithdrawalFees({ db, mode, client: recipients }),
+        repairFailedWithdrawalFees({
+          db,
+          mode,
+          client: recipients,
+          liveDemoSiteIds,
+          isClosed: () => closed,
+        }),
       ).then(
         (result) => {
           if (result.repaired || result.skipped)

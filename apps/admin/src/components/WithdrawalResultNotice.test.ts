@@ -43,9 +43,10 @@ describe("withdrawal result copy", () => {
         state: "FAILED",
         failureReason: "DESTINATION_ACCOUNT_INVALID",
         ...amounts,
+        keptFeeCents: 367,
       })?.detail,
     ).toBe(
-      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a016,30 para o saldo disponível. A tarifa de R$\u00a03,67 foi cobrada pelo Pagar.me e não é devolvida. Depois de corrigir, solicite de novo.",
+      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a016,30 para o saldo disponível. A tarifa de R$\u00a03,67 foi cobrada pela Pagar.me e não é devolvida. Depois de corrigir, solicite de novo.",
     );
   });
 
@@ -59,7 +60,7 @@ describe("withdrawal result copy", () => {
           keptFeeCents: 367,
         })?.detail,
       ).toMatch(
-        /Voltaram R\$\u00a016,30 para o saldo disponível\. A tarifa de R\$\u00a03,67 foi cobrada pelo Pagar\.me e não é devolvida\.$/,
+        /Voltaram R\$\u00a016,30 para o saldo disponível\. A tarifa de R\$\u00a03,67 foi cobrada pela Pagar\.me e não é devolvida\.$/,
       );
   });
 
@@ -72,7 +73,21 @@ describe("withdrawal result copy", () => {
         netCents: 1630,
         keptFeeCents: 300,
       })?.detail,
-    ).toContain("A tarifa de R$\u00a03,00 foi cobrada pelo Pagar.me");
+    ).toContain("A tarifa de R$\u00a03,00 foi cobrada pela Pagar.me");
+  });
+
+  it("never states a fee as charged before the kept fee is known", () => {
+    // Without the debit the API read from Pagar.me, the quoted fee is a
+    // guess: only the returned net is stated.
+    expect(
+      withdrawalResultCopy({
+        state: "FAILED",
+        failureReason: "DESTINATION_ACCOUNT_INVALID",
+        ...amounts,
+      })?.detail,
+    ).toBe(
+      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a016,30 para o saldo disponível. Depois de corrigir, solicite de novo.",
+    );
   });
 
   it("omits the fee sentence when no fee was charged", () => {

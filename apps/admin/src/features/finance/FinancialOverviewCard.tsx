@@ -66,7 +66,7 @@ export const segmentColors: Record<FinancialFlowSegmentId, string> = {
   available: "bg-admin-success",
   // Never shown together with "unconfirmed": both are the couple's money
   // that cannot be withdrawn yet.
-  providerPending: "bg-admin-border-strong/60",
+  providerPending: "bg-admin-text-secondary/30",
   unconfirmed: "bg-admin-success/40",
 };
 

@@ -1,5 +1,6 @@
 import type { DatabaseConnection } from "@entrelacos/database";
 import { sql } from "drizzle-orm";
+import { liveDemoSiteIdsSql } from "./liveSitePolicy";
 import type { PagarmeRecipientClient } from "./pagarmeRecipientClient";
 import { withdrawalFailedFeeEffectKey } from "./withdrawalExecution";
 
@@ -8,6 +9,10 @@ export interface FailedWithdrawalFeeRepairOptions {
   mode: "sandbox" | "live";
   /** Read-only: only GET /transfers/{id} is called. */
   client: Pick<PagarmeRecipientClient, "getWithdrawal">;
+  /** Live demo sites the worker also serves; other demo sites are skipped. */
+  liveDemoSiteIds?: readonly string[];
+  /** Stops between candidates once the composition closes. */
+  isClosed?(): boolean;
 }
 
 interface Candidate {
@@ -38,6 +43,7 @@ export async function repairFailedWithdrawalFees(
   options: FailedWithdrawalFeeRepairOptions,
 ): Promise<{ repaired: number; skipped: number }> {
   const { db, mode, client } = options;
+  const liveDemoSiteIds = options.liveDemoSiteIds ?? [];
   const { rows } = await db.execute(sql`
     SELECT w.id, w.site_id AS "siteId", w.account_id AS "accountId", w.environment,
       w.fee_cents AS "feeCents", w.net_cents AS "netCents", w.provider_reference AS "providerReference",
@@ -47,9 +53,11 @@ export async function repairFailedWithdrawalFees(
       AND op.account_id = w.account_id AND op.environment = w.environment AND op.kind = 'WITHDRAWAL'
     JOIN receiving_account ra ON ra.id = w.account_id AND ra.site_id = w.site_id
       AND ra.environment::text = w.environment::text AND ra.provider = 'PAGARME'
+    JOIN site st ON st.id = w.site_id
     JOIN withdrawal_provider_observation o ON o.id = w.receipt_reference
       AND o.site_id = w.site_id AND o.environment = w.environment
     WHERE w.environment = ${mode} AND w.state = 'FAILED' AND op.state = 'FAILED'
+      AND (${mode} <> 'live' OR NOT st.is_demo OR st.id = ANY(${liveDemoSiteIdsSql(liveDemoSiteIds)}))
       AND w.provider_reference IS NOT NULL AND w.provider_reference NOT LIKE 'rejected\\_%'
       AND o.payload->'observation'->'withdrawal'->>'status' = 'failed'
       AND NOT jsonb_exists(o.payload->'observation'->'withdrawal', 'feeCents')
@@ -60,10 +68,18 @@ export async function repairFailedWithdrawalFees(
   let repaired = 0;
   let skipped = 0;
   for (const row of rows as unknown as Candidate[]) {
-    const transfer = await client.getWithdrawal(
-      row.accountReference,
-      row.providerReference,
-    );
+    if (options.isClosed?.()) break;
+    let transfer: Awaited<ReturnType<typeof client.getWithdrawal>>;
+    try {
+      transfer = await client.getWithdrawal(
+        row.accountReference,
+        row.providerReference,
+      );
+    } catch {
+      // Retried on the next start; the others are still repaired now.
+      skipped++;
+      continue;
+    }
     const fee = transfer.feeCents;
     if (
       transfer.id !== row.providerReference ||

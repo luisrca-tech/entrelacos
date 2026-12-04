@@ -17,6 +17,8 @@ it("debits once the fee Pagar.me kept on a failure recorded before fees were rea
     const client = await connection.pool.connect();
     try {
       await client.query(`
+        CREATE TEMP TABLE site (id text PRIMARY KEY, is_demo bool);
+        INSERT INTO site VALUES ('site-one', false);
         CREATE TEMP TABLE withdrawal_intent (
           id text PRIMARY KEY, site_id text, account_id text, environment text, state text,
           fee_cents integer, net_cents integer, provider_reference text, receipt_reference text,
@@ -127,6 +129,8 @@ it.each([
     const client = await connection.pool.connect();
     try {
       await client.query(`
+        CREATE TEMP TABLE site (id text PRIMARY KEY, is_demo bool);
+        INSERT INTO site VALUES ('site-one', false);
         CREATE TEMP TABLE withdrawal_intent (
           id text PRIMARY KEY, site_id text, account_id text, environment text, state text,
           fee_cents integer, net_cents integer, provider_reference text, receipt_reference text,
@@ -176,6 +180,81 @@ it.each([
         "SELECT id FROM financial_ledger_entry",
       );
       expect(rows).toEqual([]);
+    } finally {
+      client.release(true);
+    }
+  } finally {
+    await connection.close();
+  }
+});
+
+it("skips a candidate whose read fails and stops once closed", async () => {
+  const connection = createDatabaseConnection({ target: "test" });
+  try {
+    await verifyDatabaseConnection(connection);
+    const client = await connection.pool.connect();
+    try {
+      await client.query(`
+        CREATE TEMP TABLE site (id text PRIMARY KEY, is_demo bool);
+        CREATE TEMP TABLE withdrawal_intent (
+          id text PRIMARY KEY, site_id text, account_id text, environment text, state text,
+          fee_cents integer, net_cents integer, provider_reference text, receipt_reference text,
+          created_at timestamptz DEFAULT clock_timestamp()
+        );
+        CREATE TEMP TABLE financial_operation (
+          id text PRIMARY KEY, site_id text, account_id text, environment text, state text, kind text,
+          withdrawal_intent_id text
+        );
+        CREATE TEMP TABLE receiving_account (
+          id text PRIMARY KEY, site_id text, environment text, provider text, account_reference text
+        );
+        CREATE TEMP TABLE withdrawal_provider_observation (
+          id text PRIMARY KEY, site_id text, environment text, payload jsonb
+        );
+        CREATE TEMP TABLE financial_ledger_entry (
+          id text PRIMARY KEY, site_id text, account_id text, environment text, effect_key text,
+          kind text, direction text, currency text, amount_cents integer, payment_id text,
+          withdrawal_intent_id text, operation_id text, event_id text, compensates_entry_id text,
+          created_at timestamptz
+        );
+        INSERT INTO site VALUES ('site-one', false);
+        INSERT INTO receiving_account VALUES
+          ('account-one', 'site-one', 'live', 'PAGARME', 'rp_fixtureRecipient01');
+        INSERT INTO withdrawal_intent (id, site_id, account_id, environment, state, fee_cents, net_cents, provider_reference, receipt_reference) VALUES
+          ('a', 'site-one', 'account-one', 'live', 'FAILED', 367, 1630, '1', 'obs-a'),
+          ('b', 'site-one', 'account-one', 'live', 'FAILED', 367, 1630, '2', 'obs-b'),
+          ('c', 'site-one', 'account-one', 'live', 'FAILED', 367, 1630, '3', 'obs-c');
+        INSERT INTO financial_operation VALUES
+          ('op-a', 'site-one', 'account-one', 'live', 'FAILED', 'WITHDRAWAL', 'a'),
+          ('op-b', 'site-one', 'account-one', 'live', 'FAILED', 'WITHDRAWAL', 'b'),
+          ('op-c', 'site-one', 'account-one', 'live', 'FAILED', 'WITHDRAWAL', 'c');
+        INSERT INTO withdrawal_provider_observation VALUES
+          ('obs-a', 'site-one', 'live', '{"observation":{"withdrawal":{"status":"failed"}}}'),
+          ('obs-b', 'site-one', 'live', '{"observation":{"withdrawal":{"status":"failed"}}}'),
+          ('obs-c', 'site-one', 'live', '{"observation":{"withdrawal":{"status":"failed"}}}');
+      `);
+      let closed = false;
+      const getWithdrawal = vi.fn(async (_recipient: string, id: string) => {
+        if (id === "1") throw new Error("provider down");
+        if (id === "2") closed = true;
+        return {
+          id,
+          amountCents: 1630,
+          status: "failed",
+          updatedAt: "2026-12-03T18:00:00.000Z",
+          feeCents: 367,
+        } as PagarmeWithdrawal;
+      });
+      await expect(
+        repairFailedWithdrawalFees({
+          db: drizzle(client),
+          mode: "live",
+          client: { getWithdrawal },
+          isClosed: () => closed,
+        }),
+      ).resolves.toEqual({ repaired: 1, skipped: 1 });
+      // "c" waits for the next start; "a" is retried then.
+      expect(getWithdrawal).toHaveBeenCalledTimes(2);
     } finally {
       client.release(true);
     }

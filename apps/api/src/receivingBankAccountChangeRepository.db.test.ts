@@ -362,6 +362,22 @@ describe("receiving bank account change repository", () => {
     });
   });
 
+  it("does not block the change for a ledger gap reported to operators", async () => {
+    // A gap is about balances, not about a transfer in flight.
+    await connection.db.insert(financialOperatorAlert).values({
+      id: `${fixture}-gap`,
+      kind: "WITHDRAWAL_UNRESOLVED",
+      severity: "warning",
+      environment: "sandbox",
+      siteId,
+      accountId,
+      paymentReference: `ledger-gap:${siteId}:${accountId}`,
+    });
+    await expect(repository.read(siteId)).resolves.toMatchObject({
+      changeBlock: null,
+    });
+  });
+
   it("lets settled withdrawals through", async () => {
     await withdrawal("COMPLETED");
     await withdrawal("FAILED");

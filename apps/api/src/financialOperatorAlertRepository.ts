@@ -143,7 +143,12 @@ export async function resolveFinancialOperatorAlert(
 /** The open alert of a ledger above Pagar.me, one per site account. */
 export function ledgerBalanceGapAlert(
   binding: FinancialAccountBinding,
-  gap: FinancialBalanceGap,
+  gap: FinancialBalanceGap = {
+    shortfallCents: 0,
+    ledgerAvailableCents: 0,
+    providerAvailableCents: 0,
+    scheduledCardCents: 0,
+  },
 ): FinancialOperatorAlertInput {
   return {
     kind: "WITHDRAWAL_UNRESOLVED",
@@ -154,6 +159,8 @@ export function ledgerBalanceGapAlert(
     paymentReference: `${LEDGER_BALANCE_GAP_ALERT_PREFIX}${binding.siteId}:${binding.accountBindingId}`,
     details: {
       reason: "LEDGER_BALANCE_GAP",
+      // Listed as the alert amount to operators.
+      amountCents: gap.shortfallCents,
       shortfallCents: gap.shortfallCents,
       ledgerAvailableCents: gap.ledgerAvailableCents,
       providerAvailableCents: gap.providerAvailableCents,

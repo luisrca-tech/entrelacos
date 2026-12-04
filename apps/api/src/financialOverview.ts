@@ -140,7 +140,8 @@ export interface FinancialOverviewInput {
    */
   reportBalanceGap?(
     binding: FinancialAccountBinding,
-    gap: FinancialBalanceGap,
+    /** Null when a current balance shows no gap. */
+    gap: FinancialBalanceGap | null,
   ): Promise<void>;
 }
 
@@ -359,7 +360,7 @@ function cardReleases(totals: StoredFinancialTotals): PendingRelease[] {
   const card = totals.cardAwaitingReleaseCents ?? 0;
   if (!totals.releaseSchedule)
     return card > 0 ? [{ date: null, cents: card }] : [];
-  return totals.releaseSchedule
+  const releases = totals.releaseSchedule
     .filter((item) => item.card)
     .sort((a, b) =>
       a.date === b.date
@@ -373,6 +374,16 @@ function cardReleases(totals: StoredFinancialTotals): PendingRelease[] {
               : 1,
     )
     .map(({ date, cents }) => ({ date, cents }));
+  // The repository caps a payment's held part at its credited net while its
+  // items may add up to more: the excess comes off the earliest ones.
+  let excess = releases.reduce((sum, item) => sum + item.cents, 0) - card;
+  for (const item of releases) {
+    if (excess <= 0) break;
+    const taken = Math.min(item.cents, excess);
+    item.cents -= taken;
+    excess -= taken;
+  }
+  return releases.filter((item) => item.cents > 0);
 }
 
 /**
@@ -415,7 +426,6 @@ export function withoutReleasedCards(
     }
     if (index >= 0) sum += releases[index].cents;
   }
-  held = Math.min(held, card);
   const ledgerAvailableCents = remainder - held;
   const gap =
     ledgerAvailableCents > availableCents
@@ -577,7 +587,7 @@ export async function loadFinancialOverview(
     const reconciled = currentBalance
       ? withoutReleasedCards(totals, currentBalance.balanceCents)
       : null;
-    if (reconciled?.gap && reportBalanceGap)
+    if (reconciled && reportBalanceGap)
       try {
         await reportBalanceGap(binding, reconciled.gap);
       } catch {

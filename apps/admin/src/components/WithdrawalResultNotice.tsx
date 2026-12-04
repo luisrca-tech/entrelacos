@@ -43,21 +43,21 @@ const bankRefused = new Set<WithdrawalFailureReason>([
   "BANK_REJECTED",
 ]);
 /**
- * The reversed net and the fee not refunded: the fee Pagar.me kept when the
- * API read it, otherwise the withdrawal's terms, exact while Pagar.me
- * transfers the gross minus its fixed fee (pagarmeWithdrawalTransferCents).
+ * The reversed net and, once the API read it from Pagar.me, the fee it kept.
+ * The net is exact while Pagar.me transfers the gross minus its fixed fee
+ * (pagarmeWithdrawalTransferCents); the quoted fee is never stated as
+ * charged, since Pagar.me may have kept another amount or none.
  */
 function reversed(
-  withdrawal: Pick<WithdrawalIntent, "feeCents" | "netCents" | "keptFeeCents">,
+  withdrawal: Pick<WithdrawalIntent, "netCents" | "keptFeeCents">,
 ) {
   const back = `Voltaram ${money.format(withdrawal.netCents / 100)} para o saldo disponível.`;
-  const fee = withdrawal.keptFeeCents ?? withdrawal.feeCents;
-  return fee > 0
-    ? `${back} A tarifa de ${money.format(fee / 100)} foi cobrada pelo Pagar.me e não é devolvida.`
+  return withdrawal.keptFeeCents
+    ? `${back} A tarifa de ${money.format(withdrawal.keptFeeCents / 100)} foi cobrada pela Pagar.me e não é devolvida.`
     : back;
 }
-// Without a bank refusal we do not know whether the fee was kept: the
-// available balance, read from the provider, shows what came back.
+// Without a bank refusal or a fee read from Pagar.me we do not know what
+// came back: the available balance, read from the provider, shows it.
 const balanceUnknown = "Confira no saldo disponível o valor que voltou.";
 const nothingDebited = "Nada foi debitado do seu saldo.";
 // Neutral on purpose: the result may still be any outcome, and older rows

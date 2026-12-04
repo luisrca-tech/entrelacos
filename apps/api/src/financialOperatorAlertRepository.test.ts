@@ -75,6 +75,7 @@ describe("ledgerBalanceGapAlert", () => {
       paymentReference: `${LEDGER_BALANCE_GAP_ALERT_PREFIX}site-1:account-1`,
       details: {
         reason: "LEDGER_BALANCE_GAP",
+        amountCents: 370,
         shortfallCents: 370,
         ledgerAvailableCents: 2_000,
         providerAvailableCents: 1_630,
