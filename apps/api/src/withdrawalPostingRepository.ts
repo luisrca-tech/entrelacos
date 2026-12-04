@@ -87,6 +87,14 @@ export interface WithdrawalPostingPorts {
     fence: DispatchFence,
     proofReference: string,
   ): Promise<WithdrawalCompletionProof | null>;
+  /**
+   * Runs once when the provider settles a withdrawal (completed, failed or
+   * cancelled), inside the transaction that records it.
+   */
+  onSettledInTransaction?(
+    tx: ReceivingTransaction,
+    correlation: OriginalWithdrawal["correlation"],
+  ): Promise<void>;
 }
 export type WithdrawalPostingRepositoryOptions =
   | { mode: "disabled" }
@@ -241,6 +249,13 @@ export function createWithdrawalPostingRepository(
             "loadCompletionProofInTransaction",
             true,
           ),
+          ...(Object.getOwnPropertyDescriptor(ports, "onSettledInTransaction")
+            ? {
+                onSettledInTransaction: captureWithdrawalCallable<
+                  NonNullable<WithdrawalPostingPorts["onSettledInTransaction"]>
+                >(ports, "onSettledInTransaction", true),
+              }
+            : {}),
         },
       };
     }
@@ -601,6 +616,10 @@ export function createWithdrawalPostingRepository(
     const result = await u.execute(statement);
     if (result.rows.length !== 1 || result.rows[0].id !== id)
       throw new Error("Withdrawal CAS not acknowledged");
+  }
+  async function settled(u: Unit, original: OriginalWithdrawal) {
+    const port = c?.ports.onSettledInTransaction;
+    if (port) await genuineWithdrawalPromise(port(u.tx, original.correlation));
   }
   async function noReferenceCollision(
     u: Unit,
@@ -1169,6 +1188,7 @@ export function createWithdrawalPostingRepository(
         sql`UPDATE ${financialOperation} op SET state='SUCCEEDED',provider_operation_reference=${p.providerReference},last_error_code=NULL,updated_at=${withdrawalInstant(postedAt)}::timestamptz WHERE op.id=${s.operationId} AND op.site_id=${s.siteId} AND op.account_id=${s.accountId} AND op.environment=${s.environment} AND op.request_hash=${s.requestHash} AND op.request_snapshot=${JSON.stringify(original.snapshot)}::jsonb AND op.state IN ('PROCESSING','UNKNOWN') AND op.attempts=1 AND op.lease_owner=${fence.leaseOwner} AND op.lease_token=${fence.leaseToken} AND op.lease_expires_at=${fence.leaseExpiresAt}::timestamptz RETURNING id`,
         s.operationId,
       );
+      await settled(u, original);
       const result = await load(
         u,
         identity({ siteId: s.siteId, requestId: s.requestId }),
@@ -1334,6 +1354,7 @@ export function createWithdrawalPostingRepository(
                 feeId,
               );
             }
+            await settled(u, original);
             const result = await load(
               u,
               identity({ siteId: s.siteId, requestId: s.requestId }),
