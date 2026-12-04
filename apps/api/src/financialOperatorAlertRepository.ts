@@ -16,6 +16,49 @@ export type FinancialOperatorAlertKind =
  * listed to operators as WITHDRAWAL_FAILED.
  */
 export const WITHDRAWAL_FAILED_ALERT_PREFIX = "withdrawal-failed:";
+/**
+ * A checked card receivable that nets the couple below the promised gift.
+ * Stored as ANTICIPATION_DENIED (same reason as above), keyed by the charge.
+ */
+export const CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX = "card-shortfall:";
+/**
+ * The couple ledger says more is available than the Pagar.me balance holds,
+ * after the scheduled card releases. Stored as WITHDRAWAL_UNRESOLVED, keyed
+ * by site and account.
+ */
+export const LEDGER_BALANCE_GAP_ALERT_PREFIX = "ledger-gap:";
+
+const listedByPrefix: readonly [
+  FinancialOperatorAlertKind,
+  string,
+  "WITHDRAWAL_FAILED" | "CARD_RECEIVABLE_SHORTFALL" | "LEDGER_BALANCE_GAP",
+][] = [
+  [
+    "WITHDRAWAL_UNRESOLVED",
+    WITHDRAWAL_FAILED_ALERT_PREFIX,
+    "WITHDRAWAL_FAILED",
+  ],
+  [
+    "ANTICIPATION_DENIED",
+    CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX,
+    "CARD_RECEIVABLE_SHORTFALL",
+  ],
+  [
+    "WITHDRAWAL_UNRESOLVED",
+    LEDGER_BALANCE_GAP_ALERT_PREFIX,
+    "LEDGER_BALANCE_GAP",
+  ],
+];
+
+/** The kind operators see: a prefixed reference names its own kind. */
+export function listedOperatorAlertKind(
+  kind: string,
+  reference: string | null,
+): string {
+  for (const [stored, prefix, listed] of listedByPrefix)
+    if (kind === stored && reference?.startsWith(prefix)) return listed;
+  return kind;
+}
 
 export interface FinancialOperatorAlertInput {
   kind: FinancialOperatorAlertKind;
