@@ -1618,7 +1618,13 @@ export function DetailsStep({ context }: { context: ReceivingStepsContext }) {
                 >
                   {bankAccountCopy.reviewEdit}
                 </AdminButton>
-              ) : (
+              ) : null}
+              {review && !reviewChecked && (
+                <p className="m-0 basis-full text-[0.82rem] text-admin-text-secondary">
+                  {bankAccountCopy.reviewNeeded("enviar o cadastro")}
+                </p>
+              )}
+              {review ? null : (
                 <p className="m-0 text-[0.82rem] text-admin-text-secondary">
                   Antes de enviar, você confere os dados bancários.
                 </p>

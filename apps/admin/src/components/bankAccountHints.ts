@@ -120,6 +120,9 @@ export const bankAccountCopy = {
   reviewTitle: "Confira os dados bancários",
   reviewConfirm: "Conferi esses dados no app do meu banco",
   reviewEdit: "Voltar e editar",
+  /** Why the send stays disabled while the review is unchecked. */
+  reviewNeeded: (to: string) =>
+    `Marque “Conferi esses dados no app do meu banco” para ${to}.`,
   /** The first withdrawal, when this account was reviewed at registration or change. */
   reviewedBefore: (account: string) =>
     `Você já conferiu esta conta no app do banco: ${account}.`,

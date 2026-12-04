@@ -43,13 +43,12 @@ export function withdrawalDispatchLine(
   now: number,
 ): string | null {
   if (withdrawal.state !== "PROCESSING") return null;
-  let date: string;
   try {
-    date = withdrawalDispatchDate(withdrawal.createdAt);
+    const date = withdrawalDispatchDate(withdrawal.createdAt);
+    return saoPauloToday(new Date(now)) > date
+      ? withdrawalDispatchCopy.sentToBank
+      : forecast(date);
   } catch {
     return null;
   }
-  return saoPauloToday(new Date(now)) > date
-    ? withdrawalDispatchCopy.sentToBank
-    : forecast(date);
 }

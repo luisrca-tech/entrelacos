@@ -19,6 +19,7 @@ import {
 import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
 import { BankAccountReview } from "./BankAccountReview";
+import { bankAccountCopy } from "./bankAccountHints";
 import {
   type BankAccountReviewStorage,
   browserReviewStorage,
@@ -611,7 +612,7 @@ export function ReceivingBankAccount({
               >
                 {!proofReady
                   ? "Confirme a senha acima para liberar a troca."
-                  : "Marque “Conferi esses dados no app do meu banco” para liberar a troca."}
+                  : bankAccountCopy.reviewNeeded("liberar a troca")}
               </p>
             )}
             <div className="flex flex-wrap gap-3">

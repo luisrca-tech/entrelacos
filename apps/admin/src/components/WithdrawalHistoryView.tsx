@@ -93,7 +93,9 @@ function WithdrawalRecord({
               </time>
             </span>
             {dispatch && (
-              <span className="text-[13px] text-admin-text">{dispatch}</span>
+              <span className="text-[13px] text-admin-text-secondary">
+                {dispatch}
+              </span>
             )}
           </span>
           <WithdrawalStateBadge state={withdrawal.state} />
