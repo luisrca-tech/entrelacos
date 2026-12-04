@@ -6,6 +6,7 @@ import {
   readDatabaseTimestamp,
 } from "./databaseTimestamp";
 import type { ReceivingTransaction } from "./receivingRepository";
+import { withdrawalHoldOutsideBalance } from "./withdrawalBalanceHolds";
 import {
   createWithdrawalReservationRepository,
   type WithdrawalReservationDatabase,
@@ -478,13 +479,10 @@ function fixture(live = false) {
                       row.siteId === scope.siteId &&
                       row.accountId === scope.accountId &&
                       row.environment === scope.environment &&
-                      row.reservationState === "HELD" &&
-                      [
-                        "REQUESTED",
-                        "AWAITING_AUTHORIZATION",
-                        "PROCESSING",
-                        "UNKNOWN",
-                      ].includes(String(row.state)),
+                      withdrawalHoldOutsideBalance(
+                        row,
+                        new Date(String(params.at(-1))),
+                      ),
                   )
                   .reduce(
                     (total, row) => total + BigInt(row.reservedCents as number),
@@ -913,6 +911,10 @@ describe("durable withdrawal reservation repository", () => {
     expect(budget?.sql).toContain(
       "'REQUESTED','AWAITING_AUTHORIZATION','PROCESSING','UNKNOWN'",
     );
+    // A transfer Pagar.me already created is out of the balance once.
+    expect(budget?.sql).toContain(
+      "NOT (w.state='PROCESSING' AND w.provider_reference IS NOT NULL AND w.updated_at<=",
+    );
     expect(budget?.sql).toContain("ev.authenticated_at IS NOT NULL");
     expect(budget?.sql).toContain("ev.state<>'PROCESSED'");
     expect(budget?.sql).toContain("op.state='UNKNOWN'");
@@ -922,7 +924,7 @@ describe("durable withdrawal reservation repository", () => {
       budget?.params.filter(
         (value) => value === values.snapshot.balance.observedAt,
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
   });
 
   it("does not execute SQL in disabled mode", async () => {
@@ -943,6 +945,66 @@ describe("durable withdrawal reservation repository", () => {
     ).rejects.toMatchObject({ status: 409, code: "PROVIDER_MODE_UNAVAILABLE" });
     expect(values.query).not.toHaveBeenCalled();
   });
+
+  it("reads the outstanding holds before the lock with the shared rule", async () => {
+    const values = fixture();
+    const repository = createWithdrawalReservationRepository(
+      values.db,
+      values.options,
+    );
+    const observedAt = values.snapshot.balance.observedAt;
+    await expect(
+      repository.readOutstandingHoldCents?.(
+        { siteId: "site-1", accountId: "account-1", environment: "sandbox" },
+        observedAt,
+      ),
+    ).resolves.toBe(5000n);
+    expect(values.queries).toHaveLength(1);
+    expect(values.queries[0].sql).toContain(
+      "NOT (w.state='PROCESSING' AND w.provider_reference IS NOT NULL AND w.updated_at<=",
+    );
+    expect(values.queries[0].params).toEqual([
+      "site-1",
+      "account-1",
+      "sandbox",
+      observedAt,
+    ]);
+  });
+
+  it.each([
+    {
+      name: "another environment",
+      environment: "live",
+      observedAt: undefined,
+      code: "PROVIDER_MODE_UNAVAILABLE",
+    },
+    {
+      name: "a non-canonical observation",
+      environment: "sandbox",
+      observedAt: "2026-10-12T20:00:00Z",
+      code: "WITHDRAWAL_UNAVAILABLE",
+    },
+  ])(
+    "refuses to read outstanding holds for $name before SQL",
+    async ({ environment, observedAt, code }) => {
+      const values = fixture();
+      const repository = createWithdrawalReservationRepository(
+        values.db,
+        values.options,
+      );
+      await expect(
+        repository.readOutstandingHoldCents?.(
+          {
+            siteId: "site-1",
+            accountId: "account-1",
+            environment: environment as "sandbox",
+          },
+          observedAt ?? values.snapshot.balance.observedAt,
+        ),
+      ).rejects.toMatchObject({ code });
+      expect(values.query).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([0, -1, 300_001, 1.5])(
     "rejects invalid freshness/auth options %s before SQL",

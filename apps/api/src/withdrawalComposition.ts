@@ -45,6 +45,7 @@ import {
   type ReceivingTransaction,
 } from "./receivingRepository";
 import { resolveSiteAccess } from "./siteAccess";
+import { outstandingWithdrawalHoldCentsSql } from "./withdrawalBalanceHolds";
 import {
   createWithdrawalExecutionService,
   type DispatchFence,
@@ -150,7 +151,10 @@ export function quotePagarmeWithdrawalFee(
   };
 }
 
-/** The available balance must still cover this hold and every other one. */
+/**
+ * The available balance must still cover this hold and every other one it
+ * does not reflect yet (`otherHeldCents`, see withdrawalBalanceHolds).
+ */
 export function verifyPagarmeWithdrawalDispatchBudget(
   original: OriginalWithdrawal,
   balance: ProviderBalanceObservation,
@@ -179,6 +183,50 @@ export function verifyPagarmeWithdrawalDispatchBudget(
     BigInt(balance.balanceCents) < BigInt(c.amountCents) + otherHeldCents
   )
     unavailable();
+}
+
+/**
+ * Dispatch gate: reads the balance first, then the account's other holds that
+ * this very observation does not reflect yet (withdrawalBalanceHolds), and
+ * requires the balance to cover them plus this withdrawal.
+ */
+export async function checkPagarmeWithdrawalDispatchBudget(
+  tx: Pick<ReceivingTransaction, "execute">,
+  original: OriginalWithdrawal,
+  readBalance: (binding: {
+    siteId: string;
+    accountBindingId: string;
+    accountReference: string;
+  }) => Promise<ProviderBalanceObservation>,
+  now: () => Date,
+): Promise<void> {
+  const c = original.correlation;
+  const balance = await readBalance({
+    siteId: c.siteId,
+    accountBindingId: c.accountId,
+    accountReference: c.accountReference,
+  });
+  if (
+    !(balance?.observedAt instanceof Date) ||
+    !Number.isFinite(balance.observedAt.getTime())
+  )
+    unavailable();
+  const held = one<{ otherHeldCents: string }>(
+    await tx.execute(
+      sql`SELECT ${outstandingWithdrawalHoldCentsSql({ siteId: c.siteId, accountId: c.accountId, environment: c.environment, balanceObservedAt: balance.observedAt, excludeWithdrawalId: c.withdrawalId })} AS "otherHeldCents"`,
+    ),
+  );
+  if (
+    typeof held.otherHeldCents !== "string" ||
+    !/^(0|[1-9]\d*)$/.test(held.otherHeldCents)
+  )
+    unavailable();
+  verifyPagarmeWithdrawalDispatchBudget(
+    original,
+    balance,
+    BigInt(held.otherHeldCents),
+    now(),
+  );
 }
 
 interface StoredWithdrawalAccount {
@@ -267,11 +315,15 @@ export function createWithdrawalComposition(
   }): Promise<ProviderBalanceObservation> {
     // The platform recipient holds commissions; it is never a withdrawal source.
     if (binding.accountReference === platformRecipientId) unavailable();
+    // Stamped with the time the request started: a transfer recorded while
+    // it was in flight may be missing from the answer, so its hold must stay
+    // outstanding (withdrawalBalanceHolds), and freshness only gets stricter.
+    const requestedAt = now();
     const balance = await recipients.getBalance(binding.accountReference);
     return readPagarmeBalanceObservation(
       { ...binding, environment: mode },
       balance,
-      now(),
+      requestedAt,
     );
   }
   async function account(
@@ -482,33 +534,10 @@ export function createWithdrawalComposition(
     )
       unavailable();
   }
-  async function checkBudget(
+  const checkBudget = (
     tx: ReceivingTransaction,
     original: OriginalWithdrawal,
-  ) {
-    const c = original.correlation;
-    const held = one<{ otherHeldCents: string }>(
-      await tx.execute(
-        sql`SELECT COALESCE(SUM(w.reserved_cents),0)::text AS "otherHeldCents" FROM withdrawal_intent w WHERE w.site_id=${c.siteId} AND w.account_id=${c.accountId} AND w.environment=${c.environment} AND w.reservation_state='HELD' AND w.id<>${c.withdrawalId}`,
-      ),
-    );
-    if (
-      typeof held.otherHeldCents !== "string" ||
-      !/^(0|[1-9]\d*)$/.test(held.otherHeldCents)
-    )
-      unavailable();
-    const balance = await readBalance({
-      siteId: c.siteId,
-      accountBindingId: c.accountId,
-      accountReference: c.accountReference,
-    });
-    verifyPagarmeWithdrawalDispatchBudget(
-      original,
-      balance,
-      BigInt(held.otherHeldCents),
-      now(),
-    );
-  }
+  ) => checkPagarmeWithdrawalDispatchBudget(tx, original, readBalance, now);
   const posting = createWithdrawalPostingRepository(db, {
     mode,
     applicationEnvironment,

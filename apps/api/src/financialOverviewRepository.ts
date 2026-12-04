@@ -51,6 +51,7 @@ import {
 import { allowsLiveSite, type LiveSitePolicy } from "./liveSitePolicy";
 import { hashFinancialEventIdentity } from "./pagarmeWebhook";
 import type { ReceivingTransaction } from "./receivingRepository";
+import { withdrawalHoldOutsideBalance } from "./withdrawalBalanceHolds";
 import {
   type WithdrawalCompletionProof,
   type WithdrawalTerminalFailureProof,
@@ -889,6 +890,9 @@ function aggregate(
   const pendingReleases: (PendingRelease & { card: boolean })[] = [];
   // Held withdrawals never sent to Pagar.me: still inside its available amount.
   let unsentWithdrawals = 0n;
+  // Holds Pagar.me's balance does not reflect yet as of these totals, by the
+  // shared rule (withdrawalBalanceHolds): what "available" still has to leave.
+  let outstandingWithdrawalHolds = 0n;
   const completedWithdrawals = new Set<string>();
   // The fee Pagar.me kept on each failed transfer, debited once.
   const keptFees = new Map<string, number>();
@@ -1179,12 +1183,15 @@ function aggregate(
     // PROCESSING and UNKNOWN may already have reached Pagar.me.
     if (w.state === "REQUESTED" || w.state === "AWAITING_AUTHORIZATION")
       unsentWithdrawals += BigInt(cents(w.reservedCents));
+    if (withdrawalHoldOutsideBalance(w, observedAt))
+      outstandingWithdrawalHolds += BigInt(cents(w.reservedCents));
   }
   if (
     platformAdjustmentOwed > 2147483647n ||
     platformAdjustmentFunded > 2147483647n ||
     cardAwaitingRelease > 2147483647n ||
-    unsentWithdrawals > 2147483647n
+    unsentWithdrawals > 2147483647n ||
+    outstandingWithdrawalHolds > 2147483647n
   )
     return unavailable();
   const releaseSummary = nextReleaseSummary(pendingReleases);
@@ -1213,6 +1220,9 @@ function aggregate(
     // publishes them.
     ...(unsentWithdrawals
       ? { unsentWithdrawalCents: Number(unsentWithdrawals) }
+      : {}),
+    ...(outstandingWithdrawalHolds
+      ? { outstandingWithdrawalHoldCents: Number(outstandingWithdrawalHolds) }
       : {}),
     // Needed only to discount card payables Pagar.me already released.
     ...(pendingReleases.some((item) => item.card)
