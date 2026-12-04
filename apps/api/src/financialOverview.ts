@@ -113,6 +113,20 @@ export interface FinancialOverviewBalancePort {
   ): Promise<ProviderBalanceObservation | null>;
 }
 
+/**
+ * The couple ledger says more is available than the current Pagar.me balance
+ * holds once the scheduled card releases are set aside. Amounts only.
+ */
+export interface FinancialBalanceGap {
+  /** Ledger-available minus Pagar.me available (> 0). */
+  shortfallCents: number;
+  /** What the ledger says is available now (remainder − scheduled cards). */
+  ledgerAvailableCents: number;
+  providerAvailableCents: number;
+  /** Card releases still held, as shown in "A liberar". */
+  scheduledCardCents: number;
+}
+
 export interface FinancialOverviewInput {
   mode: FinancialOverview["mode"];
   binding: FinancialAccountBinding;
@@ -120,6 +134,14 @@ export interface FinancialOverviewInput {
   providerBalance?: FinancialOverviewBalancePort;
   now: () => Date;
   freshnessMs: number;
+  /**
+   * Tells operators about a gap (an alert, deduplicated by the caller). It
+   * never changes the overview: a failure is ignored.
+   */
+  reportBalanceGap?(
+    binding: FinancialAccountBinding,
+    gap: FinancialBalanceGap,
+  ): Promise<void>;
 }
 
 export class FinancialOverviewServiceError extends Error {
@@ -330,16 +352,14 @@ function consistentBalance(
 }
 
 /**
- * Takes `releasedCents` of credited card payables out of the schedule, from
- * the earliest date (a past, undated one first): Pagar.me releases them in
- * date order, so those are the ones already in its balance.
+ * Credited card payables, in the order Pagar.me releases them: by date, a
+ * past or undated one first. Without a schedule the card total is one unit.
  */
-function withoutEarliest(
-  schedule: readonly ReleaseScheduleItem[],
-  releasedCents: number,
-): PendingRelease[] {
-  let left = releasedCents;
-  const cards = schedule
+function cardReleases(totals: StoredFinancialTotals): PendingRelease[] {
+  const card = totals.cardAwaitingReleaseCents ?? 0;
+  if (!totals.releaseSchedule)
+    return card > 0 ? [{ date: null, cents: card }] : [];
+  return totals.releaseSchedule
     .filter((item) => item.card)
     .sort((a, b) =>
       a.date === b.date
@@ -352,33 +372,27 @@ function withoutEarliest(
               ? -1
               : 1,
     )
-    .map(({ date, cents }) => {
-      const taken = Math.min(cents, left);
-      left -= taken;
-      return { date, cents: cents - taken };
-    });
-  return [
-    ...cards,
-    ...schedule
-      .filter((item) => !item.card)
-      .map(({ date, cents }) => ({ date, cents })),
-  ].filter((item) => item.cents > 0);
+    .map(({ date, cents }) => ({ date, cents }));
 }
 
 /**
- * With a current provider balance, a credited card the release check still
- * holds may already be in Pagar.me's available amount (released before the
- * next check). Only the part of the recorded remainder the balance does not
- * cover can still be waiting, so nothing is counted in both figures. A held
- * withdrawal Pagar.me has not received yet (REQUESTED, AWAITING_AUTHORIZATION)
- * is still inside that balance, so it is not taken off the remainder. The
- * released part also leaves the next release: it is taken from the earliest
- * card dates, or the next release is omitted when no schedule says which.
+ * "A liberar" and the gap with a current Pagar.me balance.
+ *
+ * A payable is released whole and in date order, so what Pagar.me still
+ * holds is always the latest few scheduled card releases (a suffix of the
+ * schedule), never an arbitrary amount. The held suffix is the one that best
+ * explains the balance (ties keep the smaller one: never count money twice).
+ * What the balance still lacks after that is not money to be released: it
+ * is a gap the ledger has over Pagar.me, reported to operators. A balance
+ * above the ledger is not a gap (worst-case card pricing nets the couple a
+ * few cents more than the gift). A held withdrawal Pagar.me has not received
+ * yet (REQUESTED, AWAITING_AUTHORIZATION) is still inside that balance, so
+ * it is not taken off the remainder.
  */
 export function withoutReleasedCards(
   totals: StoredFinancialTotals,
   availableCents: number,
-): StoredFinancialTotals {
+): { totals: StoredFinancialTotals; gap: FinancialBalanceGap | null } {
   const card = totals.cardAwaitingReleaseCents ?? 0;
   const debitedCommitments =
     totals.pendingCommitmentsCents - (totals.unsentWithdrawalCents ?? 0);
@@ -389,8 +403,30 @@ export function withoutReleasedCards(
       debitedCommitments -
       totals.refundedCents,
   );
-  const held = Math.min(card, Math.max(0, remainder - availableCents));
-  if (held === card) return totals;
+  const releases = cardReleases(totals);
+  const implied = remainder - availableCents;
+  let released = releases.length;
+  let held = 0;
+  // From everything released (held 0) to nothing released (held = card).
+  for (let index = releases.length - 1, sum = 0; index >= -1; index--) {
+    if (Math.abs(implied - sum) < Math.abs(implied - held)) {
+      held = sum;
+      released = index + 1;
+    }
+    if (index >= 0) sum += releases[index].cents;
+  }
+  held = Math.min(held, card);
+  const ledgerAvailableCents = remainder - held;
+  const gap =
+    ledgerAvailableCents > availableCents
+      ? {
+          shortfallCents: ledgerAvailableCents - availableCents,
+          ledgerAvailableCents,
+          providerAvailableCents: availableCents,
+          scheduledCardCents: held,
+        }
+      : null;
+  if (held === card) return { totals, gap };
   const {
     cardAwaitingReleaseCents: _card,
     nextRelease: _next,
@@ -399,12 +435,20 @@ export function withoutReleasedCards(
     ...rest
   } = totals;
   const summary = releaseSchedule
-    ? nextReleaseSummary(withoutEarliest(releaseSchedule, card - held))
+    ? nextReleaseSummary([
+        ...releases.slice(released),
+        ...releaseSchedule
+          .filter((item) => !item.card)
+          .map(({ date, cents }) => ({ date, cents })),
+      ])
     : null;
   return {
-    ...rest,
-    ...(held > 0 ? { cardAwaitingReleaseCents: held } : {}),
-    ...(summary?.nextRelease ? summary : {}),
+    totals: {
+      ...rest,
+      ...(held > 0 ? { cardAwaitingReleaseCents: held } : {}),
+      ...(summary?.nextRelease ? summary : {}),
+    },
+    gap,
   };
 }
 
@@ -519,6 +563,8 @@ export async function loadFinancialOverview(
       );
       consistencyUnknown = !postFetchSafe;
     }
+    const reportBalanceGap =
+      mode === "disabled" ? undefined : input.reportBalanceGap;
     const currentBalance =
       mode !== "disabled" &&
       unresolved === 0 &&
@@ -528,14 +574,19 @@ export async function loadFinancialOverview(
       BigInt(observedNow) - BigInt(fetched.observedAt) <= BigInt(freshnessMs)
         ? fetched
         : null;
+    const reconciled = currentBalance
+      ? withoutReleasedCards(totals, currentBalance.balanceCents)
+      : null;
+    if (reconciled?.gap && reportBalanceGap)
+      try {
+        await reportBalanceGap(binding, reconciled.gap);
+      } catch {
+        // Reporting never changes what the couple sees.
+      }
     // Overview balances are informational. Withdrawal must fetch its own balance
     // and atomically account for holds; this DTO never authorizes money movement.
     return financialOverviewSchema.parse({
-      ...published(
-        currentBalance
-          ? withoutReleasedCards(totals, currentBalance.balanceCents)
-          : totals,
-      ),
+      ...published(reconciled?.totals ?? totals),
       siteId: binding.siteId,
       currency: "BRL",
       mode,

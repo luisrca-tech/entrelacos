@@ -5,6 +5,10 @@ import {
   type financialOperatorAlertKinds,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
+import type {
+  FinancialAccountBinding,
+  FinancialBalanceGap,
+} from "./financialOverview";
 
 export type FinancialOperatorAlertKind =
   (typeof financialOperatorAlertKinds)[number];
@@ -134,4 +138,26 @@ export async function resolveFinancialOperatorAlert(
     WHERE environment = ${input.environment} AND kind = ${input.kind}
       AND payment_reference = ${input.paymentReference} AND resolved_at IS NULL RETURNING id`);
   return result.rows.length === 1;
+}
+
+/** The open alert of a ledger above Pagar.me, one per site account. */
+export function ledgerBalanceGapAlert(
+  binding: FinancialAccountBinding,
+  gap: FinancialBalanceGap,
+): FinancialOperatorAlertInput {
+  return {
+    kind: "WITHDRAWAL_UNRESOLVED",
+    severity: "warning",
+    environment: binding.environment,
+    siteId: binding.siteId,
+    accountId: binding.accountBindingId,
+    paymentReference: `${LEDGER_BALANCE_GAP_ALERT_PREFIX}${binding.siteId}:${binding.accountBindingId}`,
+    details: {
+      reason: "LEDGER_BALANCE_GAP",
+      shortfallCents: gap.shortfallCents,
+      ledgerAvailableCents: gap.ledgerAvailableCents,
+      providerAvailableCents: gap.providerAvailableCents,
+      scheduledCardCents: gap.scheduledCardCents,
+    },
+  };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX,
   LEDGER_BALANCE_GAP_ALERT_PREFIX,
+  ledgerBalanceGapAlert,
   listedOperatorAlertKind,
   WITHDRAWAL_FAILED_ALERT_PREFIX,
 } from "./financialOperatorAlertRepository";
@@ -44,5 +45,41 @@ describe("listedOperatorAlertKind", () => {
         `${LEDGER_BALANCE_GAP_ALERT_PREFIX}site-1:account-1`,
       ),
     ).toBe("ANTICIPATION_DENIED");
+  });
+});
+
+describe("ledgerBalanceGapAlert", () => {
+  it("keys one open alert per site account, with amounts only", () => {
+    expect(
+      ledgerBalanceGapAlert(
+        {
+          provider: "PAGARME",
+          siteId: "site-1",
+          accountBindingId: "account-1",
+          accountReference: "rp_fixtureRecipient01",
+          environment: "live",
+        },
+        {
+          shortfallCents: 370,
+          ledgerAvailableCents: 2_000,
+          providerAvailableCents: 1_630,
+          scheduledCardCents: 0,
+        },
+      ),
+    ).toEqual({
+      kind: "WITHDRAWAL_UNRESOLVED",
+      severity: "warning",
+      environment: "live",
+      siteId: "site-1",
+      accountId: "account-1",
+      paymentReference: `${LEDGER_BALANCE_GAP_ALERT_PREFIX}site-1:account-1`,
+      details: {
+        reason: "LEDGER_BALANCE_GAP",
+        shortfallCents: 370,
+        ledgerAvailableCents: 2_000,
+        providerAvailableCents: 1_630,
+        scheduledCardCents: 0,
+      },
+    });
   });
 });

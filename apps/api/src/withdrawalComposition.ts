@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import type { ApiOptions } from "./app";
 import {
   insertFinancialOperatorAlert,
+  ledgerBalanceGapAlert,
   WITHDRAWAL_FAILED_ALERT_PREFIX,
 } from "./financialOperatorAlertRepository";
 import {
@@ -975,6 +976,13 @@ export function createWithdrawalComposition(
       providerBalance: { getBalance: readBalance },
       now,
       freshnessMs: balanceFreshnessMs,
+      // One open alert per site account; a repeat finds it open.
+      reportBalanceGap: async (scope, gap) => {
+        await insertFinancialOperatorAlert(
+          db,
+          ledgerBalanceGapAlert(scope, gap),
+        );
+      },
     });
   }
   const recoveryDueAt = sql`GREATEST(op.next_attempt_at,op.lease_expires_at)`;
