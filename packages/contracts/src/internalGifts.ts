@@ -914,7 +914,7 @@ export const withdrawalNotReceivedReportSchema = z
     // The Pagar.me transfer id, when the provider already returned one.
     transferReference: z
       .string()
-      .regex(/^[\x21-\x7e]{1,128}$/)
+      .regex(/^[\x21-\x7e]{1,256}$/)
       .nullable(),
   })
   .strict();

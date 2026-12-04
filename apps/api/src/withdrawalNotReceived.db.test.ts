@@ -40,6 +40,7 @@ async function withFixture(run: (tx: Transaction) => Promise<void>) {
             `CREATE TEMP TABLE site (LIKE public.site INCLUDING DEFAULTS) ON COMMIT DROP;
              CREATE TEMP TABLE gift_payment_record (LIKE public.gift_payment_record INCLUDING DEFAULTS) ON COMMIT DROP;
              CREATE TEMP TABLE withdrawal_intent (LIKE public.withdrawal_intent INCLUDING DEFAULTS) ON COMMIT DROP;
+             CREATE TEMP TABLE receiving_account (id text, site_id text, environment text, provider text) ON COMMIT DROP;
              CREATE TEMP TABLE financial_operator_alert (LIKE public.financial_operator_alert INCLUDING ALL) ON COMMIT DROP;`,
           ),
         );
@@ -47,6 +48,10 @@ async function withFixture(run: (tx: Transaction) => Promise<void>) {
           partner_one_name, partner_two_name, event_date, is_demo) VALUES
           ('site-a', 'site-a', 'site-a', 'Ana & Bia', 'Ana', 'Bia', '2027-01-01', false),
           ('site-b', 'site-b', 'site-b', 'Caio & Davi', 'Caio', 'Davi', '2027-01-01', false)`);
+        await tx.execute(sql`INSERT INTO receiving_account VALUES
+          ('account-a', 'site-a', 'live', 'PAGARME'),
+          ('account-old', 'site-a', 'live', 'ASAAS'),
+          ('account-b', 'site-b', 'live', 'PAGARME')`);
         await tx.execute(sql`INSERT INTO withdrawal_intent (id, site_id, account_id, environment,
           operator_user_id, destination_version, request_id, request_hash, authorization_reference,
           policy_version, amount_cents, fee_cents, net_cents, state, reserved_cents, provider_reference,
@@ -59,6 +64,12 @@ async function withFixture(run: (tx: Transaction) => Promise<void>) {
             ${requestedAt.toISOString()}::timestamptz, ${requestedAt.toISOString()}::timestamptz),
           ('withdrawal-b', 'site-b', 'account-b', 'live', 'user-b', 1, 'request-3', 'hash-3', 'auth-3',
             'fee-v1', 10000, 367, 9633, 'PROCESSING', 10000, '544417788',
+            ${requestedAt.toISOString()}::timestamptz, ${requestedAt.toISOString()}::timestamptz),
+          ('withdrawal-old', 'site-a', 'account-old', 'live', 'user-a', 1, 'request-4', 'hash-4', 'auth-4',
+            'fee-v1', 10000, 367, 9633, 'PROCESSING', 10000, NULL,
+            ${requestedAt.toISOString()}::timestamptz, ${requestedAt.toISOString()}::timestamptz),
+          ('withdrawal-unsent', 'site-a', 'account-a', 'live', 'user-a', 1, 'request-5', 'hash-5', 'auth-5',
+            'fee-v1', 10000, 367, 9633, 'PROCESSING', 10000, NULL,
             ${requestedAt.toISOString()}::timestamptz, ${requestedAt.toISOString()}::timestamptz)`);
         await run(tx);
         throw new Rollback();
@@ -221,5 +232,43 @@ it("resolves the open report once the provider settles the withdrawal", async ()
         note: "Provider settled the withdrawal",
       },
     ]);
+  });
+});
+
+it("refuses a withdrawal of the previous provider, which nothing settles here", async () => {
+  await withFixture(async (tx) => {
+    expect(
+      await rejection(report(tx, { withdrawalId: "withdrawal-old" })),
+    ).toEqual({ status: 404, code: "WITHDRAWAL_NOT_FOUND" });
+  });
+});
+
+it("shows the transfer id Pagar.me returned after the report", async () => {
+  await withFixture(async (tx) => {
+    const first = await report(tx, { withdrawalId: "withdrawal-unsent" });
+    expect(first.report.transferReference).toBeNull();
+    await tx.execute(
+      sql`UPDATE withdrawal_intent SET provider_reference = '544417799' WHERE id = 'withdrawal-unsent'`,
+    );
+    await expect(
+      readWithdrawalNotReceivedReport(tx as never, {
+        environment: "live",
+        withdrawalId: "withdrawal-unsent",
+      }),
+    ).resolves.toEqual({ ...first.report, transferReference: "544417799" });
+  });
+});
+
+it("lets the couple report again once an operator closed the alert by hand", async () => {
+  await withFixture(async (tx) => {
+    await report(tx);
+    await tx.execute(
+      sql`UPDATE financial_operator_alert SET resolved_at = clock_timestamp(), resolved_note = 'Checked'`,
+    );
+    await report(tx);
+    const alerts = await tx.execute(
+      sql`SELECT resolved_at IS NULL AS open FROM financial_operator_alert ORDER BY open`,
+    );
+    expect(alerts.rows).toEqual([{ open: false }, { open: true }]);
   });
 });
