@@ -44,6 +44,7 @@ import {
   type WithdrawalTerminalFailureProof,
   withdrawalCompletedEffectKey,
   withdrawalCorrelation,
+  withdrawalFailedFeeEffectKey,
   withdrawalInstant,
   withdrawalObject,
   withdrawalReference,
@@ -1267,7 +1268,12 @@ export function createWithdrawalPostingRepository(
               retained.custody !== "immutable-durable" ||
               retained.verification !== "verified" ||
               retained.provenance !== "provider" ||
-              retained.feeCents !== 0 ||
+              // Pagar.me keeps the fee of a failed transfer (never more than
+              // the quoted one); a cancelled transfer keeps nothing.
+              !Number.isSafeInteger(retained.feeCents) ||
+              retained.feeCents < 0 ||
+              retained.feeCents > s.feeCents ||
+              (retained.outcome !== "FAILED" && retained.feeCents !== 0) ||
               micros(retained.observedAt) <
                 micros(original.snapshot.intent.createdAt) ||
               micros(retained.recordedAt) < micros(retained.observedAt) ||
@@ -1277,6 +1283,13 @@ export function createWithdrawalPostingRepository(
             same(retained.correlation, original.correlation);
             same(retained.holderBinding, original.holderBinding);
             same(retained.fence, fence);
+            const feeKey = withdrawalFailedFeeEffectKey(s);
+            const feeEntries = async () =>
+              (
+                await u.execute(
+                  sql`SELECT le.id,le.kind,le.direction,le.amount_cents AS "amountCents",le.withdrawal_intent_id AS "withdrawalIntentId",le.operation_id AS "operationId" FROM ${financialLedgerEntry} le WHERE le.site_id=${s.siteId} AND le.account_id=${s.accountId} AND le.environment=${s.environment} AND le.effect_key=${feeKey} LIMIT 2 FOR UPDATE OF le`,
+                )
+              ).rows;
             if (["FAILED", "CANCELLED"].includes(stored.state)) {
               if (
                 stored.state !== retained.outcome ||
@@ -1284,6 +1297,19 @@ export function createWithdrawalPostingRepository(
                 stored.resolutionObservedAt !== retained.observedAt
               )
                 deny();
+              // A replay finds the one fee debit the failure posted.
+              if (retained.feeCents > 0) {
+                const entries = await feeEntries();
+                if (
+                  entries.length !== 1 ||
+                  entries[0].kind !== "WITHDRAWAL_FAILED_FEE" ||
+                  entries[0].direction !== "DEBIT" ||
+                  cents(entries[0].amountCents, true) !== retained.feeCents ||
+                  entries[0].withdrawalIntentId !== s.withdrawalId ||
+                  entries[0].operationId !== s.operationId
+                )
+                  deny();
+              }
               return stored;
             }
             const at = await u.clock();
@@ -1297,6 +1323,17 @@ export function createWithdrawalPostingRepository(
               sql`UPDATE ${financialOperation} op SET state=${retained.outcome},provider_operation_reference=${provider},last_error_code=${observation.reason},updated_at=${withdrawalInstant(at)}::timestamptz WHERE op.id=${s.operationId} AND op.site_id=${s.siteId} AND op.account_id=${s.accountId} AND op.environment=${s.environment} AND op.state IN ('PROCESSING','UNKNOWN') AND op.attempts=1 AND op.lease_owner=${fence.leaseOwner} AND op.lease_token=${fence.leaseToken} AND op.lease_expires_at=${fence.leaseExpiresAt}::timestamptz RETURNING id`,
               s.operationId,
             );
+            if (retained.feeCents > 0) {
+              // The couple pays the fee of a transfer refused for their bank
+              // data: one debit, posted with the failure that proves it.
+              if ((await feeEntries()).length !== 0) deny();
+              const feeId = `withdrawal-failed-fee:${feeKey.slice("withdrawal.failed-fee.v1:".length)}`;
+              await write(
+                u,
+                sql`INSERT INTO ${financialLedgerEntry} (id,site_id,account_id,environment,effect_key,kind,direction,currency,amount_cents,payment_id,withdrawal_intent_id,operation_id,event_id,compensates_entry_id,created_at) VALUES (${feeId},${s.siteId},${s.accountId},${s.environment},${feeKey},'WITHDRAWAL_FAILED_FEE','DEBIT','BRL',${retained.feeCents},NULL,${s.withdrawalId},${s.operationId},NULL,NULL,${withdrawalInstant(at)}::timestamptz) RETURNING id`,
+                feeId,
+              );
+            }
             const result = await load(
               u,
               identity({ siteId: s.siteId, requestId: s.requestId }),

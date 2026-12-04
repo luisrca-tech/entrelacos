@@ -11,9 +11,13 @@ import { addCivilDays } from "./settlementCalendar";
 
 /**
  * Worked examples of the spec (ceiling rounding), with the real settlement
- * calendar: anticipation on D+2 settlement days, installment i due on the
- * next settlement day on or after D + 30·i, days floored at 30·i − 2.
+ * calendar, under the settlement-days version (stored quotes of it must keep
+ * re-validating unchanged): anticipation on D+2 settlement days, installment
+ * i due on the next settlement day on or after D + 30·i, days floored at
+ * 30·i − 2. The current version is covered by `giftPricingWorstCase.test.ts`.
  */
+const settlementDaysVersion = "pagarme-proposal-2026-12-settlement-days";
+
 const examples = [
   {
     label: "R$ 10, 1x, Tuesday 2026-12-01 (31/12 closed → 04/01)",
@@ -70,9 +74,13 @@ const examples = [
 
 describe("card pricing on the real settlement schedule", () => {
   it("prices R$ 10 in 1x on 2026-12-01 at C = 1030 and G = 1184, and at 1027/1180 without a schedule", () => {
-    const priced = quoteGiftV2(1000, "CREDIT_CARD", 1, {
-      pricedOn: "2026-12-01",
-    });
+    const priced = quoteGiftV2(
+      1000,
+      "CREDIT_CARD",
+      1,
+      { pricedOn: "2026-12-01" },
+      settlementDaysVersion,
+    );
     expect(priced.coupleSplitCents).toBe(1030);
     expect(priced.totalCents).toBe(1184);
     const reference = quoteGiftV2(1000, "CREDIT_CARD", 1);
@@ -83,7 +91,11 @@ describe("card pricing on the real settlement schedule", () => {
   it.each(examples)("$label", (example) => {
     const schedule = { pricedOn: example.pricedOn };
     expect(
-      getGiftV2AnticipationSchedule(example.pricedOn, example.count),
+      getGiftV2AnticipationSchedule(
+        example.pricedOn,
+        example.count,
+        settlementDaysVersion,
+      ),
     ).toMatchObject({
       anticipatedOn: example.anticipatedOn,
       anticipationDays: example.days,
@@ -93,6 +105,7 @@ describe("card pricing on the real settlement schedule", () => {
       "CREDIT_CARD",
       example.count,
       schedule,
+      settlementDaysVersion,
     );
     expect(quote.coupleSplitCents).toBe(example.couple);
     expect(quote.totalCents).toBe(example.total);
@@ -106,6 +119,7 @@ describe("card pricing on the real settlement schedule", () => {
         "CREDIT_CARD",
         example.count,
         schedule,
+        settlementDaysVersion,
       ),
     ).toBe(example.couple);
     expect(
@@ -114,14 +128,19 @@ describe("card pricing on the real settlement schedule", () => {
         "CREDIT_CARD",
         example.count,
         schedule,
+        settlementDaysVersion,
       ),
     ).toBe(example.total);
   });
 
   it("checks the 1x 2026-12-01 case against the real settlement", () => {
-    const quote = quoteGiftV2(1000, "CREDIT_CARD", 1, {
-      pricedOn: "2026-12-01",
-    });
+    const quote = quoteGiftV2(
+      1000,
+      "CREDIT_CARD",
+      1,
+      { pricedOn: "2026-12-01" },
+      settlementDaysVersion,
+    );
     const m = GIFT_PLATFORM_TARIFFS.anticipationMonthlyBasisPoints;
     // Couple: 1030 − round(1030 · 2.72% · 32/30) = 1030 − 30 = 1000.
     const coupleAnticipation = Math.round(

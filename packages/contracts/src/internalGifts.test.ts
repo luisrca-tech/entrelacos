@@ -1114,6 +1114,37 @@ describe("internal gifts C1 contracts", () => {
     ).toBe(false);
   });
 
+  it("keeps a kept withdrawal fee within what was debited", () => {
+    const overview = {
+      siteId: "wedding-a",
+      currency: "BRL",
+      nominalReceivedCents: 1000,
+      netReceivedCents: 1000,
+      processingCents: 0,
+      commissionCents: 0,
+      awaitingReleaseCents: 0,
+      availableCents: null,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 367,
+      refundedCents: 0,
+      synchronizedAt: null,
+      availability: "UNKNOWN",
+      mode: "live",
+    };
+    expect(
+      financialOverviewSchema.safeParse({
+        ...overview,
+        keptWithdrawalFeeCents: 367,
+      }).success,
+    ).toBe(true);
+    expect(
+      financialOverviewSchema.safeParse({
+        ...overview,
+        keptWithdrawalFeeCents: 368,
+      }).success,
+    ).toBe(false);
+  });
+
   it("carries the credited card amount still to be released and its next release", () => {
     const overview = {
       siteId: "wedding-a",

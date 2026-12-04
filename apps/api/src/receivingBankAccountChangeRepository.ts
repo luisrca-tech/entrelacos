@@ -5,6 +5,7 @@ import {
   receivingDestination,
 } from "@entrelacos/database/schema";
 import { sql } from "drizzle-orm";
+import { LEDGER_BALANCE_GAP_ALERT_PREFIX } from "./financialOperatorAlertRepository";
 import {
   type ProviderDefaultBankAccount,
   ReceivingBankAccountChangeError,
@@ -33,13 +34,14 @@ function text(value: unknown): string {
  * Pagar.me does not document what a bank account change does to a transfer
  * in flight, so any withdrawal that is not settled blocks it: an intent still
  * holding balance or not final, a withdrawal operation not final, a reviewed
- * withdrawal request still open, or an open "withdrawal unresolved" alert.
+ * withdrawal request still open, or an open "withdrawal unresolved" alert
+ * (not a ledger gap, which is about balances, not a transfer).
  */
 function inFlightWithdrawal(siteId: string, mode: "sandbox" | "live") {
   return sql`(EXISTS(SELECT 1 FROM withdrawal_intent w WHERE w.site_id=${siteId} AND w.environment=${mode} AND (w.reservation_state='HELD' OR w.state IN ('REQUESTED','AWAITING_AUTHORIZATION','PROCESSING','UNKNOWN')))
     OR EXISTS(SELECT 1 FROM financial_operation o WHERE o.site_id=${siteId} AND o.environment=${mode} AND o.kind='WITHDRAWAL' AND o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED'))
     OR EXISTS(SELECT 1 FROM withdrawal_request r WHERE r.site_id=${siteId} AND r.environment=${mode} AND r.state='OPEN' AND r.expires_at > clock_timestamp())
-    OR EXISTS(SELECT 1 FROM financial_operator_alert al WHERE al.site_id=${siteId} AND al.environment=${mode} AND al.kind='WITHDRAWAL_UNRESOLVED' AND al.resolved_at IS NULL))`;
+    OR EXISTS(SELECT 1 FROM financial_operator_alert al WHERE al.site_id=${siteId} AND al.environment=${mode} AND al.kind='WITHDRAWAL_UNRESOLVED' AND al.resolved_at IS NULL AND (al.payment_reference IS NULL OR al.payment_reference NOT LIKE ${`${LEDGER_BALANCE_GAP_ALERT_PREFIX}%`})))`;
 }
 
 /**

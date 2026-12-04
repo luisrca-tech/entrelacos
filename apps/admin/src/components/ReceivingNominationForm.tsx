@@ -1,17 +1,13 @@
 import { receivingNominationResponseSchema } from "@entrelacos/contracts";
-import { Checkbox, showSandboxNotice } from "@entrelacos/ui";
+import { showSandboxNotice } from "@entrelacos/ui";
 import {
-  type FormEvent,
+  type ReactNode,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { AdminButton } from "./AdminButton";
-import {
-  FinancialReauthenticationForm,
-  type FinancialReauthenticationHandle,
-} from "./FinancialReauthenticationForm";
+import { FinancialReauthenticationForm } from "./FinancialReauthenticationForm";
 import type { FinancialReauthenticationGuard } from "./financialReauthenticationClient";
 import {
   createReceivingNominationController,
@@ -61,8 +57,6 @@ export function ReceivingNominationForm(props: Props) {
     <ReceivingNominationView
       scope={props}
       state={{ status: "denied", uncertain: false }}
-      ready={false}
-      confirmed={false}
     />
   );
 }
@@ -72,12 +66,10 @@ function ReceivingNominationRuntime(props: Props) {
     status: "idle",
     uncertain: props.initialUncertainty ?? false,
   });
-  const [confirmed, setConfirmed] = useState(false);
   const [ready, setReady] = useState(false);
   const controller = useRef<ReturnType<
     typeof createReceivingNominationController
   > | null>(null);
-  const authentication = useRef<FinancialReauthenticationHandle | null>(null);
   useLayoutEffect(() => {
     const cleanup = mountReceivingNominationController(
       controller,
@@ -93,28 +85,14 @@ function ReceivingNominationRuntime(props: Props) {
       },
     );
     setState({ status: "idle", uncertain: scope.initialUncertainty ?? false });
-    setConfirmed(false);
     setReady(true);
     return cleanup;
   }, [scope, props.guard, props.request]);
   return (
-    <div className="grid gap-6">
-      <ReceivingNominationView
-        scope={scope}
-        state={state}
-        ready={ready}
-        confirmed={confirmed}
-        onConfirmChange={setConfirmed}
-        onSubmit={(event) => {
-          event.preventDefault();
-          setConfirmed(false);
-          void controller.current?.submit(confirmed, {
-            scope: { ...scope, action: "CONFIGURE_RECEIVING" },
-            consumeProof: () => authentication.current?.consumeProof() ?? null,
-          });
-        }}
-      />
-      {!["pending", "denied", "session_expired"].includes(state.status) && (
+    <ReceivingNominationView
+      scope={scope}
+      state={state}
+      renderAction={(label) => (
         <FinancialReauthenticationForm
           siteId={scope.siteId}
           access={scope.access}
@@ -123,10 +101,23 @@ function ReceivingNominationRuntime(props: Props) {
           guard={props.guard}
           request={props.request}
           now={props.now}
-          ref={authentication}
+          label={label}
+          disabled={!ready || state.status === "loading"}
+          summary={
+            <p className="m-0">
+              Você se indica como recebedor deste casamento.
+            </p>
+          }
+          // The click in the password dialog is the self-indication.
+          onVerified={(consumeProof) =>
+            controller.current?.submit(true, {
+              scope: { ...scope, action: "CONFIGURE_RECEIVING" },
+              consumeProof,
+            })
+          }
         />
       )}
-    </div>
+    />
   );
 }
 const messages: Record<
@@ -147,17 +138,12 @@ const messages: Record<
 export function ReceivingNominationView({
   scope,
   state,
-  ready,
-  confirmed,
-  onConfirmChange,
-  onSubmit,
+  renderAction,
 }: {
   scope: ReceivingNominationScope;
   state: ReceivingNominationState;
-  ready: boolean;
-  confirmed: boolean;
-  onConfirmChange?: (confirmed: boolean) => void;
-  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+  /** The one action, named for a first nomination or for a check of one. */
+  renderAction?: (label: string) => ReactNode;
 }) {
   const id = useId();
   const pending =
@@ -177,8 +163,6 @@ export function ReceivingNominationView({
   const restricted = ["pending", "denied", "session_expired"].includes(
     current.status,
   );
-  const disabled =
-    !ready || !onSubmit || !confirmed || current.status === "loading";
   return (
     <section
       aria-labelledby={`${id}-title`}
@@ -222,36 +206,12 @@ export function ReceivingNominationView({
           será verificada após nova confirmação de senha.
         </p>
       )}
-      {!restricted && (
-        <form
-          method="post"
-          action={`/api/v1/sites/${encodeURIComponent(scope.siteId)}/receiving/nomination`}
-          onSubmit={onSubmit}
-          className="grid gap-4"
-        >
-          <div className="flex items-start gap-3">
-            <Checkbox
-              id={`${id}-confirm`}
-              checked={confirmed}
-              disabled={
-                !ready || !onConfirmChange || current.status === "loading"
-              }
-              onCheckedChange={(value) => onConfirmChange?.(value === true)}
-            />
-            <label
-              htmlFor={`${id}-confirm`}
-              className="text-sm text-admin-text"
-            >
-              Confirmo que estou me indicando como recebedor deste casamento.
-            </label>
-          </div>
-          <AdminButton tone="primary" type="submit" disabled={disabled}>
-            {current.uncertain
-              ? "Verificar esta indicação"
-              : "Confirmar minha indicação"}
-          </AdminButton>
-        </form>
-      )}
+      {!restricted &&
+        renderAction?.(
+          current.uncertain
+            ? "Verificar esta indicação"
+            : "Confirmar minha indicação",
+        )}
     </section>
   );
 }

@@ -254,7 +254,14 @@ export function capturePagarmeWithdrawal(
     (input.bankResponseRead !== undefined &&
       (input.bankResponseRead !== true ||
         w.status !== "failed" ||
-        rejectedWithdrawalReference.test(w.id)))
+        rejectedWithdrawalReference.test(w.id))) ||
+    // A kept fee only on a failed provider transfer, never above the quoted one.
+    (w.feeCents !== undefined &&
+      (w.status !== "failed" ||
+        rejectedWithdrawalReference.test(w.id) ||
+        !Number.isSafeInteger(w.feeCents) ||
+        w.feeCents < 0 ||
+        w.feeCents > c.feeCents))
   )
     unavailable();
   const rejection = captureRejection(input.rejection);
@@ -279,6 +286,7 @@ export function capturePagarmeWithdrawal(
       status: w.status,
       updatedAt,
       ...(w.bankResponse === undefined ? {} : { bankResponse: w.bankResponse }),
+      ...(w.feeCents === undefined ? {} : { feeCents: w.feeCents }),
     },
     ...(rejection === undefined ? {} : { rejection }),
     ...(input.bankResponseRead ? { bankResponseRead: true as const } : {}),
@@ -426,12 +434,19 @@ export function createPagarmeWithdrawalAdapter(
     const notSent = rejection?.cause === "NOT_SENT";
     const c = original.correlation;
     const local = rejectedWithdrawalReference.test(withdrawal.id);
-    // The bank's text is kept only where it explains a failure.
-    const { bankResponse, ...kept } = withdrawal;
-    const observed =
-      withdrawal.status === "failed" && bankResponse !== undefined
-        ? withdrawal
-        : kept;
+    // The bank's text is kept only where it explains a failure, and the fee
+    // only where Pagar.me kept it: a failed transfer that reached it.
+    const { bankResponse, feeCents, ...kept } = withdrawal;
+    const failed = withdrawal.status === "failed";
+    const observed = {
+      ...kept,
+      ...(failed && bankResponse !== undefined ? { bankResponse } : {}),
+      // Never above the quoted fee the couple was warned of: an excess shows
+      // as a ledger gap to operators instead of holding the withdrawal.
+      ...(failed && !local && feeCents !== undefined
+        ? { feeCents: Math.min(feeCents, c.feeCents) }
+        : {}),
+    };
     const observation = capturePagarmeWithdrawal(
       original,
       {
@@ -863,7 +878,9 @@ export function createPagarmeWithdrawalCustody(
         return {
           ...identity(original, fence),
           outcome: status === "failed" ? "FAILED" : "CANCELLED",
-          feeCents: 0,
+          // What Pagar.me kept of a failed transfer; 0 when it kept nothing
+          // or the observation predates reading the fee.
+          feeCents: stored.observation.withdrawal.feeCents ?? 0,
           proofReference: reference,
           providerReference: stored.observation.withdrawal.id,
           custody: "immutable-durable",

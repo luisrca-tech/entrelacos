@@ -8,6 +8,7 @@ export type FinancialFlowSegmentId =
   | "awaiting"
   | "fees"
   | "withdrawn"
+  | "keptFee"
   | "pending"
   | "refunded"
   | "available"
@@ -27,8 +28,10 @@ export type FinancialFlowSegment = {
 // - without a current provider balance it is shown as not yet confirmed
 //   instead of being dropped or shown as an available zero;
 // - with a current balance, the part Pagar.me reports as available is shown
-//   as withdrawable and the rest as not yet released by Pagar.me (credited
-//   gifts the provider still holds as waiting funds).
+//   as withdrawable and the rest as under review: card payables Pagar.me
+//   still holds are already in "A liberar" (the API reconciles them with the
+//   balance), so what is left is a gap of the ledger over Pagar.me, reported
+//   to operators, never money to be released.
 // A provider balance above the recorded remainder is capped in the bar so it
 // never exceeds what guests paid; the real balance stays in `availableCents`,
 // which the balance card shows.
@@ -56,6 +59,10 @@ export function financialFlow(overview: FinancialOverview) {
   );
   const remainderCents = recordedCents - cardHeldCents;
   const toReleaseCents = overview.awaitingReleaseCents + cardHeldCents;
+  const keptFeeCents = Math.min(
+    overview.keptWithdrawalFeeCents ?? 0,
+    overview.withdrawnCents,
+  );
   const candidates: (FinancialFlowSegment & { always: boolean })[] = [
     {
       id: "awaiting",
@@ -72,8 +79,17 @@ export function financialFlow(overview: FinancialOverview) {
     {
       id: "withdrawn",
       label: releaseCopy.flow.withdrawn,
-      cents: overview.withdrawnCents,
+      // Only transfers: a fee kept on a failed one never reached the couple.
+      cents: overview.withdrawnCents - keptFeeCents,
       always: true,
+    },
+    {
+      // Couple money Pagar.me charged, apart from "Taxas", which are the
+      // guest-paid fees of the gifts.
+      id: "keptFee",
+      label: releaseCopy.flow.keptFee,
+      cents: keptFeeCents,
+      always: false,
     },
     {
       id: "pending",

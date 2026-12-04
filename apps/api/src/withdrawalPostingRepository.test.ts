@@ -10,6 +10,7 @@ import {
   createWithdrawalExecutionService,
   type OriginalWithdrawal,
   type WithdrawalCompletionProof,
+  withdrawalFailedFeeEffectKey,
 } from "./withdrawalExecution";
 import {
   createWithdrawalPostingRepository,
@@ -1130,6 +1131,34 @@ describe("private withdrawal posting repository", () => {
       expect(f.tables.financial_ledger_entry).toHaveLength(0);
     },
   );
+  it("writes two rows per poll of a transfer still in flight (worker cost)", async () => {
+    const f = fixture();
+    const armed = await f.arm();
+    const observation = {
+      outcome: "ACCEPTED" as const,
+      correlation: armed.original.correlation,
+      holderBinding: structuredClone(armed.original.holderBinding),
+      fence: structuredClone(armed.fence),
+      providerReference: "transfer-1",
+      observedAt: f.time.toISOString(),
+      proofReference: null,
+    };
+    for (let poll = 0; poll < 2; poll++) {
+      const before = f.queries.length;
+      await f.repository.recordObservation(
+        armed.original,
+        armed.fence,
+        observation,
+      );
+      const writes = f.queries
+        .slice(before)
+        .filter((q) => /^(UPDATE|INSERT|DELETE)/.test(q.text));
+      // The intent and its operation are rewritten (updated_at) each poll.
+      expect(
+        writes.map((q) => q.text.split(" ").slice(0, 2).join(" ")),
+      ).toEqual(['UPDATE "withdrawal_intent"', 'UPDATE "financial_operation"']);
+    }
+  });
   it.each(["fence", "provider", "holder"])(
     "rejects stale/colliding observation %s",
     async (kind) => {
@@ -2084,6 +2113,102 @@ describe("immutable native terminal failure release", () => {
       expect(f.tables.financial_operation[0].attempts).toBe(1);
     },
   );
+  function failedWithFee(
+    f: ReturnType<typeof fixture>,
+    armed: Awaited<ReturnType<ReturnType<typeof fixture>["arm"]>>,
+    state: "FAILED" | "CANCELLED",
+    feeCents: number,
+  ) {
+    const reference = `pagarme-withdrawal:${"b".repeat(64)}`;
+    f.terminalProof = {
+      outcome: state,
+      feeCents,
+      correlation: armed.original.correlation,
+      holderBinding: armed.original.holderBinding,
+      fence: armed.fence,
+      proofReference: reference,
+      providerReference: "transfer-1",
+      custody: "immutable-durable",
+      verification: "verified",
+      provenance: "provider",
+      observedAt: f.time.toISOString(),
+      recordedAt: f.time.toISOString(),
+    };
+    return {
+      outcome: "REJECTED" as const,
+      correlation: armed.original.correlation,
+      holderBinding: armed.original.holderBinding,
+      fence: armed.fence,
+      reason: `PAGARME_WITHDRAWAL_${state}`,
+      proofReference: reference,
+      providerReference: "transfer-1",
+      observedAt: f.time.toISOString(),
+    };
+  }
+  it("debits the fee Pagar.me kept on a failed transfer exactly once", async () => {
+    const f = fixture(true, true);
+    const armed = await f.arm();
+    const observation = failedWithFee(f, armed, "FAILED", 367);
+    const result = await f.repository.recordObservation(
+      armed.original,
+      armed.fence,
+      observation,
+    );
+    expect(result).toMatchObject({
+      state: "FAILED",
+      reservationState: "RELEASED",
+      reservedCents: 0,
+    });
+    await f.repository.recordObservation(
+      armed.original,
+      armed.fence,
+      observation,
+    );
+    expect(f.tables.financial_ledger_entry).toHaveLength(1);
+    expect(f.tables.financial_ledger_entry[0]).toMatchObject({
+      kind: "WITHDRAWAL_FAILED_FEE",
+      direction: "DEBIT",
+      currency: "BRL",
+      amountCents: 367,
+      withdrawalIntentId: "withdrawal-1",
+      operationId: "operation-1",
+      paymentId: null,
+      eventId: null,
+      compensatesEntryId: null,
+      effectKey: withdrawalFailedFeeEffectKey(armed.original.correlation),
+    });
+  });
+  it("debits nothing when the failed transfer kept no fee", async () => {
+    const f = fixture(true, true);
+    const armed = await f.arm();
+    await f.repository.recordObservation(
+      armed.original,
+      armed.fence,
+      failedWithFee(f, armed, "FAILED", 0),
+    );
+    expect(f.tables.financial_ledger_entry).toHaveLength(0);
+  });
+  it.each([
+    ["CANCELLED", 367],
+    ["FAILED", 501],
+  ] as const)(
+    "keeps the reserve for a %s proof keeping %i cents",
+    async (state, fee) => {
+      const f = fixture(true, true);
+      const armed = await f.arm();
+      await expect(
+        f.repository.recordObservation(
+          armed.original,
+          armed.fence,
+          failedWithFee(f, armed, state, fee),
+        ),
+      ).rejects.toThrow();
+      expect(f.tables.financial_ledger_entry).toHaveLength(0);
+      expect(f.tables.withdrawal_intent[0]).toMatchObject({
+        reservationState: "HELD",
+      });
+    },
+  );
   it("retains the reserve when a terminal rejection lacks durable proof", async () => {
     const f = fixture(true, true);
     const armed = await f.arm();
@@ -2150,7 +2275,9 @@ it.each([
       proof.providerReference = "foreign-transfer";
     if (fault === "foreign-holder")
       proof.holderBinding.holderUserId = "foreign-holder";
-    if (fault === "charged-fee") proof.feeCents = 1;
+    // A failed transfer may keep the fee, never more than the quoted one.
+    if (fault === "charged-fee")
+      proof.feeCents = armed.original.correlation.feeCents + 1;
     if (fault === "future-record")
       proof.recordedAt = new Date(+f.time + 1).toISOString();
     if (fault === "partial-write") f.faults.failWrite = f.faults.writes + 2;

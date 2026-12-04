@@ -17,6 +17,10 @@ export const ownerFinanceAlertKinds = [
   "WITHDRAWAL_UNRESOLVED",
   // Stored as WITHDRAWAL_UNRESOLVED; told apart by its reference prefix.
   "WITHDRAWAL_FAILED",
+  // Stored as ANTICIPATION_DENIED; told apart by its reference prefix.
+  "CARD_RECEIVABLE_SHORTFALL",
+  // Stored as WITHDRAWAL_UNRESOLVED; told apart by its reference prefix.
+  "LEDGER_BALANCE_GAP",
 ] as const;
 
 /**

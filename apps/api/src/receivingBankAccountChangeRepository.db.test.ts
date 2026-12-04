@@ -362,6 +362,37 @@ describe("receiving bank account change repository", () => {
     });
   });
 
+  it("blocks the change for an unresolved withdrawal alert without a reference", async () => {
+    await connection.db.insert(financialOperatorAlert).values({
+      id: `${fixture}-alert-unreferenced`,
+      kind: "WITHDRAWAL_UNRESOLVED",
+      severity: "critical",
+      environment: "sandbox",
+      siteId,
+      accountId,
+      paymentReference: null,
+    });
+    await expect(repository.read(siteId)).resolves.toMatchObject({
+      changeBlock: "WITHDRAWAL_IN_FLIGHT",
+    });
+  });
+
+  it("does not block the change for a ledger gap reported to operators", async () => {
+    // A gap is about balances, not about a transfer in flight.
+    await connection.db.insert(financialOperatorAlert).values({
+      id: `${fixture}-gap`,
+      kind: "WITHDRAWAL_UNRESOLVED",
+      severity: "warning",
+      environment: "sandbox",
+      siteId,
+      accountId,
+      paymentReference: `ledger-gap:${siteId}:${accountId}`,
+    });
+    await expect(repository.read(siteId)).resolves.toMatchObject({
+      changeBlock: null,
+    });
+  });
+
   it("lets settled withdrawals through", async () => {
     await withdrawal("COMPLETED");
     await withdrawal("FAILED");

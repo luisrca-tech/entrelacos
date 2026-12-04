@@ -56,6 +56,17 @@ export function withdrawalCompletedEffectKey(
     )
     .digest("hex")}`;
 }
+/** The one debit of the fee Pagar.me kept on a failed transfer. */
+export function withdrawalFailedFeeEffectKey(
+  c: Pick<
+    WithdrawalCorrelation,
+    "siteId" | "accountId" | "environment" | "withdrawalId" | "operationId"
+  >,
+): string {
+  return `withdrawal.failed-fee.v1:${withdrawalCompletedEffectKey(c).slice(
+    "withdrawal.completed.v1:".length,
+  )}`;
+}
 export interface OriginalHolderConsentBinding {
   correlation: WithdrawalCorrelation;
   consentHash: string;
@@ -147,7 +158,8 @@ export interface WithdrawalCompletionProof extends ObservationIdentity {
   recordedAt: string;
 }
 export interface WithdrawalTerminalFailureProof extends ObservationIdentity {
-  feeCents: 0;
+  /** Fee Pagar.me kept on a failed transfer; always 0 when cancelled. */
+  feeCents: number;
   outcome: "FAILED" | "CANCELLED";
   proofReference: string;
   providerReference: string;

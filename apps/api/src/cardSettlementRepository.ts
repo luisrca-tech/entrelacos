@@ -19,7 +19,10 @@ import {
   impliedAnticipationDays,
   summarizePlatformPayables,
 } from "./cardSettlementCheck";
-import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
+import {
+  CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX,
+  insertFinancialOperatorAlert,
+} from "./financialOperatorAlertRepository";
 import {
   type CheckOutcomeEvent,
   createDueGate,
@@ -353,6 +356,24 @@ export type CardSettlementAlertReason =
   | "PAYABLE_NOT_ANTICIPATED"
   | "CHECK_UNAVAILABLE";
 
+/**
+ * A final read (ANTICIPATED or RELEASED) that nets the couple below the
+ * promised gift. Amounts and days only: no personal data.
+ */
+export interface CardSettlementShortfallAlert {
+  /** The gift nominal promised to the couple (`recipient_net_cents`). */
+  promisedCents: number;
+  /** What the couple payables net after fees and anticipation. */
+  netCents: number;
+  shortfallCents: number;
+  /** Σ `anticipation_fee` of the couple payables. */
+  anticipationFeeCents: number;
+  /** Days implied by the anticipation fee Pagar.me charged. */
+  impliedAnticipationDays: number[];
+  /** Days priced with the quote; null for a legacy quote. */
+  predictedAnticipationDays: number[] | null;
+}
+
 export interface CardSettlementWrite {
   state: CardSettlementState;
   attempts: number;
@@ -370,6 +391,8 @@ export interface CardSettlementWrite {
     expectedReleaseOn: string;
     latestPaymentOn?: string;
   } | null;
+  /** Opened in the same transaction as the state write. */
+  shortfallAlert: CardSettlementShortfallAlert | null;
   scheduleRecipientCheck: boolean;
   /** Written only while no fees are stored yet. */
   fees: CardSettlementFees | null;
@@ -539,6 +562,26 @@ export function createCardSettlementStore(
                 : {}),
             },
           });
+        if (write.shortfallAlert)
+          await insertFinancialOperatorAlert(tx, {
+            kind: "ANTICIPATION_DENIED",
+            severity: "critical",
+            environment: claim.environment,
+            siteId: claim.siteId,
+            accountId: claim.accountId,
+            paymentReference: `${CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX}${claim.chargeReference}`,
+            details: {
+              promisedCents: write.shortfallAlert.promisedCents,
+              netCents: write.shortfallAlert.netCents,
+              shortfallCents: write.shortfallAlert.shortfallCents,
+              anticipationFeeCents: write.shortfallAlert.anticipationFeeCents,
+              impliedAnticipationDays:
+                write.shortfallAlert.impliedAnticipationDays.join(","),
+              predictedAnticipationDays:
+                write.shortfallAlert.predictedAnticipationDays?.join(",") ??
+                null,
+            },
+          });
         if (write.scheduleRecipientCheck)
           await scheduleRecipientAnticipationCheckNow(tx, {
             siteId: claim.siteId,
@@ -639,9 +682,38 @@ export function createCardSettlementProcessor(
               expectedReleaseOn: claim.expectedReleaseOn,
             }
           : null,
+      shortfallAlert: null,
       scheduleRecipientCheck: false,
       fees: null,
       feeRead: null,
+    };
+  }
+
+  /**
+   * The couple receivable below the promised gift, once its amounts are
+   * final: on the first ANTICIPATED or RELEASED read (an anticipated charge
+   * later released is not alerted twice). Independent of the platform fee
+   * measurement and of CARD_SETTLEMENT_ALERTS_ENABLED, which guards the
+   * anticipation classifier: these amounts are final, not a classification.
+   */
+  function shortfallAlert(
+    claim: CardSettlementClaim,
+    result: CardSettlementClassification,
+  ): CardSettlementShortfallAlert | null {
+    if (
+      (result.kind !== "ANTICIPATED" && result.kind !== "RELEASED") ||
+      claim.state === "ANTICIPATED" ||
+      claim.state === "RELEASED" ||
+      result.coupleNetCents >= claim.recipientNetCents
+    )
+      return null;
+    return {
+      promisedCents: claim.recipientNetCents,
+      netCents: result.coupleNetCents,
+      shortfallCents: claim.recipientNetCents - result.coupleNetCents,
+      anticipationFeeCents: result.anticipationFeeCents,
+      impliedAnticipationDays: impliedAnticipationDays(result.installments),
+      predictedAnticipationDays: claim.predictedAnticipationDays,
     };
   }
 
@@ -672,6 +744,7 @@ export function createCardSettlementProcessor(
               latestPaymentOn: result.latestPaymentOn,
             }
           : null,
+      shortfallAlert: shortfallAlert(claim, result),
       scheduleRecipientCheck: denied,
       fees: null,
       feeRead: null,

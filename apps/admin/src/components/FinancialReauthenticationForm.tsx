@@ -8,15 +8,14 @@ import {
   DialogTitle,
   DialogTrigger,
   PasswordInput,
-  toast,
 } from "@entrelacos/ui";
 import {
   type FormEvent,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
   useId,
-  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -31,23 +30,31 @@ import {
   financialReauthenticationScopeKey,
 } from "./financialReauthenticationClient";
 
-export type FinancialReauthenticationHandle = { consumeProof(): string | null };
 type Props = FinancialReauthenticationScope & {
-  dialog?: boolean;
-  feedback?: "toast";
-  ref?: Ref<FinancialReauthenticationHandle>;
   guard?: FinancialReauthenticationGuard;
   request?: (
     path: string,
     options: { method: string; body: unknown },
   ) => Promise<unknown>;
   now?: () => number;
-  /** Replaces the default explanation of what the confirmation is for. */
-  hint?: string;
-  /** Hides the password input once confirmed: the caller's action is next. */
-  collapseWhenVerified?: boolean;
-  /** Told whether a fresh proof is ready, so the caller enables its action. */
-  onVerifiedChange?: (verified: boolean) => void;
+  /** The action, on the page button and on the dialog's submit. */
+  label: string;
+  /** The page button while the caller's action is in flight. */
+  busyLabel?: string;
+  /** Replaces the admin primary button style of the page button. */
+  triggerClassName?: string;
+  disabled?: boolean;
+  /** The caller's action is in flight (shows `busyLabel` on the page button). */
+  busy?: boolean;
+  /** What the action does, restated in the dialog above the password. */
+  summary?: ReactNode;
+  /** Runs on the page button; false keeps the dialog closed. */
+  beforeOpen?: () => boolean;
+  /**
+   * Runs once the password is verified, with that fresh proof. The click on
+   * the dialog's submit is the confirmation; the dialog closes after it.
+   */
+  onVerified: (consumeProof: () => string | null) => unknown;
 };
 
 export function mountFinancialReauthenticationController(
@@ -83,8 +90,6 @@ export function FinancialReauthenticationForm(props: Props) {
       scope={props}
       state={{ status: "denied" }}
       ready={false}
-      feedback={props.feedback}
-      hint={props.hint}
     />
   );
 }
@@ -97,6 +102,20 @@ function FinancialReauthenticationRuntime(props: Props) {
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [generation, setGeneration] = useState(0);
+  // One password check and one action at a time, from submit to close.
+  const running = useRef(false);
+  // The action itself started: from then on nothing may close the dialog.
+  const acting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState(false);
+  // The current submit; a closed or replaced one settles without effect.
+  const run = useRef(0);
+  // The action and guard of the latest commit: a password check may rerender
+  // the caller (fresh context) before the action runs.
+  const latest = useRef(props);
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
   const scope = useRef(props).current;
   const controller = useRef<ReturnType<
     typeof createFinancialReauthenticationController
@@ -109,7 +128,7 @@ function FinancialReauthenticationRuntime(props: Props) {
     if (input.current && input.current !== node) input.current.value = "";
     input.current = node;
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Cancel recreates the disposed controller while keeping its modal owner mounted.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Closing recreates the disposed controller while keeping its modal owner mounted.
   useLayoutEffect(() => {
     const dispose = mountFinancialReauthenticationController(
       controller,
@@ -121,103 +140,137 @@ function FinancialReauthenticationRuntime(props: Props) {
     setReady(true);
     return () => {
       if (input.current) input.current.value = "";
+      // A password check on the replaced controller can never finish.
+      if (!acting.current) abandon();
       dispose();
     };
   }, [scope, updateState, props.guard, props.request, props.now, generation]);
-  const { onVerifiedChange } = props;
-  const verified = state.status === "verified";
-  useEffect(() => {
-    onVerifiedChange?.(verified);
-  }, [onVerifiedChange, verified]);
-  useImperativeHandle(
-    props.ref,
-    () => ({ consumeProof: () => controller.current?.consumeProof() ?? null }),
-    [],
-  );
+  function abandon() {
+    run.current++;
+    running.current = false;
+    setBusy(false);
+  }
+  function close() {
+    // A password check still pending is abandoned: its controller is gone.
+    abandon();
+    if (input.current) input.current.value = "";
+    // Drops any unspent proof: the next action asks for the password again.
+    controller.current?.dispose();
+    controller.current = null;
+    setReady(false);
+    setState({ status: "idle" });
+    setGeneration((value) => value + 1);
+    setOpen(false);
+  }
   function changeOpen(next: boolean) {
     if (!next) {
-      if (input.current) input.current.value = "";
-      controller.current?.dispose();
-      controller.current = null;
-      setReady(false);
-      setState({ status: "idle" });
-      setGeneration((value) => value + 1);
+      // Escape or Cancelar never interrupt an action already sent.
+      if (!acting.current) close();
+      return;
     }
-    setOpen(next);
+    if (props.beforeOpen && !props.beforeOpen()) return;
+    setOpen(true);
   }
-  const view = (
-    <FinancialReauthenticationView
-      scope={props}
-      state={state}
-      ready={ready}
-      feedback={props.feedback}
-      dialog={props.dialog}
-      hint={props.hint}
-      collapseWhenVerified={props.collapseWhenVerified}
-      now={props.now?.()}
-      passwordRef={passwordRef}
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const active = controller.current;
-        if (!active || active.getState().status === "loading") return;
-        void submitFinancialPassword(active, input.current).then(() => {
-          if (
-            props.feedback !== "toast" ||
-            controller.current !== active ||
-            !props.guard?.isCurrent()
-          )
-            return;
-          const result = active.getState();
-          if (controller.current !== active || !props.guard?.isCurrent())
-            return;
-          if (result.status === "verified") {
-            if (props.dialog) setOpen(false);
-            toast.success(
-              props.action === "REQUEST_WITHDRAWAL"
-                ? "Senha confirmada. Agora confirme os termos do saque."
-                : "Senha confirmada. Agora confirme o destino Pix.",
-            );
-          } else if (
-            // The dialog shows failures inline: a toast sits behind the modal.
-            !props.dialog &&
-            result.status !== "idle" &&
-            result.status !== "loading"
-          )
-            toast.error(messages[result.status]);
-        });
-      }}
-    />
-  );
-  if (!props.dialog) return view;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const active = controller.current;
+    if (!active || running.current || active.getState().status === "loading")
+      return;
+    running.current = true;
+    setBusy(true);
+    const token = ++run.current;
+    let done = false;
+    void submitFinancialPassword(active, input.current)
+      .then(async () => {
+        // Closed while the password was checked: nothing else to do.
+        if (run.current !== token || controller.current !== active) return;
+        const verified = active.getState().status === "verified";
+        // A failed password stays in the dialog with its message.
+        if (!verified) return;
+        done = true;
+        // Verified for a context that changed meanwhile: drop the proof.
+        if (!latest.current.guard?.isCurrent()) return;
+        acting.current = true;
+        setLocked(true);
+        await latest.current.onVerified(() => active.consumeProof());
+      })
+      .catch(() => {
+        // The caller reports its own failure on the page.
+      })
+      .finally(() => {
+        if (run.current !== token) return;
+        acting.current = false;
+        setLocked(false);
+        running.current = false;
+        setBusy(false);
+        // The proof is spent or void: the caller's result is on the page.
+        if (done) close();
+      });
+  }
+  const { disabled } = props;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a change to disabled closes the dialog.
+  useEffect(() => {
+    // What the dialog restates no longer holds (e.g. the account changed).
+    if (disabled && open && !acting.current) close();
+  }, [disabled]);
+  const failed = failedStatuses.includes(state.status);
+  useEffect(() => {
+    // After a refused password, the field is where to try again.
+    if (open && !busy && failed) input.current?.focus();
+  }, [open, busy, failed]);
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger
         render={
-          <AdminButton type="button" tone="secondary" disabled={!ready} />
+          props.triggerClassName ? (
+            <button
+              type="button"
+              className={props.triggerClassName}
+              disabled={!ready || props.disabled || busy || props.busy}
+            />
+          ) : (
+            <AdminButton
+              type="button"
+              tone="primary"
+              className="w-fit"
+              disabled={!ready || props.disabled || busy || props.busy}
+            />
+          )
         }
       >
-        Confirmar senha
+        {(busy || props.busy) && props.busyLabel
+          ? props.busyLabel
+          : props.label}
       </DialogTrigger>
       <AdminDialogContent>
-        {view}
-        <AdminButton
-          type="button"
-          tone="secondary"
-          onClick={() => changeOpen(false)}
-        >
-          Cancelar
-        </AdminButton>
+        <FinancialReauthenticationView
+          scope={props}
+          state={state}
+          ready={ready}
+          busy={busy}
+          locked={locked}
+          dialog
+          label={props.label}
+          summary={props.summary}
+          now={props.now?.()}
+          passwordRef={passwordRef}
+          onSubmit={submit}
+          onCancel={() => changeOpen(false)}
+        />
       </AdminDialogContent>
     </Dialog>
   );
 }
 
-const expiryFormatter = new Intl.DateTimeFormat("pt-BR", {
-  dateStyle: "short",
-  timeStyle: "short",
-  timeZone: "America/Sao_Paulo",
-});
+const failedStatuses: readonly FinancialReauthenticationState["status"][] = [
+  "error",
+  "invalid_password",
+  "password_too_long",
+  "denied",
+  "session_expired",
+  "rate_limited",
+];
 const messages: Record<
   Exclude<FinancialReauthenticationState["status"], "verified" | "idle">,
   string
@@ -245,22 +298,29 @@ export function FinancialReauthenticationView({
   ready,
   now = Date.now(),
   onSubmit,
+  onCancel,
   passwordRef,
-  feedback,
   dialog,
-  hint,
-  collapseWhenVerified = false,
+  label,
+  summary,
+  busy = false,
+  locked = false,
 }: {
   scope: FinancialReauthenticationScope;
   state: FinancialReauthenticationState;
   ready: boolean;
   now?: number;
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel?: () => void;
   passwordRef?: Ref<HTMLInputElement>;
-  feedback?: "toast";
   dialog?: boolean;
-  hint?: string;
-  collapseWhenVerified?: boolean;
+  /** The dialog's submit: the action the password confirms. */
+  label?: string;
+  summary?: ReactNode;
+  /** The password check or the confirmed action is in flight. */
+  busy?: boolean;
+  /** The confirmed action runs: the dialog can no longer be cancelled. */
+  locked?: boolean;
 }) {
   const id = useId();
   const allowed = financialReauthenticationScopeKey(scope) !== null;
@@ -280,14 +340,49 @@ export function FinancialReauthenticationView({
       : state;
   const restricted =
     current.status === "denied" || current.status === "session_expired";
-  const disabled = !ready || !onSubmit || current.status === "loading";
+  const loading = busy || current.status === "loading";
+  const disabled = !ready || !onSubmit || loading;
+  // The password is only the way to the action: a verified one runs it at
+  // once, so only failures (and, inline, progress) are news.
+  const quiet =
+    current.status === "idle" ||
+    current.status === "verified" ||
+    (dialog && (current.status === "loading" || current.status === "consumed"));
+  const failed = failedStatuses.includes(current.status);
+  const status = !quiet && (
+    <p
+      id={`${id}-status`}
+      role={failed ? "alert" : "status"}
+      className={
+        failed && dialog
+          ? "m-0 text-sm font-semibold text-admin-danger-text"
+          : "m-0 text-admin-text-secondary"
+      }
+    >
+      {messages[current.status as keyof typeof messages]}
+    </p>
+  );
+  const cancel = onCancel && (
+    <AdminButton
+      type="button"
+      tone="secondary"
+      disabled={locked}
+      onClick={onCancel}
+    >
+      Cancelar
+    </AdminButton>
+  );
   return (
     <section
       aria-labelledby={dialog ? undefined : `${id}-title`}
-      className="grid gap-4 rounded-xl border border-admin-border bg-admin-surface p-6 sm:p-8"
+      className={
+        dialog
+          ? "grid gap-4"
+          : "grid gap-4 rounded-xl border border-admin-border bg-admin-surface p-6 sm:p-8"
+      }
     >
       {dialog ? (
-        <DialogTitle>Confirme sua senha</DialogTitle>
+        <DialogTitle>{label ?? "Confirme sua senha"}</DialogTitle>
       ) : (
         <h2
           id={`${id}-title`}
@@ -296,108 +391,84 @@ export function FinancialReauthenticationView({
           Confirme sua senha
         </h2>
       )}
-      {!restricted && (
-        <>
-          {feedback !== "toast" && (
+      {!restricted &&
+        (dialog ? (
+          summary && (
+            <DialogDescription
+              id={`${id}-hint`}
+              render={<div />}
+              className="grid gap-2 text-sm leading-[1.5] text-admin-text"
+            >
+              {summary}
+            </DialogDescription>
+          )
+        ) : (
+          <>
             <p className="m-0 text-admin-text-secondary">
               {scope.action === "CONFIGURE_RECEIVING"
                 ? "Confirmação para configurar o recebimento."
                 : "Confirmação para solicitar um saque."}
             </p>
-          )}
-          {dialog ? (
-            <DialogDescription>
-              <span id={`${id}-hint`}>
-                {scope.action === "CONFIGURE_RECEIVING"
-                  ? "Confirme sua senha para salvar o destino Pix."
-                  : "Confirme sua senha para continuar com o saque."}{" "}
-                Esta etapa não envia dinheiro.
-              </span>
-            </DialogDescription>
-          ) : (
             <p
               id={`${id}-hint`}
               className="m-0 text-sm text-admin-text-secondary"
             >
-              {hint ??
-                (feedback === "toast"
-                  ? "Confirme sua senha para continuar."
-                  : "Esta confirmação não altera o responsável financeiro nem movimenta valores.")}
+              Esta confirmação não altera o responsável financeiro nem movimenta
+              valores.
             </p>
-          )}
-        </>
-      )}
-      {current.status !== "idle" &&
-        (feedback !== "toast" ||
-          (dialog &&
-            current.status !== "loading" &&
-            current.status !== "verified")) && (
-          <p
-            id={`${id}-status`}
-            role={
-              [
-                "error",
-                "invalid_password",
-                "password_too_long",
-                "denied",
-                "session_expired",
-                "rate_limited",
-              ].includes(current.status)
-                ? "alert"
-                : "status"
-            }
-            className="m-0 text-admin-text-secondary"
-          >
-            {current.status === "verified" ? (
-              <>
-                Senha confirmada para esta finalidade. Confirmação válida até{" "}
-                <time dateTime={current.expiresAt}>
-                  {expiryFormatter.format(new Date(current.expiresAt))}
-                </time>
-                .
-              </>
-            ) : (
-              messages[current.status]
-            )}
-          </p>
-        )}
-      {!restricted &&
-        !(collapseWhenVerified && current.status === "verified") && (
-          <form
-            method="post"
-            action={`/api/v1/sites/${encodeURIComponent(scope.siteId)}/financial-reauthentication`}
-            onSubmit={onSubmit}
-            className="grid gap-4"
-          >
-            <div className="grid gap-2">
-              <label
-                htmlFor={`${id}-password`}
-                className="text-sm font-semibold text-admin-text"
-              >
-                Senha atual
-              </label>
-              <PasswordInput
-                ref={passwordRef}
-                id={`${id}-password`}
-                name="password"
-                autoComplete="current-password"
-                required
-                disabled={disabled}
-                aria-describedby={`${id}-hint`}
-              />
-            </div>
+          </>
+        ))}
+      {/* In the dialog a password error sits under its field. */}
+      {(!dialog || restricted) && status}
+      {restricted && cancel}
+      {!restricted && (
+        <form
+          method="post"
+          action={`/api/v1/sites/${encodeURIComponent(scope.siteId)}/financial-reauthentication`}
+          onSubmit={onSubmit}
+          className="grid gap-4"
+        >
+          <div className="grid gap-2">
+            <label
+              htmlFor={`${id}-password`}
+              className="text-sm font-semibold text-admin-text"
+            >
+              Senha atual
+            </label>
+            <PasswordInput
+              ref={passwordRef}
+              id={`${id}-password`}
+              name="password"
+              autoComplete="current-password"
+              required
+              disabled={disabled}
+              aria-invalid={
+                current.status === "invalid_password" ||
+                current.status === "password_too_long"
+                  ? true
+                  : undefined
+              }
+              aria-describedby={
+                [!quiet && `${id}-status`, (!dialog || summary) && `${id}-hint`]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            />
+          </div>
+          {dialog && status}
+          <div className="flex flex-wrap gap-3">
             <AdminButton
               tone="primary"
               type="submit"
               disabled={disabled}
               className="w-fit"
             >
-              {current.status === "loading"
-                ? "Confirmando…"
-                : "Confirmar senha"}
+              {loading ? "Confirmando…" : (label ?? "Confirmar senha")}
             </AdminButton>
-          </form>
-        )}
+            {cancel}
+          </div>
+        </form>
+      )}
     </section>
   );
 }

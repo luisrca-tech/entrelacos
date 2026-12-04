@@ -327,6 +327,23 @@ describe("stored financial overview projection", () => {
     expect(getBalance).toHaveBeenCalledExactlyOnceWith(binding);
   });
 
+  it("publishes the fee kept on a failed withdrawal as part of what was debited", async () => {
+    const { input, snapshot } = fixture();
+    snapshot.totals = { ...totals, keptWithdrawalFeeCents: 367 };
+    const result = await loadFinancialOverview(input);
+    expect(result).toMatchObject({
+      withdrawnCents: 2_000,
+      keptWithdrawalFeeCents: 367,
+    });
+    expect(financialOverviewSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("refuses a kept withdrawal fee above what was debited", async () => {
+    const { input, snapshot } = fixture();
+    snapshot.totals = { ...totals, keptWithdrawalFeeCents: 2_001 };
+    await expect(loadFinancialOverview(input)).rejects.toThrow();
+  });
+
   it("keeps explicitly stored zero totals and actual zero provider balance known", async () => {
     const { input, snapshot, getBalance } = fixture();
     snapshot.totals = {
@@ -470,11 +487,130 @@ describe("stored financial overview projection", () => {
     expect(overview.availableCents).toBe(1_180);
     expect(overview.cardAwaitingReleaseCents ?? 0).toBe(0);
     expect(overview.nextRelease ?? null).toBeNull();
-    // Partly released: only what the balance does not cover stays pending.
+    // A payable is released whole: a balance below it means it is still
+    // held, never that a part of it was released.
     getBalance.mockResolvedValueOnce(observation({ balanceCents: 400 }));
     expect((await loadFinancialOverview(input)).cardAwaitingReleaseCents).toBe(
-      780,
+      1_180,
     );
+  });
+
+  it("shows only scheduled cards to be released and reports a ledger gap to operators", async () => {
+    // demo-wedding, 2026-12-04: the ledger kept a 3-cent card shortfall
+    // above the Pagar.me balance and the 2x card (R$ 10,00, still SCHEDULED
+    // for 10:00) had already landed. "A liberar" showed R$ 0,03 of no card.
+    const { input, snapshot, getBalance } = fixture();
+    const reportBalanceGap = vi.fn(async () => {});
+    input.reportBalanceGap = reportBalanceGap;
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 3_000,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 1_000 + 367,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 1_000,
+      nextRelease: { date: "2026-12-04", amountCents: 1_000 },
+      allPendingSameDate: true,
+      releaseSchedule: [{ date: "2026-12-04", cents: 1_000, card: true }],
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_630 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.availableCents).toBe(1_630);
+    expect(overview.cardAwaitingReleaseCents ?? 0).toBe(0);
+    expect(overview).not.toHaveProperty("nextRelease");
+    expect(reportBalanceGap).toHaveBeenCalledExactlyOnceWith(input.binding, {
+      shortfallCents: 3,
+      ledgerAvailableCents: 1_633,
+      providerAvailableCents: 1_630,
+      scheduledCardCents: 0,
+    });
+    // Still held: the 2x card stays to be released, the gap is the same.
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 630 }));
+    expect((await loadFinancialOverview(input)).cardAwaitingReleaseCents).toBe(
+      1_000,
+    );
+    expect(reportBalanceGap).toHaveBeenLastCalledWith(input.binding, {
+      shortfallCents: 3,
+      ledgerAvailableCents: 633,
+      providerAvailableCents: 630,
+      scheduledCardCents: 1_000,
+    });
+  });
+
+  it("reports no gap when Pagar.me holds at least what the ledger says", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    const reportBalanceGap = vi.fn(async () => {});
+    input.reportBalanceGap = reportBalanceGap;
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 2_000,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      cardAwaitingReleaseCents: 1_000,
+      releaseSchedule: [{ date: "2026-10-20", cents: 1_000, card: true }],
+    };
+    // A card priced on the worst case nets the couple a few cents more.
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_002 }));
+    expect((await loadFinancialOverview(input)).cardAwaitingReleaseCents).toBe(
+      1_000,
+    );
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 2_000 }));
+    expect(
+      (await loadFinancialOverview(input)).cardAwaitingReleaseCents ?? 0,
+    ).toBe(0);
+    // No gap: the caller closes an alert a previous gap opened.
+    expect(reportBalanceGap.mock.calls).toEqual([
+      [input.binding, null],
+      [input.binding, null],
+    ]);
+  });
+
+  it("caps the held releases at the card total the repository credited", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 1_500,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+      // A payment's pending items sum above its credited net.
+      cardAwaitingReleaseCents: 1_000,
+      releaseSchedule: [
+        { date: "2026-10-13", cents: 600, card: true },
+        { date: "2026-10-20", cents: 600, card: true },
+      ],
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 900 }));
+    const overview = await loadFinancialOverview(input);
+    expect(overview.cardAwaitingReleaseCents).toBe(600);
+    expect(overview.nextRelease).toEqual({
+      date: "2026-10-20",
+      amountCents: 600,
+    });
+  });
+
+  it("answers the overview when the gap report fails", async () => {
+    const { input, snapshot, getBalance } = fixture();
+    input.reportBalanceGap = vi.fn(async () => {
+      throw new Error("alert store down");
+    });
+    snapshot.totals = {
+      ...snapshot.totals,
+      netReceivedCents: 1_000,
+      awaitingReleaseCents: 0,
+      pendingCommitmentsCents: 0,
+      withdrawnCents: 0,
+      refundedCents: 0,
+    };
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 900 }));
+    expect(await loadFinancialOverview(input)).toMatchObject({
+      availableCents: 900,
+      availability: "CURRENT",
+    });
   });
 
   it("keeps held card money when a requested withdrawal is not yet debited by Pagar.me", async () => {
@@ -546,7 +682,7 @@ describe("stored financial overview projection", () => {
     expect(released.allPendingSameDate).toBe(true);
   });
 
-  it("omits the next release when the released part cannot be matched to dates", async () => {
+  it("treats the card total as one release when no schedule says which", async () => {
     const { input, snapshot, getBalance } = fixture();
     snapshot.totals = {
       ...snapshot.totals,
@@ -561,9 +697,16 @@ describe("stored financial overview projection", () => {
     };
     getBalance.mockResolvedValueOnce(observation({ balanceCents: 1_000 }));
     const overview = await loadFinancialOverview(input);
-    expect(overview.cardAwaitingReleaseCents).toBe(2_000);
-    expect(overview).not.toHaveProperty("nextRelease");
-    expect(overview).not.toHaveProperty("allPendingSameDate");
+    expect(overview.cardAwaitingReleaseCents).toBe(3_000);
+    expect(overview.nextRelease).toEqual({
+      date: "2026-10-13",
+      amountCents: 1_000,
+    });
+    getBalance.mockResolvedValueOnce(observation({ balanceCents: 2_500 }));
+    const released = await loadFinancialOverview(input);
+    expect(released.cardAwaitingReleaseCents ?? 0).toBe(0);
+    expect(released).not.toHaveProperty("nextRelease");
+    expect(released).not.toHaveProperty("allPendingSameDate");
   });
 
   it("marks stale fetched evidence with its actual timestamp and suppresses its amount", async () => {

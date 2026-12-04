@@ -46,9 +46,12 @@ export const releaseCopy = {
   flow: {
     fees: "Taxas",
     withdrawn: "Já sacado",
+    keptFee: "Tarifa de saque não devolvida",
     pending: "Saques em andamento",
     refunded: "Reembolsado",
     unconfirmed: "Saldo ainda não confirmado",
-    providerPending: "Ainda não liberado pela Pagar.me",
+    // The ledger is above the Pagar.me balance: an operator checks it. It is
+    // never money to be released (cards still held are "A liberar").
+    providerPending: "Em conferência",
   },
 } as const;

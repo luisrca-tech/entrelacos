@@ -42,6 +42,21 @@ describe("withdrawal failure reason", () => {
     },
   );
 
+  it("carries the fee Pagar.me kept only on a failed withdrawal, within its fee", () => {
+    expect(
+      withdrawalIntentSchema.parse({ ...failed, keptFeeCents: 367 }),
+    ).toMatchObject({ keptFeeCents: 367 });
+    for (const change of [
+      { keptFeeCents: 368 },
+      { keptFeeCents: 0 },
+      { keptFeeCents: 367, state: "CANCELLED" },
+      { keptFeeCents: 367, state: "COMPLETED" },
+    ])
+      expect(
+        withdrawalIntentSchema.safeParse({ ...failed, ...change }).success,
+      ).toBe(false);
+  });
+
   it("accepts a provider cancellation only on a cancelled withdrawal", () => {
     expect(
       withdrawalIntentSchema.safeParse({

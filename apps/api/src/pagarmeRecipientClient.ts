@@ -138,6 +138,11 @@ export interface PagarmeWithdrawal {
    * Absent when Pagar.me sent none. Only classified, never shown to couples.
    */
   readonly bankResponse?: string;
+  /**
+   * The transfer fee Pagar.me charged (`fee`). Absent when missing or not a
+   * nonnegative integer. On a failed transfer Pagar.me keeps it.
+   */
+  readonly feeCents?: number;
 }
 
 /** Longest `bank_response` kept, in characters; the rest is cut off. */
@@ -514,6 +519,11 @@ function readTransfer(value: unknown): ReadTransfer {
     .filter((id) => id !== undefined)
     .map(readPagarmeRecipientId);
   const bank = readPagarmeProviderText(raw.bank_response);
+  // An unreadable fee never refuses the transfer: it is only omitted.
+  const fee =
+    Number.isSafeInteger(raw.fee) && (raw.fee as number) >= 0
+      ? (raw.fee as number)
+      : undefined;
   return {
     withdrawal: Object.freeze({
       id: withdrawalId(raw.id),
@@ -526,6 +536,7 @@ function readTransfer(value: unknown): ReadTransfer {
           raw.created_at,
       ),
       ...(bank === undefined ? {} : { bankResponse: bank }),
+      ...(fee === undefined ? {} : { feeCents: fee }),
     }),
     sources,
   };

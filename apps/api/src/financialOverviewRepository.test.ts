@@ -11,7 +11,10 @@ import { giftReceivedEffectKey } from "./giftPaymentReconciliation";
 import { giftReversalEffectKey } from "./giftPaymentRestrictions";
 import { buildGiftV2Settlement } from "./giftQuotes";
 import { hashFinancialEventIdentity } from "./pagarmeWebhook";
-import { withdrawalCompletedEffectKey } from "./withdrawalExecution";
+import {
+  withdrawalCompletedEffectKey,
+  withdrawalFailedFeeEffectKey,
+} from "./withdrawalExecution";
 
 // Stored inbox hashes are verified by the provider-specific inbox writer.
 function eventHash(...parts: unknown[]): string {
@@ -1512,6 +1515,82 @@ it.each(["FAILED", "CANCELLED"])(
     });
   },
 );
+
+function failedWithKeptFee(proofFeeCents: number, entryCents: number | null) {
+  const { f, w, proof } = completedWithdrawal(
+    `pagarme-withdrawal:${"a".repeat(64)}`,
+  );
+  w.state = "FAILED";
+  w.reservation_state = "RELEASED";
+  f.tables.operations[0].state = "FAILED";
+  f.tables.ledgers = [];
+  if (entryCents !== null)
+    f.tables.ledgers.push({
+      ...f.scope,
+      id: "ledger-fee",
+      effect_key: withdrawalFailedFeeEffectKey({
+        siteId: f.binding.siteId,
+        accountId: f.binding.accountBindingId,
+        environment: f.binding.environment,
+        withdrawalId: String(w.id),
+        operationId: "operation-w",
+      }),
+      kind: "WITHDRAWAL_FAILED_FEE",
+      direction: "DEBIT",
+      currency: "BRL",
+      amount_cents: entryCents,
+      payment_id: null,
+      withdrawal_intent_id: w.id,
+      operation_id: "operation-w",
+      event_id: null,
+      compensates_entry_id: null,
+      created_at: w.updated_at,
+    });
+  const failure = { ...proof, outcome: "FAILED", feeCents: proofFeeCents };
+  const repository = createFinancialOverviewRepository(f.db, {
+    ...f.options,
+    loadWithdrawalTerminalFailureInTransaction: async () => failure as never,
+  });
+  return { f, w, failure, repository };
+}
+
+it("counts the fee Pagar.me kept on a failed transfer as debited, apart from transfers", async () => {
+  const { f, repository } = failedWithKeptFee(100, 100);
+  expect((await repository.loadStoredTotals(f.binding))?.totals).toMatchObject({
+    withdrawnCents: 100,
+    keptWithdrawalFeeCents: 100,
+    pendingCommitmentsCents: 0,
+  });
+});
+
+it("counts a fee repaired after a failure recorded before fees were read", async () => {
+  const { f, repository } = failedWithKeptFee(0, 100);
+  expect((await repository.loadStoredTotals(f.binding))?.totals).toMatchObject({
+    withdrawnCents: 100,
+    keptWithdrawalFeeCents: 100,
+  });
+});
+
+it.each([
+  ["a proven fee without its debit", 100, null],
+  ["a debit other than the proven fee", 100, 99],
+  ["a debit above the quoted fee", 0, 101],
+] as const)("rejects %s", async (_case, proofFee, entry) => {
+  const { f, repository } = failedWithKeptFee(proofFee, entry);
+  await expect(repository.loadStoredTotals(f.binding)).rejects.toMatchObject({
+    code: "FINANCIAL_OVERVIEW_REPOSITORY_UNAVAILABLE",
+  });
+});
+
+it("rejects a kept-fee debit on a cancelled withdrawal", async () => {
+  const { f, w, failure, repository } = failedWithKeptFee(0, 100);
+  w.state = "CANCELLED";
+  f.tables.operations[0].state = "CANCELLED";
+  failure.outcome = "CANCELLED";
+  await expect(repository.loadStoredTotals(f.binding)).rejects.toMatchObject({
+    code: "FINANCIAL_OVERVIEW_REPOSITORY_UNAVAILABLE",
+  });
+});
 
 it.each([false, true])(
   "separates the fee shortfall from received and available balance (funded=%s)",

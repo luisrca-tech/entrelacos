@@ -13,6 +13,7 @@ import {
   giftMinimumInstallmentCents,
   giftPaymentMethodSchema,
   giftQuoteSchema,
+  isScheduledTariffVersion,
   LEGACY_TARIFF_VERSIONS,
   listGiftV2Options,
   quoteGiftV2,
@@ -290,15 +291,14 @@ function quoteGiftV2PurchaseAmounts(
     policy.method !== input.method ||
     policy.commissionBasisPoints !== 200 ||
     policy.feeAllocation !== "BUYER_GROSS_UP" ||
-    (policy.version !== GIFT_PLATFORM_TARIFFS.version &&
+    (!isScheduledTariffVersion(policy.version) &&
       !LEGACY_TARIFF_VERSIONS.includes(policy.version))
   )
     return policyUnavailable();
   // Stored quotes of a legacy version are re-read on the reference schedule.
-  const pricedOn =
-    policy.version === GIFT_PLATFORM_TARIFFS.version
-      ? input.pricedOn
-      : undefined;
+  const pricedOn = isScheduledTariffVersion(policy.version)
+    ? input.pricedOn
+    : undefined;
   const fromQuote = (quote: GiftV2Quote) => ({
     nominalCents: quote.nominalCents,
     commissionCents: quote.commissionCents,

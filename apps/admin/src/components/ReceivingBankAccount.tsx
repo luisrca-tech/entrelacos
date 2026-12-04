@@ -18,17 +18,14 @@ import {
 } from "react";
 import { apiRequest } from "../lib/apiClient";
 import { AdminButton } from "./AdminButton";
-import { BankAccountReview } from "./BankAccountReview";
+import { BankAccountReview, bankAccountSummary } from "./BankAccountReview";
 import { bankAccountCopy } from "./bankAccountHints";
 import {
   type BankAccountReviewStorage,
   browserReviewStorage,
   recordReviewedAccount,
 } from "./bankAccountReviewRecord";
-import {
-  FinancialReauthenticationForm,
-  type FinancialReauthenticationHandle,
-} from "./FinancialReauthenticationForm";
+import { FinancialReauthenticationForm } from "./FinancialReauthenticationForm";
 import type { FinancialReauthenticationGuard } from "./financialReauthenticationClient";
 import { BankAccountFields } from "./ReceivingSteps";
 import {
@@ -150,11 +147,11 @@ export function ReceivingBankAccount({
   // What the last send carried, and the destination version before it, to
   // check an unknown outcome again.
   const [lastSent, setLastSent] = useState<Sent | null>(null);
-  // "Confirmar troca" waits for the password proof and the holder's check
-  // of the new account in full.
-  const [proofReady, setProofReady] = useState(false);
+  // The holder's check of the new account in full; "Confirmar troca" with it
+  // unticked points to it instead of asking for the password.
   const [reviewChecked, setReviewChecked] = useState(false);
-  const authentication = useRef<FinancialReauthenticationHandle | null>(null);
+  const [reviewMissing, setReviewMissing] = useState(false);
+  const reviewBox = useRef<HTMLInputElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const section = useRef<HTMLElement | null>(null);
   const listeners = useRef(new Set<() => void>());
@@ -265,6 +262,7 @@ export function ReceivingBankAccount({
     setFieldErrors({});
     setPending(result);
     setReviewChecked(false);
+    setReviewMissing(false);
     setNotice(null);
     setStep("review");
   }
@@ -294,11 +292,9 @@ export function ReceivingBankAccount({
       // Still unknown: the notice keeps saying so.
     }
   }
-  async function confirm() {
+  async function confirm(consumeProof: () => string | null) {
     if (!pending || !reviewChecked) return;
-    const reauthenticationToken =
-      authentication.current?.consumeProof() ?? null;
-    setProofReady(false);
+    const reauthenticationToken = consumeProof();
     if (!reauthenticationToken) {
       setNotice({
         kind: "auth",
@@ -309,6 +305,7 @@ export function ReceivingBankAccount({
     setStep("sending");
     setNotice(null);
     setReviewChecked(false);
+    setReviewMissing(false);
     // Checked in full here: the first withdrawal to it does not ask again.
     // Only an account the API took (or may have taken) is remembered.
     const remember = () => {
@@ -581,54 +578,53 @@ export function ReceivingBankAccount({
               title="Confira a nova conta"
               letterAsZero
               confirmed={reviewChecked}
-              onConfirmedChange={setReviewChecked}
+              onConfirmedChange={(value) => {
+                setReviewChecked(value);
+                if (value) setReviewMissing(false);
+              }}
               disabled={busy}
+              error={
+                reviewMissing
+                  ? bankAccountCopy.reviewNeeded("trocar a conta")
+                  : null
+              }
+              checkboxRef={reviewBox}
             />
-            {/* The proof is spent once sent: the form would only say it is invalid now. */}
-            {step === "review" && (
-              <FinancialReauthenticationForm
-                siteId={siteId}
-                access={access}
-                sessionEpoch={sessionEpoch}
-                action="CONFIGURE_RECEIVING"
-                guard={guard}
-                request={request as never}
-                now={now}
-                hint="A troca só é enviada à Pagar.me depois da senha."
-                collapseWhenVerified
-                onVerifiedChange={setProofReady}
-                ref={authentication}
-              />
-            )}
             {busy && (
               <p role="status" className="sr-only">
                 Trocando a conta…
               </p>
             )}
-            {!busy && (!proofReady || !reviewChecked) && (
-              <p
-                id={`${id}-proof-needed`}
-                className="m-0 text-sm text-admin-text-secondary"
-              >
-                {!proofReady
-                  ? "Confirme a senha acima para liberar a troca."
-                  : bankAccountCopy.reviewNeeded("liberar a troca")}
-              </p>
-            )}
             <div className="flex flex-wrap gap-3">
-              <AdminButton
-                type="button"
-                tone="primary"
-                disabled={busy || !proofReady || !reviewChecked}
-                aria-describedby={
-                  !busy && (!proofReady || !reviewChecked)
-                    ? `${id}-proof-needed`
-                    : undefined
-                }
-                onClick={() => void confirm()}
-              >
-                {busy ? "Trocando a conta…" : "Confirmar troca"}
-              </AdminButton>
+              {/* The proof is spent once sent: the dialog only opens to review. */}
+              {step === "review" ? (
+                <FinancialReauthenticationForm
+                  siteId={siteId}
+                  access={access}
+                  sessionEpoch={sessionEpoch}
+                  action="CONFIGURE_RECEIVING"
+                  guard={guard}
+                  request={request as never}
+                  now={now}
+                  label="Confirmar troca"
+                  summary={
+                    <p className="m-0">
+                      {`A conta de recebimento passa a ser ${bankAccountSummary(pending.account)}.`}
+                    </p>
+                  }
+                  beforeOpen={() => {
+                    if (reviewChecked) return true;
+                    setReviewMissing(true);
+                    reviewBox.current?.focus();
+                    return false;
+                  }}
+                  onVerified={confirm}
+                />
+              ) : (
+                <AdminButton type="button" tone="primary" disabled>
+                  Trocando a conta…
+                </AdminButton>
+              )}
               <AdminButton
                 type="button"
                 tone="secondary"
@@ -636,6 +632,7 @@ export function ReceivingBankAccount({
                 onClick={() => {
                   setNotice(null);
                   setReviewChecked(false);
+                  setReviewMissing(false);
                   setStep("form");
                   notify();
                 }}

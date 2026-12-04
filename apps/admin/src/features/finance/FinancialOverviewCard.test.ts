@@ -191,7 +191,7 @@ describe("financial overview card", () => {
     expect(html).not.toMatch(/Disponível para saque<\/dt>/);
   });
 
-  it("shows the net Pagar.me has not released yet when the current balance is zero", () => {
+  it("shows the net under review when the current balance is zero", () => {
     const html = render({
       overview: {
         ...overview,
@@ -206,9 +206,11 @@ describe("financial overview card", () => {
       },
     });
     expect(html).toContain("Total acompanhado: R$\u00a0488,28");
-    expect(html).toContain("Ainda não liberado pela Pagar.me");
+    // Not reported as available nor as released later: under review.
+    expect(html).toContain("Em conferência");
+    expect(html).not.toContain("Ainda não liberado pela Pagar.me");
     expect(html).toContain("R$\u00a0450,00");
-    expect(html).toContain("bg-admin-success/40");
+    expect(html).toContain("bg-admin-text-secondary/30");
   });
 
   it("shows what is still to be released once, as an amount with no date", () => {

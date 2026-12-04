@@ -61,12 +61,14 @@ export const segmentColors: Record<FinancialFlowSegmentId, string> = {
   awaiting: "bg-admin-pending/50",
   fees: "bg-admin-border-strong",
   withdrawn: "bg-admin-text",
+  // Lost to a refused transfer, apart from refunds.
+  keptFee: "bg-admin-danger/50",
   pending: "bg-admin-pending",
   refunded: "bg-admin-danger",
   available: "bg-admin-success",
   // Never shown together with "unconfirmed": both are the couple's money
   // that cannot be withdrawn yet.
-  providerPending: "bg-admin-success/40",
+  providerPending: "bg-admin-text-secondary/30",
   unconfirmed: "bg-admin-success/40",
 };
 

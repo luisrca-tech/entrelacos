@@ -1249,12 +1249,12 @@ describe("receiving holder designation by a site administrator", () => {
       }),
     );
   }
-  it("shows the designation form with a password confirmation to an administrator who can designate", () => {
+  it("shows the designation form to an administrator who can designate, the password left to its dialog", () => {
     const html = view({ designateGuard });
     expect(html).toContain("Designar titular");
     expect(html).toContain("Rafael");
     expect(html).toContain("rafael@example.test");
-    expect(html).toContain("Confirme sua senha");
+    expect(html).not.toContain('name="password"');
     expect(html).not.toContain("ainda não foi designado");
   });
   it("shows only the notice to someone who cannot designate", () => {
