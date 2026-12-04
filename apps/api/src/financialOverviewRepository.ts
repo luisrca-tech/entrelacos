@@ -1184,8 +1184,7 @@ function aggregate(
     platformAdjustmentOwed > 2147483647n ||
     platformAdjustmentFunded > 2147483647n ||
     cardAwaitingRelease > 2147483647n ||
-    unsentWithdrawals > 2147483647n ||
-    keptWithdrawalFees > sums.withdrawnCents
+    unsentWithdrawals > 2147483647n
   )
     return unavailable();
   const releaseSummary = nextReleaseSummary(pendingReleases);

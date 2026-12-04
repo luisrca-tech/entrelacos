@@ -53,6 +53,21 @@ describe("financial flow", () => {
       financialFlow({ ...overview, withdrawnCents: 367 }).totalCents,
     );
   });
+  it("keeps a transferred withdrawal and its fee in Já sacado beside a kept fee", () => {
+    const flow = financialFlow({
+      ...overview,
+      withdrawnCents: 3_367,
+      keptWithdrawalFeeCents: 367,
+    });
+    expect(
+      flow.segments
+        .filter(({ id }) => id === "withdrawn" || id === "keptFee")
+        .map(({ id, cents }) => [id, cents]),
+    ).toEqual([
+      ["withdrawn", 3_000],
+      ["keptFee", 367],
+    ]);
+  });
   it("adds pending withdrawals and refunds only when they exist", () => {
     const flow = financialFlow({
       ...overview,

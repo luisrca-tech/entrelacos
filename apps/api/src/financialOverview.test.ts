@@ -327,6 +327,23 @@ describe("stored financial overview projection", () => {
     expect(getBalance).toHaveBeenCalledExactlyOnceWith(binding);
   });
 
+  it("publishes the fee kept on a failed withdrawal as part of what was debited", async () => {
+    const { input, snapshot } = fixture();
+    snapshot.totals = { ...totals, keptWithdrawalFeeCents: 367 };
+    const result = await loadFinancialOverview(input);
+    expect(result).toMatchObject({
+      withdrawnCents: 2_000,
+      keptWithdrawalFeeCents: 367,
+    });
+    expect(financialOverviewSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("refuses a kept withdrawal fee above what was debited", async () => {
+    const { input, snapshot } = fixture();
+    snapshot.totals = { ...totals, keptWithdrawalFeeCents: 2_001 };
+    await expect(loadFinancialOverview(input)).rejects.toThrow();
+  });
+
   it("keeps explicitly stored zero totals and actual zero provider balance known", async () => {
     const { input, snapshot, getBalance } = fixture();
     snapshot.totals = {
