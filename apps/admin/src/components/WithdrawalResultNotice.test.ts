@@ -6,7 +6,7 @@ import {
 } from "./WithdrawalResultNotice";
 
 describe("withdrawal result copy", () => {
-  const amounts = { amountCents: 1997, feeCents: 367, netCents: 1630 };
+  const amounts = { feeCents: 367, netCents: 1630 };
 
   it("tells the couple an unconfirmed result is being checked on our side", () => {
     expect(withdrawalResultCopy({ state: "UNKNOWN", ...amounts })).toEqual({
@@ -31,8 +31,7 @@ describe("withdrawal result copy", () => {
     for (const state of ["FAILED", "CANCELLED"] as const)
       expect(withdrawalResultCopy({ state, ...amounts })).toEqual({
         summary: null,
-        detail:
-          "Ainda não sabemos quanto voltou para o saldo disponível; vamos confirmar com a Pagar.me.",
+        detail: "Confira no saldo disponível o valor que voltou.",
         editBankAccount: false,
       });
   });
@@ -46,7 +45,7 @@ describe("withdrawal result copy", () => {
         ...amounts,
       })?.detail,
     ).toBe(
-      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a016,30 para o saldo disponível. A tarifa de R$\u00a03,67 não é devolvida pelo banco. Depois de corrigir, solicite de novo.",
+      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a016,30 para o saldo disponível. A tarifa de R$\u00a03,67 do saque não é devolvida. Depois de corrigir, solicite de novo.",
     );
   });
 
@@ -55,7 +54,6 @@ describe("withdrawal result copy", () => {
       withdrawalResultCopy({
         state: "FAILED",
         failureReason: "BANK_REJECTED",
-        amountCents: 1630,
         feeCents: 0,
         netCents: 1630,
       })?.detail,
@@ -73,7 +71,7 @@ describe("withdrawal result copy", () => {
       });
       expect(copy?.summary).toMatch(/\.$/);
       expect(copy?.detail).toMatch(
-        /^(Precisa de ajuste|Problema do nosso lado|Não houve problema|Não conseguimos identificar).*(saldo disponível|seu saldo|com a Pagar\.me|pelo banco)\.( .+\.)?$/,
+        /^(Precisa de ajuste|Problema do nosso lado|Não houve problema|Não conseguimos identificar).*(saldo disponível|seu saldo|que voltou|não é devolvida)\.( .+\.)?$/,
       );
       expect(copy?.detail).not.toContain("O valor voltou");
       expect(copy?.editBankAccount).toBe(

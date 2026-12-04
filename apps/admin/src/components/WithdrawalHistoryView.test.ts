@@ -150,7 +150,7 @@ describe("withdrawal history view", () => {
       "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
     );
     expect(html).toContain(
-      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 não é devolvida pelo banco. Depois de corrigir, solicite de novo.",
+      "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida. Depois de corrigir, solicite de novo.",
     );
     expect(html).toContain(bankAccountLink);
     expect(html).toContain("Corrigir conta bancária</a>");
@@ -184,13 +184,13 @@ describe("withdrawal history view", () => {
       "FAILED",
       "PROVIDER_FAILED",
       "A Pagar.me não concluiu a transferência.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Ainda não sabemos quanto voltou para o saldo disponível; vamos confirmar com a Pagar.me.",
+      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
     ],
     [
       "CANCELLED",
       "PROVIDER_CANCELLED",
       "A transferência foi cancelada.",
-      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Ainda não sabemos quanto voltou para o saldo disponível; vamos confirmar com a Pagar.me.",
+      "Problema do nosso lado ou da Pagar.me, não nos seus dados — vamos verificar. Confira no saldo disponível o valor que voltou.",
     ],
     [
       "FAILED",
@@ -222,7 +222,7 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("O banco recusou a transferência.");
     expect(html).toContain(
-      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 não é devolvida pelo banco.",
+      "Não conseguimos identificar o motivo informado pelo banco; vamos verificar com a Pagar.me. Voltaram R$\u00a098,00 para o saldo disponível. A tarifa de R$\u00a02,00 do saque não é devolvida.",
     );
     expect(html).not.toContain("não nos seus dados");
   });
@@ -272,9 +272,7 @@ describe("withdrawal history view", () => {
 
     expect(html).toContain("Não concluído");
     expect(html).not.toContain("Falha informada");
-    expect(html).toContain(
-      "Ainda não sabemos quanto voltou para o saldo disponível; vamos confirmar com a Pagar.me.",
-    );
+    expect(html).toContain("Confira no saldo disponível o valor que voltou.");
     expect(html).not.toContain("O valor voltou");
     expect(html).not.toContain("recusou");
     expect(html).not.toContain("vamos verificar");

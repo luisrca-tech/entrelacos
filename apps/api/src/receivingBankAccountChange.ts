@@ -476,7 +476,8 @@ export function createReceivingBankAccountChangeService(
         state.operatorUserId !== actor.userId
       )
         throw new ReceivingBankAccountChangeError(403, "RECIPIENT_REQUIRED");
-      const profile = await readProfile(state);
+      // Paid out before: nothing to confirm, so the full account stays unread.
+      const profile = destination.paidOut ? null : await readProfile(state);
       const bank =
         profile?.recipient.bankAccount?.id === destination.bankReference
           ? profile.bankAccount

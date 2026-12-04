@@ -4166,7 +4166,7 @@ describe("actual React withdrawal DOM", () => {
         "O banco recusou a transferência: a agência ou a conta de destino está incorreta.",
       );
       expect(status?.textContent).toContain(
-        "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a097,50 para o saldo disponível. A tarifa de R$\u00a02,50 não é devolvida pelo banco. Depois de corrigir, solicite de novo.",
+        "Precisa de ajuste nos seus dados bancários. Voltaram R$\u00a097,50 para o saldo disponível. A tarifa de R$\u00a02,50 do saque não é devolvida. Depois de corrigir, solicite de novo.",
       );
       expect(status?.textContent).not.toContain("O valor voltou");
       expect(status?.textContent).toContain("Corrigir conta bancária");
@@ -4287,15 +4287,14 @@ describe("actual React withdrawal DOM", () => {
         "00:58",
       );
       await act(async () => vi.advanceTimersByTimeAsync(58000));
-      expect(second.node.querySelector('[role="timer"]')?.textContent).toBe(
-        "00:00",
-      );
+      // An expired preview shows no countdown next to its expiry notice.
+      expect(second.node.querySelector('[role="timer"]')).toBeNull();
       expect(
         second.node.querySelector(".text-admin-danger-text")?.textContent,
       ).toContain("Prévia expirada");
       expect(
         [...second.node.querySelectorAll("button")].find(
-          (button) => button.textContent === "Encerrar e consultar nova prévia",
+          (button) => button.textContent === "Encerrar prévia expirada",
         )?.disabled,
       ).toBe(false);
       expect(f.request.mock.calls.every(([, options]) => !options)).toBe(true);
@@ -4355,12 +4354,13 @@ describe("actual React withdrawal DOM", () => {
       await vi.advanceTimersByTimeAsync(60000);
     });
     expect(node.textContent).toContain("Prévia expirada");
-    const confirm = required(
-      [...node.querySelectorAll("button")].find(
+    // Nothing left to confirm: no terms checkbox and no dead confirm button.
+    expect(
+      [...node.querySelectorAll("button")].some(
         (value) => value.textContent === "Confirmar solicitação de saque",
       ),
-    );
-    expect(confirm.disabled).toBe(true);
+    ).toBe(false);
+    expect(node.textContent).not.toContain("Confirmo os termos originais");
     expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(
       [...node.querySelectorAll("button")].some(
@@ -4399,7 +4399,7 @@ describe("actual React withdrawal DOM", () => {
         expect(text).toContain("8 números e o dígito");
         expect(text).toContain("TITULAR FICTICIO");
         expect(text).toContain(
-          "Se algum dado estiver errado, o banco devolve o valor, mas a tarifa de R$\u00a02,50 não é devolvida.",
+          "Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de R$\u00a02,50 do saque não é devolvida.",
         );
         await act(async () =>
           checkbox(node, "Confirmo os termos originais").click(),
@@ -4506,11 +4506,11 @@ describe("actual React withdrawal DOM", () => {
       expect(node.textContent).not.toContain("Taxa máxima");
       expect(node.textContent).not.toContain("Banco **** 1234");
       expect(node.textContent).toContain(
-        "Os valores desta prévia não valem mais.",
+        "Prévia expirada: os valores não valem mais. Encerre-a para consultar uma nova prévia.",
       );
       expect(
         [...node.querySelectorAll("button")].some(
-          (button) => button.textContent === "Encerrar e consultar nova prévia",
+          (button) => button.textContent === "Encerrar prévia expirada",
         ),
       ).toBe(true);
     } finally {
@@ -4561,7 +4561,7 @@ describe("actual React withdrawal DOM", () => {
     await act(async () => {
       required(
         [...node.querySelectorAll("button")].find(
-          (value) => value.textContent === "Encerrar e consultar nova prévia",
+          (value) => value.textContent === "Encerrar prévia expirada",
         ),
       ).click();
     });
@@ -6411,6 +6411,7 @@ describe("withdrawal confirmation refused before any reservation", () => {
     "PROVIDER_BALANCE_UNAVAILABLE",
     "FINANCIAL_EVENTS_UNRESOLVED",
     "PREVIEW_EXPIRED",
+    "DESTINATION_CONFIRMATION_REQUIRED",
   ])(
     "treats a 409 %s as a definitive failure that keeps the marker",
     async (code) => {

@@ -21,6 +21,7 @@ vi.mock("./siteAccess", () => ({ resolveSiteAccess: mocks.resolveSiteAccess }));
 import { createFinanceHttpRouter } from "./financeHttp";
 import { FinancialAuthorizationError } from "./financialAuthorization";
 import { createFinancialReauthentication } from "./financialReauthentication";
+import { ReceivingBankAccountChangeError } from "./receivingBankAccountChange";
 import {
   createWithdrawalReservationService,
   hashWithdrawalConsentSnapshot,
@@ -460,6 +461,25 @@ describe("finance HTTP disabled boundary", () => {
       expect(response.status).toBe(503);
       expect(await response.text()).not.toContain("12345678");
     });
+    it.each([
+      [403, "RECIPIENT_REQUIRED"],
+      [409, "RECEIVING_ACCOUNT_REQUIRED"],
+    ] as const)(
+      "answers %i %s from the destination reader",
+      async (status, code) => {
+        const v = discoveryFixture();
+        const response = await createFinanceHttpRouter({
+          ...v.options,
+          withdrawalDestination: {
+            read: async () => {
+              throw new ReceivingBankAccountChangeError(status, code);
+            },
+          },
+        }).request(request(`${withdrawalsPath}/destination`));
+        expect(response.status).toBe(status);
+        expect((await response.json()).code).toBe(code);
+      },
+    );
     it("keeps the destination unavailable without its reader", async () => {
       const v = discoveryFixture();
       const response = await createFinanceHttpRouter(v.options).request(

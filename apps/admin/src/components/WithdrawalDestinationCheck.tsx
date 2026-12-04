@@ -23,7 +23,7 @@ export const withdrawalDestinationCopy = {
   intro:
     "O banco só confere a conta depois do envio. Compare cada número com o app do banco.",
   feeWarning: (feeCents: number) =>
-    `Se algum dado estiver errado, o banco devolve o valor, mas a tarifa de ${money.format(feeCents / 100)} não é devolvida.`,
+    `Se algum dado estiver errado, o valor volta para o saldo disponível, mas a tarifa de ${money.format(feeCents / 100)} do saque não é devolvida.`,
   confirm: "Conferi banco, agência, conta, dígito e titular no app do banco.",
   changed:
     "A conta de destino mudou depois desta prévia. Encerre a solicitação e consulte uma nova prévia.",

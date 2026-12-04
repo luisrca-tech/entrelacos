@@ -31,6 +31,7 @@ import {
   type FinancialReauthentication,
   FinancialReauthenticationError,
 } from "./financialReauthentication";
+import { ReceivingBankAccountChangeError } from "./receivingBankAccountChange";
 import { ReceivingReadinessServiceError } from "./receivingReadiness";
 import { resolveSiteAccess } from "./siteAccess";
 import {
@@ -409,8 +410,21 @@ export function createFinanceHttpRouter(options: FinanceHttpOptions) {
     const reader = options.withdrawalDestination;
     if (!reader || !readSession) return providerUnavailable();
     const actor = context.get("financialActor");
+    let destination: unknown;
+    try {
+      destination = await reader.read(actor);
+    } catch (error) {
+      // Not the receiving holder, or no payout account yet: say which.
+      if (
+        error instanceof ReceivingBankAccountChangeError &&
+        ((error.status === 403 && error.code === "RECIPIENT_REQUIRED") ||
+          (error.status === 409 && error.code === "RECEIVING_ACCOUNT_REQUIRED"))
+      )
+        return problem(error.status, error.code, "Payout account unavailable");
+      throw error;
+    }
     const result = withdrawalDestinationResponseSchema.safeParse({
-      destination: await reader.read(actor),
+      destination,
     });
     if (!result.success || result.data.destination.siteId !== actor.siteId)
       return problem(

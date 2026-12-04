@@ -784,7 +784,7 @@ describe("payout destination for the withdrawal confirmation", () => {
     });
   });
 
-  it("asks nothing once a withdrawal to this account version completed", async () => {
+  it("asks nothing and reads nothing from Pagar.me once this version was paid out", async () => {
     const repo = repository(
       state({
         destination: {
@@ -795,10 +795,12 @@ describe("payout destination for the withdrawal confirmation", () => {
         },
       }),
     );
-    const { value } = service(repo);
-    expect(
-      (await value.readPayoutDestination(actor)).confirmationRequired,
-    ).toBe(false);
+    const { value, getRecipient } = service(repo);
+    expect(await value.readPayoutDestination(actor)).toMatchObject({
+      confirmationRequired: false,
+      account: null,
+    });
+    expect(getRecipient).not.toHaveBeenCalled();
   });
 
   it("refuses anyone but the receiving holder before reading Pagar.me", async () => {

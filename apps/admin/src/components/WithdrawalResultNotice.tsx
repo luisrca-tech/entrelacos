@@ -43,16 +43,19 @@ const bankRefused = new Set<WithdrawalFailureReason>([
   "DESTINATION_HOLDER_MISMATCH",
   "BANK_REJECTED",
 ]);
-/** The reversed net and the fee not refunded, from the withdrawal's terms. */
+/**
+ * The reversed net and the fee not refunded, from the withdrawal's terms:
+ * Pagar.me transfers the gross minus its fixed fee, so both are exact.
+ */
 function reversed(withdrawal: Pick<WithdrawalIntent, "feeCents" | "netCents">) {
   const back = `Voltaram ${money.format(withdrawal.netCents / 100)} para o saldo disponível.`;
   return withdrawal.feeCents > 0
-    ? `${back} A tarifa de ${money.format(withdrawal.feeCents / 100)} não é devolvida pelo banco.`
+    ? `${back} A tarifa de ${money.format(withdrawal.feeCents / 100)} do saque não é devolvida.`
     : back;
 }
-// Without a bank answer we do not know what came back: say only that.
-const balanceUnknown =
-  "Ainda não sabemos quanto voltou para o saldo disponível; vamos confirmar com a Pagar.me.";
+// Without a bank refusal we do not know whether the fee was kept: the
+// available balance, read from the provider, shows what came back.
+const balanceUnknown = "Confira no saldo disponível o valor que voltou.";
 const nothingDebited = "Nada foi debitado do seu saldo.";
 // Neutral on purpose: the result may still be any outcome, and older rows
 // came from a previous provider.
@@ -91,7 +94,7 @@ export interface WithdrawalResultCopy {
 export function withdrawalResultCopy(
   withdrawal: Pick<
     WithdrawalIntent,
-    "state" | "failureReason" | "amountCents" | "feeCents" | "netCents"
+    "state" | "failureReason" | "feeCents" | "netCents"
   >,
 ): WithdrawalResultCopy | null {
   if (withdrawal.state === "UNKNOWN")

@@ -94,6 +94,7 @@ const withdrawalRefusals = [
   "PROVIDER_BALANCE_UNAVAILABLE",
   "FINANCIAL_EVENTS_UNRESOLVED",
   "PREVIEW_EXPIRED",
+  "DESTINATION_CONFIRMATION_REQUIRED",
 ] as const;
 type WithdrawalRefusal = (typeof withdrawalRefusals)[number];
 function withdrawalRefusal(cause: unknown): WithdrawalRefusal | null {
@@ -138,6 +139,8 @@ function isConsistencyFailure(cause: unknown) {
   );
 }
 function refusalText(refusal: WithdrawalRefusal) {
+  if (refusal === "DESTINATION_CONFIRMATION_REQUIRED")
+    return `${withdrawalErrors[refusal]} Nada foi reservado.`;
   return refusal === "PREVIEW_EXPIRED"
     ? `${withdrawalErrors[refusal]} Nada foi reservado.`
     : `${withdrawalErrors[refusal]} Nada foi reservado. Encerre a solicitação sem reserva para consultar uma nova prévia com outro valor.`;
@@ -2399,7 +2402,7 @@ function WithdrawalActions({
       : `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`;
   return (
     <div className="grid min-w-0 gap-3">
-      {countdown !== null && (
+      {countdown !== null && !expired && (
         <p className="m-0 text-[13px] text-admin-text-secondary">
           Prévia válida por{" "}
           <span
@@ -2418,7 +2421,8 @@ function WithdrawalActions({
           role="status"
           className="m-0 text-sm font-semibold text-admin-danger-text"
         >
-          Prévia expirada. Os valores desta prévia não valem mais.
+          Prévia expirada: os valores não valem mais. Encerre-a para consultar
+          uma nova prévia.
         </p>
       )}
       {request.state === "EXISTING" && (
@@ -2439,80 +2443,85 @@ function WithdrawalActions({
           now={ports?.now}
         />
       )}
-      <form
-        className="grid min-w-0 gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (
-            !event.currentTarget.reportValidity() ||
-            !confirmed ||
-            expired ||
-            (action === "CONFIRM_NEW" && !destinationGate.ready)
-          )
-            return;
-          setConfirmed(false);
-          void controller.act(
-            action,
-            () => proof.current?.consumeProof() ?? null,
-            confirmed,
-            action === "CONFIRM_NEW"
-              ? destinationGate.confirmedDestinationVersion
-              : undefined,
-          );
-        }}
-      >
-        {request.state === "OPEN" && !expired && (
-          <WithdrawalDestinationCheck
-            siteId={scope.siteId}
-            destinationVersion={request.preview.destinationVersion}
-            feeCents={request.preview.feeCents}
-            request={ports?.request}
-            disabled={state.busy}
-            onChange={setDestinationGate}
-          />
-        )}
-        <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
-          <input
-            type="checkbox"
-            required
-            aria-required="true"
-            checked={confirmed}
-            disabled={expired || state.busy}
-            onChange={(event) => setConfirmed(event.target.checked)}
-            className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
-          />
-          Confirmo os termos originais exibidos desta solicitação.
-        </label>
-        <button
-          type="submit"
-          className={receivingPrimaryAction}
-          disabled={
-            !confirmed ||
-            state.busy ||
-            expired ||
-            request.state === "UNRESOLVED" ||
-            (action === "CONFIRM_NEW" && !destinationGate.ready)
-          }
+      {/* An expired preview has nothing left to confirm: only closing it. */}
+      {!expired && (
+        <form
+          className="grid min-w-0 gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (
+              !event.currentTarget.reportValidity() ||
+              !confirmed ||
+              expired ||
+              (action === "CONFIRM_NEW" && !destinationGate.ready)
+            )
+              return;
+            setConfirmed(false);
+            void controller.act(
+              action,
+              () => proof.current?.consumeProof() ?? null,
+              confirmed,
+              action === "CONFIRM_NEW"
+                ? destinationGate.confirmedDestinationVersion
+                : undefined,
+            );
+          }}
         >
-          {state.busy
-            ? "Processando…"
-            : action === "CONFIRM_NEW"
-              ? "Confirmar solicitação de saque"
-              : "Retomar saque"}
-        </button>
-      </form>
+          {request.state === "OPEN" && !expired && (
+            <WithdrawalDestinationCheck
+              // Another account version needs a new read and a new check.
+              key={request.preview.destinationVersion}
+              siteId={scope.siteId}
+              destinationVersion={request.preview.destinationVersion}
+              feeCents={request.preview.feeCents}
+              request={ports?.request}
+              disabled={state.busy}
+              onChange={setDestinationGate}
+            />
+          )}
+          <label className="flex max-w-[420px] cursor-pointer items-start gap-2.5 text-sm leading-[1.5] text-admin-text">
+            <input
+              type="checkbox"
+              required
+              aria-required="true"
+              checked={confirmed}
+              disabled={expired || state.busy}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              className="mt-0.5 size-[18px] shrink-0 accent-admin-accent"
+            />
+            Confirmo os termos originais exibidos desta solicitação.
+          </label>
+          <button
+            type="submit"
+            className={receivingPrimaryAction}
+            disabled={
+              !confirmed ||
+              state.busy ||
+              expired ||
+              request.state === "UNRESOLVED" ||
+              (action === "CONFIRM_NEW" && !destinationGate.ready)
+            }
+          >
+            {state.busy
+              ? "Processando…"
+              : action === "CONFIRM_NEW"
+                ? "Confirmar solicitação de saque"
+                : "Retomar saque"}
+          </button>
+        </form>
+      )}
       {request.state === "OPEN" && (
         <div>
           <button
             type="button"
-            className={readyLinkButton}
+            className={expired ? receivingPrimaryAction : readyLinkButton}
             disabled={state.busy}
             onClick={() => void controller.act("SEAL", () => null, false)}
           >
             {state.busy
               ? "Encerrando…"
               : expired
-                ? "Encerrar e consultar nova prévia"
+                ? "Encerrar prévia expirada"
                 : "Encerrar solicitação"}
           </button>
         </div>
