@@ -41,7 +41,7 @@ function inFlightWithdrawal(siteId: string, mode: "sandbox" | "live") {
   return sql`(EXISTS(SELECT 1 FROM withdrawal_intent w WHERE w.site_id=${siteId} AND w.environment=${mode} AND (w.reservation_state='HELD' OR w.state IN ('REQUESTED','AWAITING_AUTHORIZATION','PROCESSING','UNKNOWN')))
     OR EXISTS(SELECT 1 FROM financial_operation o WHERE o.site_id=${siteId} AND o.environment=${mode} AND o.kind='WITHDRAWAL' AND o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED'))
     OR EXISTS(SELECT 1 FROM withdrawal_request r WHERE r.site_id=${siteId} AND r.environment=${mode} AND r.state='OPEN' AND r.expires_at > clock_timestamp())
-    OR EXISTS(SELECT 1 FROM financial_operator_alert al WHERE al.site_id=${siteId} AND al.environment=${mode} AND al.kind='WITHDRAWAL_UNRESOLVED' AND al.resolved_at IS NULL AND al.payment_reference NOT LIKE ${`${LEDGER_BALANCE_GAP_ALERT_PREFIX}%`}))`;
+    OR EXISTS(SELECT 1 FROM financial_operator_alert al WHERE al.site_id=${siteId} AND al.environment=${mode} AND al.kind='WITHDRAWAL_UNRESOLVED' AND al.resolved_at IS NULL AND (al.payment_reference IS NULL OR al.payment_reference NOT LIKE ${`${LEDGER_BALANCE_GAP_ALERT_PREFIX}%`})))`;
 }
 
 /**

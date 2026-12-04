@@ -979,7 +979,6 @@ export function createWithdrawalComposition(
       providerBalance: { getBalance: readBalance },
       now,
       freshnessMs: balanceFreshnessMs,
-      // One open alert per site account; a repeat finds it open.
       // One open alert per site account; a closed gap resolves it.
       reportBalanceGap: async (scope, gap) => {
         const alert = ledgerBalanceGapAlert(scope, gap ?? undefined);
