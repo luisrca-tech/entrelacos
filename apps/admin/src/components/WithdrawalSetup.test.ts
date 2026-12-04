@@ -36,6 +36,7 @@ import { ApiError, apiRequest } from "../lib/apiClient";
 import { createPanelActorOwner } from "./panelActor";
 import {
   createWithdrawalSetupController,
+  MAX_SERVER_CLOCK_LEAD_MS,
   WithdrawalSetup,
 } from "./WithdrawalSetup";
 import type { WithdrawalTransport } from "./withdrawalClient";
@@ -1239,7 +1240,7 @@ async function withdrawalHttpBridge(
 describe("withdrawal setup mounted consumer through actual private HTTP", {
   timeout: 20_000,
 }, () => {
-  it("waits once for a real SQL context ahead of the browser without repeating its read", async () => {
+  it("installs a real SQL context ahead of the browser at once without repeating its read", async () => {
     let sqlAheadMs = 0;
     const f = await withdrawalHttpBridge({
       sqlNow: () => new Date(Date.now() + sqlAheadMs),
@@ -1254,17 +1255,14 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
     );
     await f.settle();
     const calls = f.request.mock.calls.length;
-    expect(f.node.querySelector("#withdrawal-amount")).toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(499));
-    expect(f.node.querySelector("#withdrawal-amount")).toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(f.node.querySelector("#withdrawal-amount")).not.toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(f.request).toHaveBeenCalledTimes(calls);
     expect(f.tables.withdrawal_request).toHaveLength(0);
     expect(f.tables.withdrawal_intent).toHaveLength(0);
     expect(f.tables.financial_ledger_entry).toHaveLength(0);
   });
-  it("installs one successful preview after the browser reaches the unchanged SQL observation instant", async () => {
+  it("installs one successful preview observed ahead of the browser at once", async () => {
     let sqlAheadMs = 0;
     const success = vi.spyOn(toast, "success");
     const f = await withdrawalHttpBridge({
@@ -1285,17 +1283,12 @@ describe("withdrawal setup mounted consumer through actual private HTTP", {
       state: "OPEN",
     });
     const calls = f.request.mock.calls.length;
-    expect(success).not.toHaveBeenCalled();
-    expect(f.node.textContent).not.toContain("Banco **** 1234");
-    await act(async () => vi.advanceTimersByTimeAsync(249));
-    expect(success).not.toHaveBeenCalled();
-    expect(f.node.textContent).not.toContain("Banco **** 1234");
-    await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(f.node.textContent).toContain("Banco **** 1234");
     expect(f.node.textContent).not.toContain("Resultado em verificação");
     expect(success).toHaveBeenCalledWith(
       "Prévia pronta. Confira o destino, os valores e a validade antes de confirmar.",
     );
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(f.request).toHaveBeenCalledTimes(calls);
     expect(f.tables.withdrawal_intent).toHaveLength(0);
     expect(f.tables.financial_operation).toHaveLength(0);
@@ -2249,10 +2242,12 @@ describe("withdrawal setup owned source lifecycle", () => {
           }
         : open();
     next.observedAt = new Date(start + aheadMs).toISOString();
+    // The command response stays in flight until the test releases it.
+    const gate = deferred<void>();
     const native = required(f.request.getMockImplementation());
     f.request.mockImplementation((path, options) =>
       path.endsWith(command === "seal" ? "/seal" : "/preview")
-        ? Promise.resolve({ request: structuredClone(next) })
+        ? gate.promise.then(() => ({ request: structuredClone(next) }))
         : native(path, options),
     );
     beforeCommand?.(f);
@@ -2263,10 +2258,18 @@ describe("withdrawal setup owned source lifecycle", () => {
           ? f.controller.resumePreview()
           : f.controller.preview("100");
     await vi.advanceTimersByTimeAsync(0);
-    return { ...f, next, work };
+    return {
+      ...f,
+      next,
+      work,
+      async release() {
+        gate.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      },
+    };
   }
   it.each(["preview", "resume", "seal"] as const)(
-    "waits once for a fixed %s response without changing its observation or repeating transport",
+    "installs a fixed %s response observed ahead within the tolerated lead without waiting or repeating transport",
     async (command) => {
       const success = vi.spyOn(toast, "success");
       const f = await futureCommand(command);
@@ -2276,10 +2279,8 @@ describe("withdrawal setup owned source lifecycle", () => {
         expect(f.controller.getState().busy).toBe(true);
         expect(f.controller.getState().uncertain).toBe(true);
         expect(success).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(249);
-        expect(f.controller.getState().busy).toBe(true);
         expect([...f.storage.data.values()]).toEqual(marker);
-        await vi.advanceTimersByTimeAsync(1);
+        await f.release();
         expect(await f.work).toBe(true);
         expect(f.controller.getState().request).toEqual(f.next);
         expect(f.controller.getState().uncertain).toBe(false);
@@ -2303,7 +2304,7 @@ describe("withdrawal setup owned source lifecycle", () => {
     "clock port",
     "transport port",
   ])(
-    "does not install a command response when %s changes during its wait",
+    "does not install a command response when %s changes while it is in flight",
     async (change) => {
       const success = vi.spyOn(toast, "success");
       const f = await futureCommand("preview");
@@ -2318,7 +2319,7 @@ describe("withdrawal setup owned source lifecycle", () => {
         if (change === "dispose") f.controller.dispose();
         if (change === "clock port") f.ports.now = () => Date.now();
         if (change === "transport port") f.ports.request = vi.fn();
-        await vi.advanceTimersByTimeAsync(250);
+        await f.release();
         expect(await f.work).toBe(false);
         expect(f.controller.getState().request).toBeNull();
         expect(success).not.toHaveBeenCalled();
@@ -2330,7 +2331,7 @@ describe("withdrawal setup owned source lifecycle", () => {
     },
   );
   it.each(["replaced", "removed", "unreadable"])(
-    "preserves a %s retained marker and rejects the response after waiting",
+    "preserves a %s retained marker and rejects the response that arrives after it",
     async (change) => {
       const success = vi.spyOn(toast, "success");
       const f = await futureCommand("preview");
@@ -2351,7 +2352,7 @@ describe("withdrawal setup owned source lifecycle", () => {
             throw new Error("Storage unavailable");
           });
         const marker = [...f.storage.data.values()];
-        await vi.advanceTimersByTimeAsync(250);
+        await f.release();
         expect(await f.work).toBe(false);
         expect(f.controller.getState().request).toBeNull();
         expect(f.controller.getState().status).toBe("storage_unavailable");
@@ -2363,83 +2364,65 @@ describe("withdrawal setup owned source lifecycle", () => {
       }
     },
   );
-  it.each([
-    "frozen",
-    "backward",
-    "overslept",
-    "monotonic frozen",
-    "monotonic backward",
-    "monotonic invalid",
-  ])(
-    "rejects a %s clock after waiting without accepting future authority",
-    async (scenario) => {
-      let wall = start;
-      let monotonic = 100;
-      if (scenario.startsWith("monotonic") || scenario === "overslept")
-        vi.spyOn(performance, "now").mockImplementation(() => monotonic);
-      const f = await futureCommand("preview", 250, () => wall);
-      try {
-        expect(f.controller.getState().busy).toBe(true);
-        const calls = f.request.mock.calls.length;
-        if (scenario === "backward") wall = start - 1;
-        if (scenario === "overslept") {
-          wall = start + 250;
-          monotonic += 1251;
-        }
-        if (scenario === "monotonic backward") {
-          wall = start + 250;
-          monotonic -= 1;
-        }
-        if (scenario === "monotonic frozen") wall = start + 250;
-        if (scenario === "monotonic invalid") {
-          wall = start + 250;
-          monotonic = Number.NaN;
-        }
-        await vi.advanceTimersByTimeAsync(250);
-        expect(await f.work).toBe(false);
-        expect(f.controller.getState().request).toBeNull();
-        expect(f.controller.guard.isCurrent()).toBe(false);
-        expect(f.request).toHaveBeenCalledTimes(calls);
-        expect(f.storage.data.size).toBe(1);
-      } finally {
-        f.cleanup();
-      }
-    },
-  );
-  it("rejects excessive command clock lead without scheduling a wait", async () => {
-    const f = await futureCommand("preview", 1001);
+  it("accepts a command response within the tolerated lead while the wall clock stands still", async () => {
+    const f = await futureCommand("preview", 250, () => start);
     try {
-      expect(await f.work).toBe(false);
-      expect(f.controller.getState().request).toBeNull();
-      expect(f.controller.getState().uncertain).toBe(true);
-      const calls = f.request.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(1250);
-      expect(f.controller.getState().request).toBeNull();
-      expect(f.request).toHaveBeenCalledTimes(calls);
-    } finally {
-      f.cleanup();
-    }
-  });
-  it("accepts the bounded maximum command clock lead only once the browser reaches it", async () => {
-    const f = await futureCommand("preview", 1000);
-    try {
-      expect(f.controller.getState().busy).toBe(true);
-      await vi.advanceTimersByTimeAsync(999);
-      expect(f.controller.getState().request).toBeNull();
-      await vi.advanceTimersByTimeAsync(1);
+      await f.release();
       expect(await f.work).toBe(true);
       expect(f.controller.getState().request).toEqual(f.next);
     } finally {
       f.cleanup();
     }
   });
-  it("keeps an OPEN that expires during its wait recoverable without authorizing confirmation", async () => {
+  it("rejects a command response once the wall clock moves backward", async () => {
+    let wall = start;
+    const f = await futureCommand("preview", 250, () => wall);
+    try {
+      expect(f.controller.getState().busy).toBe(true);
+      const calls = f.request.mock.calls.length;
+      wall = start - 1;
+      await f.release();
+      expect(await f.work).toBe(false);
+      expect(f.controller.getState().request).toBeNull();
+      expect(f.controller.guard.isCurrent()).toBe(false);
+      expect(f.request).toHaveBeenCalledTimes(calls);
+      expect(f.storage.data.size).toBe(1);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("rejects a command response beyond the tolerated clock lead", async () => {
+    const f = await futureCommand("preview", MAX_SERVER_CLOCK_LEAD_MS + 1);
+    try {
+      await f.release();
+      expect(await f.work).toBe(false);
+      expect(f.controller.getState().request).toBeNull();
+      expect(f.controller.getState().uncertain).toBe(true);
+      const calls = f.request.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(MAX_SERVER_CLOCK_LEAD_MS + 1);
+      expect(f.controller.getState().request).toBeNull();
+      expect(f.request).toHaveBeenCalledTimes(calls);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("accepts a command response exactly at the tolerated clock lead", async () => {
+    const f = await futureCommand("preview", MAX_SERVER_CLOCK_LEAD_MS);
+    try {
+      await f.release();
+      expect(await f.work).toBe(true);
+      expect(f.controller.getState().request).toEqual(f.next);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("keeps an OPEN that expires in flight recoverable without authorizing confirmation", async () => {
     let wall = start;
     const f = await futureCommand("preview", 250, () => wall);
     try {
       expect(f.controller.getState().busy).toBe(true);
       wall = start + 60000;
-      await vi.advanceTimersByTimeAsync(250);
+      await f.release();
       expect(await f.work).toBe(true);
       expect(f.controller.getState().request).toEqual(f.next);
       expect(f.controller.guard.isCurrent()).toBe(true);
@@ -2473,7 +2456,7 @@ describe("withdrawal setup owned source lifecycle", () => {
         afterRead = true;
         return value;
       });
-      await vi.advanceTimersByTimeAsync(250);
+      await f.release();
       expect(await f.work).toBe(false);
       expect(f.controller.getState().request).toBeNull();
       expect(f.storage.data.get(key)).toBe(replacement);
@@ -2508,23 +2491,15 @@ describe("withdrawal setup owned source lifecycle", () => {
             f.storage.data.set(key, expected);
           }
         };
-        if (aheadMs) {
-          let samples = 0;
-          vi.spyOn(performance, "now").mockImplementation(() => {
-            if (++samples === 2) queueMicrotask(mutate);
-            return Date.now() - start;
-          });
-        } else {
-          const native = required(f.request.getMockImplementation());
-          f.request.mockImplementation(async (path, options) => {
-            const response = await native(path, options);
-            if (options?.method === "POST") queueMicrotask(mutate);
-            return response;
-          });
-        }
+        const native = required(f.request.getMockImplementation());
+        f.request.mockImplementation(async (path, options) => {
+          const response = await native(path, options);
+          if (options?.method === "POST") queueMicrotask(mutate);
+          return response;
+        });
       });
       try {
-        await vi.advanceTimersByTimeAsync(aheadMs);
+        await f.release();
         expect(await f.work).toBe(false);
         expect(f.controller.getState().request?.state).not.toBe(
           command === "seal" ? "SEALED_NOT_CREATED" : "OPEN",
@@ -2559,7 +2534,7 @@ describe("withdrawal setup owned source lifecycle", () => {
           }
           return value;
         });
-        await vi.advanceTimersByTimeAsync(250);
+        await f.release();
         expect(await f.work).toBe(false);
         expect(f.controller.getState().request).toBeNull();
         expect(success).not.toHaveBeenCalled();
@@ -2646,7 +2621,9 @@ describe("withdrawal setup owned source lifecycle", () => {
           value.observationOrder.scopeRevision = "0";
         }
         if (scenario === "excessive future")
-          value.observedAt = new Date(start + 1001).toISOString();
+          value.observedAt = new Date(
+            start + MAX_SERVER_CLOCK_LEAD_MS + 1,
+          ).toISOString();
         return Promise.resolve({ request: value });
       });
       expect(await f.controller.resumePreview()).toBe(false);
@@ -3508,26 +3485,24 @@ describe("withdrawal setup owned source lifecycle", () => {
     expect(f.request.mock.calls.every(([, options]) => !options)).toBe(true);
     f.cleanup();
   });
-  it("waits for a bounded context observation before displaying the mounted withdrawal form", async () => {
+  it("displays the mounted withdrawal form at once for a context observed ahead within the tolerated lead", async () => {
     const f = await fixture({
       ...context(),
       observedAt: new Date(start + 500).toISOString(),
     });
     try {
       const { node } = await mount(f);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
       const calls = f.request.mock.calls.length;
-      expect(node.querySelector("#withdrawal-amount")).toBeNull();
-      await act(async () => vi.advanceTimersByTimeAsync(499));
-      expect(node.querySelector("#withdrawal-amount")).toBeNull();
-      await act(async () => vi.advanceTimersByTimeAsync(1));
       expect(node.querySelector("#withdrawal-amount")).not.toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
       expect(f.request).toHaveBeenCalledTimes(calls);
       expect(f.request.mock.calls.every(([, options]) => !options)).toBe(true);
     } finally {
       f.cleanup();
     }
   });
-  it("waits for context and exact request observations during consent revalidation", async () => {
+  it("revalidates consent with context and exact request observed ahead within the tolerated lead", async () => {
     const f = await fixture(openContext());
     try {
       await f.controller.refresh();
@@ -3538,30 +3513,29 @@ describe("withdrawal setup owned source lifecycle", () => {
         observedAt: new Date(start + 500).toISOString(),
       });
       f.setRequest(next);
-      const work = f.controller.guard.validate();
-      await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(500);
-      expect(f.controller.getState().request?.observedAt).not.toBe(
-        next.observedAt,
-      );
-      await vi.advanceTimersByTimeAsync(500);
-      expect(await work).toBe(true);
+      expect(await f.controller.guard.validate()).toBe(true);
       expect(f.controller.getState().request).toEqual(next);
       expect(f.request.mock.calls.every(([, options]) => !options)).toBe(true);
     } finally {
       f.cleanup();
     }
   });
-  it("discards a bounded context wait when its actor is revoked", async () => {
+  it("discards a context read in flight when its actor is revoked", async () => {
     const f = await fixture({
       ...context(),
       observedAt: new Date(start + 500).toISOString(),
+    });
+    const gate = deferred<void>();
+    const native = required(f.request.getMockImplementation());
+    f.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/context")) await gate.promise;
+      return native(path, options);
     });
     try {
       const work = f.controller.refresh();
       await vi.advanceTimersByTimeAsync(0);
       f.owner.invalidate(false);
-      await vi.advanceTimersByTimeAsync(500);
+      gate.resolve();
       await work;
       expect(f.controller.getState().status).toBe("denied");
       expect(f.controller.getState().context).toBeNull();
@@ -3569,7 +3543,7 @@ describe("withdrawal setup owned source lifecycle", () => {
       f.cleanup();
     }
   });
-  it("rejects a bounded observation when the wall clock does not advance", async () => {
+  it("accepts a context within the tolerated lead while the wall clock stands still", async () => {
     const f = await fixture(
       {
         ...context(),
@@ -3579,11 +3553,8 @@ describe("withdrawal setup owned source lifecycle", () => {
       () => start,
     );
     try {
-      const work = f.controller.refresh();
-      await vi.advanceTimersByTimeAsync(500);
-      await work;
-      expect(f.controller.getState().status).toBe("unavailable");
-      expect(f.controller.getState().context).toBeNull();
+      await f.controller.refresh();
+      expect(f.controller.getState().status).toBe("ready");
     } finally {
       f.cleanup();
     }
@@ -3591,7 +3562,7 @@ describe("withdrawal setup owned source lifecycle", () => {
   it("rejects an excessive future server observation instead of installing authority", async () => {
     const f = await fixture({
       ...context(),
-      observedAt: new Date(start + 1001).toISOString(),
+      observedAt: new Date(start + MAX_SERVER_CLOCK_LEAD_MS + 1).toISOString(),
     });
     await f.controller.refresh();
     expect(f.controller.getState().status).toBe("unavailable");
@@ -3601,12 +3572,12 @@ describe("withdrawal setup owned source lifecycle", () => {
     const error = vi.spyOn(toast, "error");
     const f = await fixture({
       ...context(),
-      observedAt: new Date(start + 1001).toISOString(),
+      observedAt: new Date(start + MAX_SERVER_CLOCK_LEAD_MS + 1).toISOString(),
     });
     try {
       const { node } = await mount(f);
       expect(error).toHaveBeenCalledWith(
-        "Não foi possível verificar a situação do saque. Consulte novamente.",
+        "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do computador estão corretas ou fale com o suporte.",
       );
       expect(node.querySelector("#withdrawal-amount")).toBeNull();
     } finally {
@@ -3691,9 +3662,14 @@ describe("withdrawal setup owned source lifecycle", () => {
   });
   it("strictly blocks unavailable/private context", async () => {
     const f = await fixture();
-    f.request.mockResolvedValueOnce({
-      context: { ...context(), bankReference: "private" },
-    });
+    // The refresh reads once more after a rejected response.
+    f.request
+      .mockResolvedValueOnce({
+        context: { ...context(), bankReference: "private" },
+      })
+      .mockResolvedValueOnce({
+        context: { ...context(), bankReference: "private" },
+      });
     await f.controller.refresh();
     expect(f.controller.getState().status).toBe("unavailable");
     expect(await f.controller.preview("100,00")).toBe(false);
@@ -6356,6 +6332,258 @@ describe("withdrawal confirmation refused before any reservation", () => {
         "Resultado em verificação. Consulte a situação.",
       );
       expect(node.textContent).not.toContain("Nada foi reservado");
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
+describe("withdrawal page while the browser clock lags the server", () => {
+  const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  // Every server instant moves forward; the browser clock stays at `start`.
+  function serverAhead<T>(value: T, lagMs: number): T {
+    return JSON.parse(JSON.stringify(value), (key, item) =>
+      typeof item !== "string"
+        ? item
+        : isoInstant.test(item)
+          ? new Date(Date.parse(item) + lagMs).toISOString()
+          : key === "recordUpdatedAtMicroseconds"
+            ? String(BigInt(item) + BigInt(lagMs) * 1000n)
+            : item,
+    ) as T;
+  }
+  const revision = "7";
+  function recoverable(id = "request-r") {
+    const value = existing(open(id));
+    return {
+      ...value,
+      scopeRevision: revision,
+      observationOrder: { ...value.observationOrder, scopeRevision: revision },
+      withdrawal: { ...value.withdrawal, id: `intent-${id}` },
+    };
+  }
+  function loadedContext(lagMs: number) {
+    return serverAhead(
+      { ...context(revision), recoverableRequests: [recoverable()] },
+      lagMs,
+    );
+  }
+  function contextReads(f: Awaited<ReturnType<typeof fixture>>) {
+    return f.request.mock.calls.filter(([path]) => path.endsWith("/context"))
+      .length;
+  }
+  const lags = [1000, 2000, 3000];
+
+  it.each(lags)(
+    "loads context and discovery without an error toast when the server is %sms ahead",
+    async (lagMs) => {
+      const error = vi.spyOn(toast, "error");
+      const f = await fixture(loadedContext(lagMs));
+      try {
+        await f.controller.refresh();
+        const state = f.controller.getState();
+        expect(state.status).toBe("ready");
+        expect(state.context?.observedAt).toBe(
+          new Date(start + lagMs).toISOString(),
+        );
+        expect(state.discovery.status).toBe("ready");
+        expect(state.discovery.requests.map((row) => row.requestId)).toEqual([
+          "request-r",
+        ]);
+        expect(error).not.toHaveBeenCalled();
+      } finally {
+        f.cleanup();
+      }
+    },
+  );
+  it.each(lags)(
+    "mounts the page without an error toast when the server is %sms ahead",
+    async (lagMs) => {
+      const error = vi.spyOn(toast, "error");
+      const f = await fixture(loadedContext(lagMs));
+      try {
+        const { node } = await mount(f);
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(error).not.toHaveBeenCalled();
+        expect(node.textContent).not.toContain("Consultando o saldo");
+        expect(node.textContent).not.toContain("Não foi possível");
+      } finally {
+        f.cleanup();
+      }
+    },
+  );
+  it.each(lags)(
+    "installs an OPEN preview issued %sms ahead and admits its confirmation",
+    async (lagMs) => {
+      const error = vi.spyOn(toast, "error");
+      const f = await fixture(serverAhead(openContext(), lagMs));
+      try {
+        await f.controller.refresh();
+        const state = f.controller.getState();
+        expect(state.status).toBe("ready");
+        expect(state.request?.state).toBe("OPEN");
+        expect(f.controller.guard.isCurrent()).toBe(true);
+        expect(await f.controller.guard.validate()).toBe(true);
+        expect(error).not.toHaveBeenCalled();
+      } finally {
+        f.cleanup();
+      }
+    },
+  );
+  it.each(lags)(
+    "loads another discovery page observed %sms ahead",
+    async (lagMs) => {
+      const first = serverAhead(
+        {
+          ...context(revision),
+          recoverableRequests: [recoverable("request-a")],
+          nextCursor: "issued:next-page",
+        },
+        lagMs,
+      );
+      const next = serverAhead(
+        {
+          ...context(revision),
+          recoverableRequests: [recoverable("request-b")],
+          nextCursor: null,
+        },
+        lagMs,
+      );
+      const f = await fixture(first);
+      f.request.mockImplementation(async (path) => {
+        if (path === "/v1/me") return actor;
+        if (path.includes("/context?cursor=")) return { context: next };
+        if (path.endsWith("/context")) return { context: first };
+        throw new Error(`Unexpected request ${path}`);
+      });
+      try {
+        await f.controller.refresh();
+        expect(await f.controller.loadMore()).toBe(true);
+        expect(
+          f.controller
+            .getState()
+            .discovery.requests.map((row) => row.requestId),
+        ).toEqual(["request-a", "request-b"]);
+      } finally {
+        f.cleanup();
+      }
+    },
+  );
+  const beyond = MAX_SERVER_CLOCK_LEAD_MS + 1;
+  const reloadMessage =
+    "Não foi possível verificar a situação do saque. Recarregue a página. Se o problema continuar, confira se a data e a hora do computador estão corretas ou fale com o suporte.";
+
+  it("accepts a context exactly at the tolerated lead", async () => {
+    const f = await fixture(loadedContext(MAX_SERVER_CLOCK_LEAD_MS));
+    try {
+      await f.controller.refresh();
+      expect(f.controller.getState().status).toBe("ready");
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("still rejects a context observed beyond the tolerated lead", async () => {
+    const f = await fixture(loadedContext(beyond));
+    try {
+      await f.controller.refresh();
+      expect(f.controller.getState().status).toBe("unavailable");
+      expect(f.controller.getState().context).toBeNull();
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("still rejects an exact request observed beyond the tolerated lead", async () => {
+    const f = await fixture(openContext());
+    try {
+      f.setRequest(serverAhead(open(), beyond));
+      await f.controller.refresh();
+      expect(f.controller.getState().status).toBe("unavailable");
+      expect(f.controller.getState().request).toBeNull();
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("still rejects a discovery head observed beyond the tolerated lead", async () => {
+    const first = {
+      ...context(revision),
+      recoverableRequests: [recoverable("request-a")],
+      nextCursor: "issued:next-page",
+    };
+    const f = await fixture(first);
+    let head = first;
+    f.request.mockImplementation(async (path) => {
+      if (path === "/v1/me") return actor;
+      if (path.includes("/context?cursor="))
+        return {
+          context: {
+            ...context(revision),
+            recoverableRequests: [recoverable("request-b")],
+          },
+        };
+      if (path.endsWith("/context")) return { context: head };
+      throw new Error(`Unexpected request ${path}`);
+    });
+    try {
+      await f.controller.refresh();
+      expect(f.controller.getState().status).toBe("ready");
+      head = serverAhead(first, beyond);
+      expect(await f.controller.loadMore()).toBe(false);
+      expect(
+        f.controller.getState().discovery.requests.map((row) => row.requestId),
+      ).toEqual(["request-a"]);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("retries a failed initial read once and loads silently when it recovers", async () => {
+    const error = vi.spyOn(toast, "error");
+    const f = await fixture(loadedContext(beyond));
+    const native = required(f.request.getMockImplementation());
+    f.request.mockImplementation(async (path, options) => {
+      const response = await native(path, options);
+      if (path.endsWith("/context")) f.setContext(loadedContext(0));
+      return response;
+    });
+    try {
+      const { node } = await mount(f);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(contextReads(f)).toBe(2);
+      expect(error).not.toHaveBeenCalled();
+      expect(node.textContent).not.toContain("Não foi possível");
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("tells the user what to do when the retried initial read still fails", async () => {
+    const error = vi.spyOn(toast, "error");
+    const f = await fixture(loadedContext(beyond));
+    try {
+      await mount(f);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(contextReads(f)).toBe(2);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalledWith(reloadMessage);
+    } finally {
+      f.cleanup();
+    }
+  });
+  it("does not retry an API failure and keeps its mapped message", async () => {
+    const error = vi.spyOn(toast, "error");
+    const f = await fixture(loadedContext(0));
+    const native = required(f.request.getMockImplementation());
+    f.request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/context"))
+        throw new ApiError(503, "PROVIDER_BALANCE_UNAVAILABLE");
+      return native(path, options);
+    });
+    try {
+      await mount(f);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(contextReads(f)).toBe(1);
+      expect(error).toHaveBeenCalledWith(
+        "Não foi possível verificar o saldo. Consulte a situação novamente.",
+      );
+      expect(error).not.toHaveBeenCalledWith(reloadMessage);
     } finally {
       f.cleanup();
     }
