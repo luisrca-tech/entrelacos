@@ -93,8 +93,17 @@ export function InvitationFormDialog({
                   autoComplete="off"
                   maxLength={160}
                   aria-invalid={Boolean(errors.name)}
+                  aria-describedby="invitation-name-help"
                   className={inputClass}
                 />
+                <span
+                  id="invitation-name-help"
+                  className="text-xs font-normal leading-relaxed text-admin-text-secondary"
+                >
+                  Aparece como título do convite no site, ex.: Família Silva. Em
+                  convites de uma só pessoa, o site mostra{" "}
+                  <span className="whitespace-nowrap">“Seu convite”</span>.
+                </span>
                 {errors.name && (
                   <span role="alert" className={fieldError}>
                     Informe a identificação do convite.

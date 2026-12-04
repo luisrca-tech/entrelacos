@@ -19,7 +19,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { apiRequest } from "../lib/apiClient";
 import {
   paymentsAreaOpen,
@@ -31,6 +31,7 @@ import { loadGiftsReadiness } from "./giftsReadiness";
 import { HomeAreaCard } from "./HomeAreaCard";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
 import { buildSiteHomePlan, daysUntilWedding } from "./siteHomePlan";
+import { publicSiteHandoffUrl, subscribeToPanelOrigin } from "./sitePublicUrl";
 
 type HomeSite = Pick<
   SiteRecord,
@@ -237,6 +238,11 @@ export function SiteHomeView({
     readiness,
     paymentsOpen,
   });
+  const panelOrigin = useSyncExternalStore(
+    subscribeToPanelOrigin,
+    () => window.location.origin,
+    () => "",
+  );
   const [days, setDays] = useState<number | null>(null);
   useEffect(() => {
     const update = () => setDays(daysUntilWedding(site.eventDate, new Date()));
@@ -326,7 +332,7 @@ export function SiteHomeView({
                   Copiar
                 </AdminButton>
                 <a
-                  href={site.publicUrl}
+                  href={publicSiteHandoffUrl(site.publicUrl, panelOrigin)}
                   target="_blank"
                   rel="noreferrer"
                   className="text-sm font-semibold text-admin-accent-hover underline"
