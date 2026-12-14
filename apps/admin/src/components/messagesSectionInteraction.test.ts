@@ -263,3 +263,43 @@ it("shows the wedding-wide message total beside the received messages heading", 
     container.querySelector('[data-layout="message-columns"]'),
   ).not.toBeNull();
 });
+
+it("states that the whole mural is hidden on the site while it is off", async () => {
+  request.mockImplementation(async (path: string) =>
+    path.endsWith("/mural")
+      ? { enabled: false }
+      : { messages: [], nextCursor: null },
+  );
+  await mount();
+  expect(container.textContent).toContain("Oculto no site");
+  expect(container.textContent).toContain(
+    "O mural não aparece no site enquanto estiver desativado. Ao ativar, os convidados passam a ver a seção e a deixar recados.",
+  );
+  expect(container.textContent).toContain("Mostrar no site");
+  expect(container.textContent).not.toContain("Envios pausados");
+  expect(container.textContent).not.toContain("Receber mensagens");
+  const preview = container.querySelector<HTMLElement>(
+    '[aria-label="Como aparece no site"]',
+  );
+  expect(preview?.textContent).toContain("Oculto para os convidados");
+  expect(preview?.dataset.muralHidden).toBe("true");
+});
+
+it("states that guests see the section and can leave messages while it is on", async () => {
+  request.mockImplementation(async (path: string) =>
+    path.endsWith("/mural")
+      ? { enabled: true }
+      : { messages: [], nextCursor: null },
+  );
+  await mount();
+  expect(container.textContent).toContain("Visível no site");
+  expect(container.textContent).toContain(
+    "Os convidados veem a seção no site e podem deixar mensagens.",
+  );
+  expect(container.textContent).toContain("Mostrar no site");
+  const preview = container.querySelector<HTMLElement>(
+    '[aria-label="Como aparece no site"]',
+  );
+  expect(preview?.textContent).not.toContain("Oculto para os convidados");
+  expect(preview?.dataset.muralHidden).toBeUndefined();
+});

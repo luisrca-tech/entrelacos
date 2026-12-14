@@ -2,7 +2,7 @@
 import { GiftSection } from "@entrelacos/template-cartas-do-nosso-sim/v1";
 import { GiftRegistry, GuestAccess, MessageMural } from "@entrelacos/wedding-features";
 import FeatureFallback from "@entrelacos/wedding-features/FeatureFallback.astro";
-import { guestAccess } from "../siteContent";
+import { access, guestAccess } from "../siteContent";
 // "demo-reply" is the Letters layout hook that frames the reply card. The
 // mural stays hidden until the couple enables it in the panel.
 ---
@@ -13,10 +13,19 @@ import { guestAccess } from "../siteContent";
   </GuestAccess>
 </section>
 <GiftSection content={{ id: "gifts", title: "Lista de presentes", description: "Se quiser nos presentear, escolha um presente da nossa lista." }}>
-  <GiftRegistry {...guestAccess} client:only="react" />
+  <GiftRegistry {...guestAccess} panelOrigin={access.panelOrigin} client:only="react" />
 </GiftSection>
 <section id="mural" hidden data-mural-section class="[padding:clamp(3rem,_6vw,_6rem)_var(--template-page-inset)] [border-top:1px_solid_var(--template-line)] [&_[data-slot='message-mural']]:[padding:0] [&_[data-slot='message-mural']]:[background:transparent]" aria-label="Mural dos convidados">
-  <MessageMural {...guestAccess} hiddenUntilEnabled client:only="react">
+  <MessageMural {...guestAccess} panelOrigin={access.panelOrigin} hiddenUntilEnabled client:only="react">
     <FeatureFallback slot="fallback" loading="Carregando mural…" unavailable="O mural está indisponível no momento." />
   </MessageMural>
 </section>
+
+<style is:global>
+  /* The owner preview reveals a hidden section for the couple only, so its
+     navigation links stay hidden like they are for guests. */
+  html:has([data-gift-section][data-owner-preview]) a[href="#gifts"],
+  html:has([data-mural-section][data-owner-preview]) a[href="#mural"] {
+    display: none !important;
+  }
+</style>

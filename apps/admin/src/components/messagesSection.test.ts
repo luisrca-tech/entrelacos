@@ -20,9 +20,12 @@ describe("public message moderation", () => {
     expect(messagesSource).toContain("toast.success(success)");
     expect(messagesSource).toContain("toast.error(message)");
     expect(messagesSource).toContain(
-      "Visitantes podem publicar novas mensagens.",
+      "Mural ativado. Os convidados já veem a seção no site.",
     );
     expect(messagesSource).toContain(
+      "Mural oculto. A seção deixou de aparecer no site.",
+    );
+    expect(messagesSource).not.toContain(
       "As mensagens existentes continuam visíveis.",
     );
     expect(messagesSource).not.toContain("setNotice");

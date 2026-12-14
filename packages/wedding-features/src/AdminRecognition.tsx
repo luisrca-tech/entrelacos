@@ -14,6 +14,7 @@ import {
   shouldShowAdminIntro,
   writeAdminIntroDismissed,
 } from "./adminRecognition";
+import { publishOwnerRecognition } from "./ownerPreview";
 
 function localAdminIntroStorage() {
   try {
@@ -153,6 +154,11 @@ export function AdminRecognition({
       document.removeEventListener("visibilitychange", visible);
     };
   }, [siteId, apiOrigin, enterPanel, verifierKey, tokenKey]);
+  // Published only from the API-confirmed state, never from the stored token.
+  useEffect(() => {
+    publishOwnerRecognition(siteId, recognized);
+    return () => publishOwnerRecognition(siteId, false);
+  }, [siteId, recognized]);
   const view = getAdminRecognitionView(recognized, error);
   const showIntro = shouldShowAdminIntro(recognized, dismissed);
   useEffect(() => {
