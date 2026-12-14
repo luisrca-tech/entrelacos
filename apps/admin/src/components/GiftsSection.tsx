@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { displayHeading } from "../lib/adminStyles";
 import { AdminButton } from "./AdminButton";
 import { GiftEditor } from "./GiftEditor";
+import { GiftSiteVisibility } from "./GiftSiteVisibility";
 import { GiftsLocked } from "./GiftsLocked";
 import {
   type GiftCatalogReadiness,
@@ -87,7 +88,16 @@ export function GiftsSection({
       receivingAction={receivingAction}
       onRetry={retry}
       catalog={
-        <GiftEditor key={siteId} siteId={siteId} onEligibilityChanged={retry} />
+        <GiftEditor
+          key={siteId}
+          siteId={siteId}
+          onEligibilityChanged={retry}
+          hideSiteVisibility={
+            readiness?.catalogAccess?.siteId === siteId &&
+            readiness.catalogAccess.mode === "demonstration" &&
+            !readiness.catalogEligible
+          }
+        />
       }
     />
   );
@@ -179,6 +189,7 @@ export function GiftsReadinessView({
       ) : (
         <>
           <GiftsPageHeader />
+          <GiftSiteVisibility receivingReady={false} publishedCount={null} />
           <GiftsLocked
             receivingAction={receivingAction}
             reason={

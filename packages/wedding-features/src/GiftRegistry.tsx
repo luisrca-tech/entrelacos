@@ -33,6 +33,7 @@ import {
 import {
   getGiftErrorMessage,
   WeddingGiftsApi,
+  WeddingGiftsApiError,
   type WeddingGiftsApiOptions,
 } from "./gifts";
 import {
@@ -165,6 +166,7 @@ function GiftRegistryRuntime({
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogShown, setCatalogShown] = useState(false);
+  const catalogEverShown = useRef(false);
   const [state, dispatch] = useReducer(
     giftCheckoutReducer,
     undefined,
@@ -260,17 +262,26 @@ function GiftRegistryRuntime({
           const value = await api.getCatalog(requested, controller.signal);
           if (current()) {
             setCatalog({ api, value, generation });
-            if (value.gifts.length && value.mode !== "disabled")
+            if (value.gifts.length && value.mode !== "disabled") {
+              catalogEverShown.current = true;
               setCatalogShown(true);
+            }
             setCatalogLoading(false);
             setCatalogError(false);
             catalogFailureNotified.current = false;
           }
-        } catch {
+        } catch (error) {
           if (current()) {
             setCatalogLoading(false);
             setCatalogError(true);
-            if (!catalogFailureNotified.current) {
+            // A section that never opened (receiving not ready, nothing
+            // published yet) stays hidden without telling the guest anything.
+            const notReady =
+              error instanceof WeddingGiftsApiError &&
+              error.code === "RECEIVING_NOT_READY";
+            if (notReady) setCatalogShown(false);
+            const silent = notReady || !catalogEverShown.current;
+            if (!silent && !catalogFailureNotified.current) {
               catalogFailureNotified.current = true;
               toast.error("Não foi possível carregar os presentes agora.");
             }
