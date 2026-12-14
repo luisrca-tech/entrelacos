@@ -21,6 +21,7 @@ The operator's feedback on the first run, turned into rules. Check every item be
 
 **Use the materials the couple provided**
 - The invitation is the brand source. Take the palette, the verse and invitation lines, the event naming ("Recepção 12:00") and above all the **monogram** from it. The monogram goes in the cover badge (`monogramImage`) and the favicon, never text initials when artwork exists.
+- **Colors and typography come from the couple's context**, not from the template defaults and not from a "safe" approximation. Sources, in order: the invitation or save-the-date, colors the couple named ("verde e branco"), the photos' mood. Sample hex values from the artwork, map each to a role (names, monogram, frames, accents, small text, buttons) and keep the invitation's own hue wherever contrast allows; darken only where it is needed for small text. Identify the invitation's typefaces (display face for the names, text face) and pick the closest open font. Before shipping, put the hero next to the invitation and ask: would the couple recognize their invitation? Report any color or font that still differs and why.
 - Names in the order the couple asks for, everywhere (title, letter signature, SEO, alt text, footer, monogram badge). Confirm the order: it may differ from the invitation.
 - A map pin or venue link is the venue source. Use the exact coordinates for the map and directions.
 
