@@ -1,76 +1,142 @@
 ---
 name: new-client-site
-description: Create, deploy and link a new couple's wedding site from an existing template (Letters or Botanical) for a wedding already created in the panel. Use when the user hands over a couple's context (names, date, times, venue, dress code, colors, invitation, photos) and asks for their site.
+description: Create, deploy, link and verify a new couple's wedding site from an existing template (Letters or Botanical) for a wedding already created in the panel. Use when the user hands over a couple's context (names, date, times, venue, dress code, colors, invitation, photos) and asks for their site, or asks to adjust or re-verify an existing client site.
 ---
 
 # New client site
 
-Turns a couple's context into `apps/wedding-<slug>`, publishes it at `https://<slug>.entrelacosbr.site` and links it to the wedding the operator already created in the panel. First run: Luis Gustavo & Isabelly (`apps/wedding-luis-e-isabelly`, Letters, December 2026). The client site is not built by Cloudflare Workers Builds: redeploy it by hand after every merge that touches it or its template.
+Turns a couple's context into `apps/wedding-<slug>`, publishes it at `https://<slug>.entrelacosbr.site`, links it to the wedding the operator created in the panel, and proves that the site and the API work together. Reference run: Luis Gustavo & Isabelly (`apps/wedding-luis-e-isabelly`, Letters, December 2026), PRs #139 and #141.
+
+Client sites are not built by Cloudflare Workers Builds. Redeploy them by hand (step 8) after every merge that touches the site or its template. Demos redeploy themselves.
+
+## Quality bar
+
+The operator's feedback on the first run, turned into rules. Check every item before showing the site.
+
+**Fidelity to the chosen template**
+- The demo of the template (`apps/wedding-demo-cartas`, `apps/wedding-demo-botanico`) is the visual spec. Copy its section order, wrappers, headings and components, and swap only the content and palette. Do not invent a "simpler" custom section when a template component exists. If a template rule blocks real content (the Letters schedule used to require two events), relax the rule in the template with a test instead of working around it in the host.
+- Fix template-level problems in the template, so the demo improves too: missing motion, clipped text. Verify the demo after the change.
+- Compare the client page with the demo side by side (step 6) and look for spacing that depended on a section hidden on the client site. Example: the Letters reply card had no bottom margin because the demo's gift section followed it.
+
+**Use the materials the couple provided**
+- The invitation is the brand source. Take the palette, the verse and invitation lines, the event naming ("Recepção 12:00") and above all the **monogram** from it. The monogram goes in the cover badge (`monogramImage`) and the favicon, never text initials when artwork exists.
+- Names in the order the couple asks for, everywhere (title, letter signature, SEO, alt text, footer, monogram badge). Confirm the order: it may differ from the invitation.
+- A map pin or venue link is the venue source. Use the exact coordinates for the map and directions.
+
+**Photos**
+- Check the resolution first. WhatsApp images around 1300×2000 are enough; do not upscale. Only enhance what is actually degraded.
+- Frame for the template's crops, not the original. Letters crops the cover 4:5 on mobile and 5:4 on wide screens, centered. Pre-crop a square centered on the couple, with the faces in the upper third and some sky or context above. Check both the mobile and the desktop captures.
+- Light sharpening only. Do not use median or other denoise filters, which make hair look painted.
+
+**Copy and sections**
+- Never invent story, events, addresses or facts. Use the couple's and the invitation's words. Mark anything approximate (a reverse-geocoded address) and ask the operator to confirm it.
+- Every section has one purpose. Do not repeat the same information in an eyebrow, heading and description.
+- Guest features follow the product rules: RSVP is always visible. Gifts stay hidden until receiving is ready and a gift is published. The mural stays hidden until the couple enables it. When a section is hidden, its navigation and footer links are hidden too. No error toast or "paused" state may be shown while a section is hidden.
+
+**Motion and rendering**
+- The cover must animate in (staggered intro), like the demo.
+- Check large display type for clipped descenders (g, j, p, q, y) after animations end. Couple names differ from demo names.
 
 ## Inputs to collect
 
 Ask only for what is missing and blocking:
 
-- Couple names **and their display order** (the order on the printed invitation may not be the one they want).
-- Date, every event with its time, venue name and **full address** (without an address, render no map section).
-- Dress code, palette (usually from the invitation), the invitation PDF and the photos.
-- Template: `letters` (Cartas do Nosso Sim) or `botanical` (Cinema Botânico).
-- URL slug, usually `<first-name>-e-<first-name>` in the display order. It may differ from the panel slug.
-
-Never invent a story, events, addresses or facts. Use the invitation's own text (verse, invitation line) for the letter.
+- Couple names **and display order**; the URL slug (`<name>-e-<name>` in that order).
+- Date, every event with its time, venue name, address or map pin.
+- Dress code, the invitation (PDF or image), photos, template (`letters` or `botanical`).
 
 ## 1. Read the production record (read only)
 
-```sh
-cd apps/api && railway run -e production -s @entrelacos/api bun <scratchpad>/readSites.ts
-```
-
-The script selects `id, repository_slug, is_demo, public_url, lifecycle` and `site_origin` rows from `site`. Record the site **id** (UUID) and **repository_slug**. The panel slug cannot be edited after creation (the site update API has no such field), so `panelSlug` is stored separately in the registry.
+Run a small `pg` script with `railway run -e production -s @entrelacos/api bun <script>` from `apps/api`. It selects `id, repository_slug, is_demo, public_url, lifecycle, mural_enabled` and the `site_origin` rows. Record the site **id** (UUID) and the **repository_slug** (the panel slug). The panel slug cannot be edited after creation, so the registry stores it separately as `panelSlug`.
 
 ## 2. Register and scaffold
 
-1. Add the entry to `scripts/clientSiteBuildEnvironment.ts` (`directory`, `template`, `panelSlug`, `siteIds.production`). Tests in `scripts/clientSiteBuildEnvironment.test.ts` check the shape and that the app exists.
-2. Copy the host config from the matching demo (`apps/wedding-demo-cartas` or `apps/wedding-demo-botanico`): `astro.config.mjs`, `tsconfig.json`, `src/env.d.ts`, `src/localPublicEnv.ts` (set the site ID), `src/styles/tailwind.css`, and `package.json` renamed to `@entrelacos/wedding-<slug>`. Do not copy `DemoSwitch`, `demo={true}` or `liveDemoSiteId`.
-3. Write `src/siteContent.ts` (site, SEO with `noindex, nofollow`, navigation, footer, letter/home content), `src/pages/index.astro` and `src/components/GuestFeatures.astro` (GuestAccess, GiftSection + GiftRegistry **without** `demo`, MessageMural).
+1. Add the entry to `scripts/clientSiteBuildEnvironment.ts` (`directory`, `template`, `panelSlug`, `siteIds.production`).
+2. Copy the host config from the matching demo: `astro.config.mjs`, `tsconfig.json`, `src/env.d.ts`, `src/localPublicEnv.ts` (set the site ID), `src/styles/tailwind.css`, and `package.json` renamed to `@entrelacos/wedding-<slug>`. Do not copy `DemoSwitch`, `demo={true}` or `liveDemoSiteId`.
+3. Write `src/siteContent.ts` (site, SEO with `noindex, nofollow`, navigation, footer, letter, schedule, venue), `src/pages/index.astro` and `src/components/GuestFeatures.astro`.
 4. Write `wrangler.jsonc`: `name: <slug>`, `workers_dev: false`, one custom-domain route `<slug>.entrelacosbr.site`.
-5. Add `README.md` and `.env.example`, then run `bun install` (updates `bun.lock`; `bun run check:workspaces` must pass).
+5. Add `README.md` and `.env.example`, run `bun install`; `bun run check:workspaces` must pass.
 
-### Template notes (Letters)
+### Letters structure (mirror `apps/wedding-demo-cartas`)
 
-- Mirror the demo's structure: `LetterComposition`, then the `.letter-event` wrapper with `ScheduleSection` (one event or more) and a venue `<section>` (h2 + one `VenueSection` per venue, in a two-column grid when there are two), then `GuestFeatures`.
-- A venue needs a name, an address, a map embed and directions. With only a Google Maps pin, use its coordinates (`maps.google.com/maps?q=<lat>,<lng>&z=16&output=embed`, `dir/?api=1&destination=<lat>,<lng>`), reverse geocode the address with OpenStreetMap and tell the operator it is approximate.
-- `monogramImage` shows the couple's monogram from the invitation in the cover badge. Recolor it to the palette's olive on a transparent background (sharp raw pixels: alpha from the distance to the paper color), trim it and also use it as the favicon.
-- Wrap the mural in `<section id="mural" hidden data-mural-section>` and pass `hiddenUntilEnabled`. It appears, already working, once the couple enables it in the panel, and the layout hides the `#mural` links while it is hidden. Gifts behave the same way: they appear once receiving is ready and a gift is published.
-- The layout gives the `demo-reply` card no bottom margin, because the demo's gift section follows it. Client sites add it in `tailwind.css`, so the card never touches the mural divider or the footer.
-- Accepts 2–3 photos. The cover crops to 4:5 on mobile and 5:4 at ≥1280px, centered. Pre-crop each photo to a square centered on the couple, with the faces in the upper third and a little sky above.
-- The `@entrelacos/template-*/v1` entry exports `.astro` files that Vitest cannot parse. Tests import the validators from the template's `src/content.ts` and `src/letterContent.ts`.
-- The palette changes only the CSS variables, in the host `tailwind.css` under `:root[data-wedding-theme="letters"]`. Check text contrast against ivory and paper (≥4.5:1; ≥3:1 for input borders). Light sage or gold from an invitation is decorative only.
+- `LetterComposition`, with `monogramImage` from the invitation.
+- The `.letter-event` wrapper:
+  - `ScheduleSection` (one event or more, attire under `guidance`);
+  - the venue `<section>` with an h2. Two venues go in a two-column grid with one `VenueSection` each. A single venue uses heading left and card right, like the schedule, so the map keeps the demo's proportions.
+- `GuestFeatures`:
+  - the `demo-reply` RSVP section;
+  - `GiftSection` with `GiftRegistry`, without `demo`;
+  - `<section id="mural" hidden data-mural-section>` with `<MessageMural hiddenUntilEnabled>`.
+- In the host `tailwind.css`:
+  - the palette, as CSS variables only, under `:root[data-wedding-theme="letters"]`. Check text contrast ≥4.5:1 on ivory and paper, and ≥3:1 for input borders; light sage or gold from the invitation is decorative only;
+  - a bottom margin for `.demo-reply`.
+- **Venue with only a map pin:**
+  - map embed: `maps.google.com/maps?q=<lat>,<lng>&z=16&output=embed`;
+  - directions: `google.com/maps/dir/?api=1&destination=<lat>,<lng>`;
+  - "Abrir no mapa": the couple's own link;
+  - address: reverse geocoded with OpenStreetMap Nominatim (coordinates only, generic User-Agent), flagged as approximate.
+- The `v1` entry exports `.astro` files that Vitest cannot parse, so app tests import validators from the template's `src/content.ts` and `src/letterContent.ts`.
 
-## 3. Photos
+## 3. Assets
 
-Use sharp from `apps/api` (`node --input-type=module -e ...`). Apply EXIF rotate, then extract a square crop centered on the couple (overlay a coordinate grid to find it; sharp resizes before it composites, so do it in two steps). Add a light `sharpen` and save as WebP q≈86 at native size. Skip `median`, which makes hair look painted. Also make a 1200×630 `social.jpg` (`fit: cover, position: attention`). WhatsApp photos around 1300×2000 need no upscaling. Name the files `<names>-<subject>.webp`.
+Use sharp from `apps/api` (`node --input-type=module -e ...`; sharp resizes before it composites, so overlay grids in two steps).
+
+- **Photos:**
+  - EXIF rotate;
+  - overlay a coordinate grid to locate the couple;
+  - square crop as in the quality bar;
+  - `sharpen({ sigma: 0.7, m1: 0.4, m2: 1.2 })`;
+  - WebP q≈86 at native size;
+  - a 1200×630 `social.jpg` (`fit: cover, position: attention`).
+- **Monogram:**
+  - extract the invitation's embedded image with PyMuPDF (`fitz`), or rasterize the page, and crop the monogram region with margin. Check the whole glyph is inside, including the swashes;
+  - build alpha from the distance to the paper color and fill with the palette's olive;
+  - dilate the alpha by about 2px so hairlines survive at 40–64px;
+  - trim, pad by 8px, PNG. Use it as `monogramImage` and as the favicon.
 
 ## 4. Verify locally
 
 ```sh
-bunx vitest run apps/wedding-<slug> scripts apps/api/scripts
+bunx vitest run apps/wedding-<slug> packages/templates packages/wedding-features scripts apps/api/scripts
 bun scripts/buildClientSite.ts <slug> production
 bun run --cwd apps/wedding-<slug> typecheck
 bunx biome check apps/wedding-<slug> scripts
 ```
 
-For visuals, serve `dist/` (`python3 -m http.server`) and capture desktop 1440 and mobile 390 with Playwright. **Scroll the whole page before the full-page capture**, because the letter and RSVP reveal on scroll. Locally, the API rejects `localhost`, so the gift and mural errors there are expected.
+If the template changed, also build and typecheck its demo (`bun scripts/buildShowcase.ts letters production`, `bun run --cwd apps/wedding-demo-cartas typecheck`).
 
-## 5. Deploy (outward-facing, needs the operator's go-ahead)
+## 5. Visual check
 
-The Worker lives in the **EntreLaços** Cloudflare account `3086b81259d579221678570ffa156ebc`, the one with the `entrelacosbr.site` zone. Ignore stale `wrangler-account.json` caches. If `wrangler whoami` shows another account, ask for an API token (Workers Scripts edit, Workers Routes edit, zone read) through a secret request, then:
+1. Serve `dist/` (`python3 -m http.server <port>`, started with `setsid`; a broad `pkill -f http.server` can kill your own shell).
+2. Capture desktop 1440 and mobile 390 full pages with Playwright. **Scroll the whole page first**, because sections reveal on scroll.
+3. Capture the cover intro at about 150, 500 and 1500 ms on both the client site and the demo.
+4. Capture the demo's equivalent sections for comparison.
+5. Check against the quality bar.
+
+Locally the API rejects `localhost`, so gift and mural errors there are expected.
+
+## 6. Council review
+
+Run the `council` skill in `lite` mode:
+- seat A (correctness, Opus);
+- seat V (visual, Opus), with the screenshots, the demo reference, the invitation assets and the operator's requests as a checklist.
+
+Fix blockers and shoulds, decline template-wide nits that also exist in the demo as follow-ups, and repeat until both approve.
+
+## 7. Ship the code
+
+Branch `feat/site-<slug>` (or `fix/<slug>-feedback`). Open a PR to `main` with the council table and wait for `quality`. Merge, then open a PR `main` → `development` and merge it. The repo uses merge commits.
+
+## 8. Deploy
+
+The Worker lives in the **EntreLaços** Cloudflare account `3086b81259d579221678570ffa156ebc` (zone `entrelacosbr.site`); ignore stale `wrangler-account.json` caches. If `wrangler whoami` shows another account, ask for an API token through a secret request (Workers Scripts edit, Workers Routes edit, zone read):
 
 ```sh
 CLOUDFLARE_API_TOKEN="$(cat <secret-file>)" CLOUDFLARE_ACCOUNT_ID=3086b81259d579221678570ffa156ebc \
   bunx wrangler deploy --config apps/wedding-<slug>/wrangler.jsonc
 ```
 
-## 6. Link to the production wedding
+## 9. Link to the production wedding
 
 This sets `public_url` and adds the exact origin to `site_origin`. It is idempotent, keeps origins added by hand and refuses demos, a slug mismatch or a different existing URL:
 
@@ -81,18 +147,40 @@ cd apps/api && ENTRELACOS_DATABASE_TARGET=production ENTRELACOS_SITE_ID=<uuid> \
   railway run -e production -s @entrelacos/api bun run site:link
 ```
 
-The operator can make the same change by hand in the panel's site settings.
+## 10. Integration check (site + API), then reset
 
-## 7. Smoke test
+This proves the live site and the production API work together, and leaves the wedding exactly as it was. It writes to production, so the operator must ask for it or approve it. Every step runs from `apps/api` with `railway run -e production -s @entrelacos/api` and `ENTRELACOS_DATABASE_TARGET=production ENTRELACOS_SITE_ID=<uuid>`.
 
-```sh
-curl -s -o /dev/null -w "%{http_code}\n" https://<slug>.entrelacosbr.site/
-curl -s -D - -o /dev/null -H "Origin: https://<slug>.entrelacosbr.site" \
-  https://api.entrelacosbr.site/v1/public/sites/<uuid>/mural | grep -i access-control-allow-origin
-```
+1. **Snapshot (read only):** `ENTRELACOS_MURAL_CHECK_STEP=snapshot bun run site:mural-check`. Save the output; it has `updatedAt` and the mural row counts.
+2. **Enable:** `ENTRELACOS_MURAL_CHECK_STEP=enable ENTRELACOS_MURAL_CHECK_CONFIRM='MURAL CHECK production <uuid>' bun run site:mural-check`. It refuses if the mural is already on or has messages, and prints `since`.
+3. **Post through the real public API, with the site's Origin:**
 
-Before receiving is ready, `/gifts` returns `409 RECEIVING_NOT_READY`. The gift section then stays hidden, with no toast, until receiving is ready and at least one gift is published, and opens automatically after that.
+   ```sh
+   curl -s -X POST -H "Origin: https://<slug>.entrelacosbr.site" -H "content-type: application/json" \
+     --data '{"requestId":"<uuid v4>","authorName":"Teste Entrelaços","text":"Mensagem de teste da integração do site com a API. Será removida em seguida."}' \
+     https://api.entrelacosbr.site/v1/public/sites/<uuid>/mural
+   ```
 
-## 8. Ship
+   Expect `201` and `access-control-allow-origin` equal to the site origin.
+4. **Capture:** `PLAYWRIGHT_MODULE=<playwright path> node .claude/skills/new-client-site/scripts/captureGuestSections.cjs https://<slug>.entrelacosbr.site <uuid> <outDir>`.
+   - The script logs that both sections and their navigation links are visible and saves `gifts-*` and `mural-*` at desktop and mobile widths.
+   - The mural comes from the real API. The **gift catalog is the only simulated response.** Receiving readiness comes from a real Pagar.me account, and production runs `PAGARME_MODE=live`, so never fake receiving or financial rows in production. Before receiving is set up, the real `/gifts` answer must be `409 RECEIVING_NOT_READY`.
+5. **Reset:** `ENTRELACOS_MURAL_CHECK_STEP=reset ENTRELACOS_MURAL_CHECK_CONFIRM='MURAL CHECK production <uuid>' ENTRELACOS_MURAL_CHECK_SINCE=<since> ENTRELACOS_SITE_UPDATED_AT=<updatedAt from step 1> bun run site:mural-check`. It deletes the mural rows created since `enable`, turns the mural off and restores `updated_at`.
+6. **Confirm:**
+   - run the snapshot again; it must equal step 1;
+   - the public `/mural` must answer `{"enabled":false,...}`;
+   - re-run the capture: the mural must be hidden and the "Mural" link gone.
 
-Branch `feat/site-<slug>`, open a PR to `main`, merge, then open a PR from `main` to `development` and merge it. Mention these follow-ups to the operator: the site is still `DRAFT` (review/activation lives in the panel), the mural is off until enabled, and add the origin in Pagar.me if card checkout requires it.
+## 11. Hand-off
+
+Send the operator:
+- the live URL;
+- the section screenshots;
+- what was simulated;
+- the follow-ups:
+  - the site is still `DRAFT` (review and activation live in the panel);
+  - the mural is off until they enable it;
+  - gifts appear after receiving is set up and a gift is published;
+  - confirm any approximate content (address);
+  - allow the origin in Pagar.me if card checkout requires it;
+  - revoke any deploy token they created.
