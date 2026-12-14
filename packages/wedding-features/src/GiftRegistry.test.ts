@@ -1114,4 +1114,44 @@ describe("mounted server catalog runtime", () => {
     expect(surface.hidden).toBe(true);
     expect(surface.querySelector('input[type="search"]')).toBeNull();
   });
+
+  it("stays silent while receiving is not ready or no gift is published", async () => {
+    const notify = vi.fn();
+    window.addEventListener("entrelacos:toast", notify);
+    try {
+      let mode: "notReady" | "empty" | "unavailable" = "notReady";
+      const fetcher = vi.fn<typeof fetch>(async (url) => {
+        const q = query(url);
+        if (mode === "notReady")
+          return reply({ code: "RECEIVING_NOT_READY" }, 409);
+        if (mode === "unavailable") return reply({ code: "UNAVAILABLE" }, 503);
+        return reply({ ...page(q.siteId, q.page, q.q), gifts: [], total: 0 });
+      });
+      const { surface } = await mount(fetcher);
+      expect(surface.hidden).toBe(true);
+      mode = "unavailable";
+      await refocus();
+      mode = "empty";
+      await refocus();
+      expect(surface.hidden).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("entrelacos:toast", notify);
+    }
+  });
+
+  it("opens by itself once receiving is ready and a gift is published", async () => {
+    let ready = false;
+    const fetcher = vi.fn<typeof fetch>(async (url) => {
+      const q = query(url);
+      return ready
+        ? reply(page(q.siteId, q.page, q.q))
+        : reply({ code: "RECEIVING_NOT_READY" }, 409);
+    });
+    const { surface } = await mount(fetcher);
+    expect(surface.hidden).toBe(true);
+    ready = true;
+    await refocus();
+    expect(surface.hidden).toBe(false);
+  });
 });

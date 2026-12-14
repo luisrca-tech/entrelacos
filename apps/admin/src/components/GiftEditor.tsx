@@ -631,10 +631,12 @@ export function GiftEditor({
   siteId,
   onEligibilityChanged,
   ports = defaultPorts,
+  hideSiteVisibility,
 }: {
   siteId: string;
   onEligibilityChanged: () => void;
   ports?: GiftEditorPorts;
+  hideSiteVisibility?: boolean;
 }) {
   const owner = ports.owner ?? panelActorOwner;
   const snapshot = useSyncExternalStore(
@@ -715,6 +717,7 @@ export function GiftEditor({
       isCurrent={controller.current}
     >
       <GiftEditorView
+        hideSiteVisibility={hideSiteVisibility}
         gifts={state.gifts}
         loading={state.loading}
         error={state.error || null}
