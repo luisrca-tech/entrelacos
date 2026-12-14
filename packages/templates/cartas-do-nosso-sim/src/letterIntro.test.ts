@@ -36,3 +36,13 @@ describe("hero copy intro keyframes", () => {
     expect(end).toMatch(/clip-path:\s*inset\(-/);
   });
 });
+
+describe("story photo", () => {
+  const story = composition.slice(composition.indexOf("id={content.story.id}"));
+
+  it("stretches to the letter card height when there is no insert photo", () => {
+    expect(story).toContain("data-story-photo-fill");
+    // The image is taken out of flow so the letter alone sets the row height.
+    expect(story).toMatch(/absolute inset-0 h-full w-full object-cover/);
+  });
+});

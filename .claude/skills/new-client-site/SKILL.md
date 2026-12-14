@@ -16,6 +16,7 @@ The operator's feedback on the first run, turned into rules. Check every item be
 **Fidelity to the chosen template**
 - The demo of the template (`apps/wedding-demo-cartas`, `apps/wedding-demo-botanico`) is the visual spec. Copy its section order, wrappers, headings and components, and swap only the content and palette. Do not invent a "simpler" custom section when a template component exists. If a template rule blocks real content (the Letters schedule used to require two events), relax the rule in the template with a test instead of working around it in the host.
 - Fix template-level problems in the template, so the demo improves too: missing motion, clipped text. Verify the demo after the change.
+- Paired blocks must stay balanced with the couple's real content, not the demo's. A shorter letter must not leave the story photo taller than the letter card: Letters stretches the photo to the card's height on desktop. Re-check such pairs whenever the copy length differs from the demo.
 - Compare the client page with the demo side by side (step 6) and look for spacing that depended on a section hidden on the client site. Example: the Letters reply card had no bottom margin because the demo's gift section followed it.
 
 **Use the materials the couple provided**
