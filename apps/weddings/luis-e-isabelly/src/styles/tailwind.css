@@ -7,18 +7,56 @@
 @source "../../../../../packages/templates/cartas-do-nosso-sim/src";
 @source "../../../../../packages/wedding-features/src";
 
-/* Luis Gustavo & Isabelly: sage green and white, following the printed invitation. */
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin-wght.woff2") format("woff2");
+}
+
+/* Luis Gustavo & Isabelly: sage green and white, following the printed
+   invitation. Two greens: the invitation's sage for the names and the large
+   decorative pieces, and a darker green for small text and buttons, where the
+   sage would not reach a readable contrast on the ivory background. */
 :root[data-wedding-theme="letters"] {
+  --invitation-sage: #8f9f72;
+  --invitation-sage-ink: #757d62;
+  --invitation-frame: #89988e;
   --template-ivory: #f6f5ef;
   --template-paper: #fdfdf9;
   --template-olive: #4a6543;
   --template-ink: #22301f;
   --template-muted: #5b6957;
-  --template-line: rgba(74, 101, 67, 0.24);
+  --template-line: rgba(137, 152, 142, 0.38);
   --template-input-line: #7d8d79;
   --template-tint: #e7ede1;
   --template-line-soft: rgba(246, 245, 239, 0.3);
   --wedding-gold: #b8975a;
+}
+
+/* The invitation sets the names and headings in a light, high-contrast
+   serif; Cormorant Garamond replaces the template's Georgia for them. Body
+   text keeps the template's sans serif. */
+:root[data-wedding-theme="letters"] .font-template-serif {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-weight: 500;
+}
+
+/* The couple's names use the invitation's sage (3.9:1 on ivory, enough for
+   text this large) with the looser spacing this typeface needs. */
+:root[data-wedding-theme="letters"] h1.font-template-serif {
+  color: var(--invitation-sage-ink);
+  letter-spacing: -0.02em;
+}
+
+/* The monogram badge and the reply card are framed like the invitation. */
+:root[data-wedding-theme="letters"] [aria-hidden="true"]:has(> img[src$="monogram.png"]) {
+  border-color: var(--invitation-sage);
+}
+
+:root[data-wedding-theme="letters"] .demo-reply {
+  border-color: var(--invitation-frame);
 }
 
 /* The Letters layout gives the reply card no bottom margin because the demo's
