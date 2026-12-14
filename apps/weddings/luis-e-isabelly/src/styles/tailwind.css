@@ -51,7 +51,8 @@
 }
 
 /* The monogram badge and the reply card are framed like the invitation. */
-:root[data-wedding-theme="letters"] [aria-hidden="true"]:has(> img[src$="monogram.png"]) {
+:root[data-wedding-theme="letters"]
+[aria-hidden="true"]:has(> img[src$="monogram.png"]) {
   border-color: var(--invitation-sage);
 }
 
