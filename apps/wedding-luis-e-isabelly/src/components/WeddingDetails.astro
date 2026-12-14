@@ -1,0 +1,19 @@
+---
+import { details } from "../siteContent";
+---
+
+<section id={details.id} class="mx-[var(--template-page-inset)] mt-[clamp(4rem,8vw,7rem)] border-y border-template-line py-[clamp(3rem,6vw,5rem)] text-center" aria-labelledby={`${details.id}-title`}>
+  <h2 id={`${details.id}-title`} class="m-0 font-template-serif text-[clamp(2.25rem,5vw,4rem)] font-normal leading-[1.05] tracking-[-0.04em] text-template-olive">{details.title}</h2>
+  <div class="mx-auto my-8 flex w-40 items-center gap-3 text-[var(--wedding-gold)]" aria-hidden="true">
+    <span class="h-px flex-1 bg-current"></span><span class="size-1.5 rotate-45 bg-current"></span><span class="h-px flex-1 bg-current"></span>
+  </div>
+  <dl class="m-0 mx-auto grid max-w-3xl grid-cols-2 gap-[var(--template-letter-gap)] [@media(max-width:560px)]:grid-cols-1 [@media(max-width:560px)]:gap-10">
+    {details.items.map((item) => (
+      <div class="grid content-start gap-2">
+        <dt class="text-[0.72rem] font-semibold uppercase tracking-[0.14em] text-template-muted">{item.label}</dt>
+        <dd class="m-0 font-template-serif text-[clamp(1.75rem,3vw,2.5rem)] leading-tight text-template-ink">{item.value}</dd>
+        {item.note && <dd class="m-0 text-base text-template-muted">{item.note}</dd>}
+      </div>
+    ))}
+  </dl>
+</section>

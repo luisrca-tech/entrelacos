@@ -1,6 +1,6 @@
 // Publishable Pagar.me keys. They only tokenize cards and ship in the browser
 // bundle anyway, so they are checked in; secret keys (sk_) never belong here.
-const PAGARME_PUBLIC_KEYS = {
+export const PAGARME_PUBLIC_KEYS = {
   development: "pk_test_2z6JBOXt1izpDX7l",
   production: "pk_V3br2mHMMhDBlE5Z",
 } as const;

@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "luis-e-isabelly",
+  "compatibility_date": "2026-09-09",
+  "assets": {
+    "directory": "./dist"
+  },
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "luis-e-isabelly.entrelacosbr.site",
+      "custom_domain": true
+    }
+  ]
+}
