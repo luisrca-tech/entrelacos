@@ -21,6 +21,12 @@ export type MessageMuralProps = {
   apiOrigin: string;
   fetcher?: typeof fetch;
   refreshIntervalMs?: number;
+  /**
+   * Keeps the closest `[data-mural-section]` hidden, without error toasts,
+   * until the API reports the mural as enabled. Client sites use it so a
+   * mural the couple has not turned on never shows as paused.
+   */
+  hiddenUntilEnabled?: boolean;
 };
 
 type MuralMessage = PublicMuralResponse["messages"][number];
@@ -77,6 +83,7 @@ export function MessageMural({
   apiOrigin,
   fetcher,
   refreshIntervalMs = 30_000,
+  hiddenUntilEnabled = false,
 }: MessageMuralProps) {
   const apiResult = useMemo(() => {
     try {
@@ -100,12 +107,15 @@ export function MessageMural({
   const refreshVersion = useRef(0);
   const nextCursorRef = useRef<string | null>(null);
   const [messageOpen, setMessageOpen] = useState(false);
+  const rootRef = useRef<HTMLElement>(null);
+  // Read inside load() so a hidden mural never reports failures to guests.
+  const silentRef = useRef(hiddenUntilEnabled);
 
   const load = useCallback(
     async (append: boolean, notify = false) => {
       if (!apiResult.api) {
         setError(apiResult.error);
-        if (notify) toast.error(apiResult.error);
+        if (notify && !silentRef.current) toast.error(apiResult.error);
         setLoading(false);
         return;
       }
@@ -132,10 +142,10 @@ export function MessageMural({
         setNextCursor(result.nextCursor);
       } catch (cause) {
         if (version === refreshVersion.current) {
-          if (
+          const turnedOff =
             cause instanceof WeddingMessagesApiError &&
-            (cause.code === "MURAL_DISABLED" || cause.code === "SITE_INACTIVE")
-          ) {
+            (cause.code === "MURAL_DISABLED" || cause.code === "SITE_INACTIVE");
+          if (turnedOff) {
             setEnabled(false);
             setMessageOpen(false);
             if (cause.code === "SITE_INACTIVE") {
@@ -146,7 +156,9 @@ export function MessageMural({
           }
           const message = getMessageErrorMessage(cause);
           setError(message);
-          if (notify) {
+          // A mural that hides itself when turned off has nothing to report.
+          const quiet = silentRef.current || (hiddenUntilEnabled && turnedOff);
+          if (notify && !quiet) {
             toast.error(
               `${message} As mensagens exibidas podem estar desatualizadas.`,
             );
@@ -159,7 +171,7 @@ export function MessageMural({
         }
       }
     },
-    [apiResult],
+    [apiResult, hiddenUntilEnabled],
   );
 
   const visibility = getMuralVisibility(
@@ -171,6 +183,15 @@ export function MessageMural({
   useEffect(() => {
     void load(false, true);
   }, [load]);
+
+  useEffect(() => {
+    if (!hiddenUntilEnabled) return;
+    silentRef.current = !enabled;
+    const surface = rootRef.current?.closest<HTMLElement>(
+      "[data-mural-section]",
+    );
+    if (surface) surface.hidden = !enabled;
+  }, [enabled, hiddenUntilEnabled]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
@@ -194,6 +215,7 @@ export function MessageMural({
 
   return (
     <section
+      ref={rootRef}
       className={muralSectionClass}
       data-slot="message-mural"
       aria-labelledby="mural-title"
@@ -236,12 +258,15 @@ export function MessageMural({
           {error}
         </p>
       )}
-      {visibility.showPausedStatus && !loading && !error && (
-        <p className={muralStatusClass} role="status">
-          O mural está pausado para novas mensagens. As mensagens já publicadas
-          continuam disponíveis.
-        </p>
-      )}
+      {visibility.showPausedStatus &&
+        !hiddenUntilEnabled &&
+        !loading &&
+        !error && (
+          <p className={muralStatusClass} role="status">
+            O mural está pausado para novas mensagens. As mensagens já
+            publicadas continuam disponíveis.
+          </p>
+        )}
       {visibility.showEmptyState && !loading && !error && (
         <p className={muralStatusClass} role="status">
           Ainda não há mensagens publicadas.

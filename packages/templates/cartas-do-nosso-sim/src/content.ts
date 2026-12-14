@@ -601,8 +601,8 @@ export function validateScheduleContent(
   validateSectionContent(value, "schedule");
   assertObject(value, "schedule");
   assertNonEmptyString(value.guidanceLabel, "schedule.guidanceLabel");
-  if (!Array.isArray(value.entries) || value.entries.length < 2)
-    throw new TypeError("schedule.entries must contain at least two entries");
+  if (!Array.isArray(value.entries) || value.entries.length < 1)
+    throw new TypeError("schedule.entries must contain at least one entry");
   const ids = [value.id];
   for (let index = 0; index < value.entries.length; index += 1) {
     const entry = value.entries[index];

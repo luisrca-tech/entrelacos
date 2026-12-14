@@ -3,7 +3,7 @@ import { PAGARME_PUBLIC_KEYS } from "./showcaseBuildEnvironment";
 type Environment = "development" | "production";
 
 export interface ClientSite {
-  /** App directory under apps/. */
+  /** App directory under apps/, always weddings/<slug>. */
   directory: string;
   /** Template package the app composes; informational for operators. */
   template: "letters" | "botanical";
@@ -20,7 +20,7 @@ export interface ClientSite {
 // public host.
 export const clientSites: Record<string, ClientSite> = {
   "luis-e-isabelly": {
-    directory: "wedding-luis-e-isabelly",
+    directory: "weddings/luis-e-isabelly",
     template: "letters",
     panelSlug: "isabelly-e-luis",
     siteIds: { production: "6ebc21b6-4d5c-4652-93fb-c1d3df281863" },

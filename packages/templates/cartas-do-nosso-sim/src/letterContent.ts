@@ -14,6 +14,8 @@ export type LetterContent = {
   dateLabel: string;
   locationLabel: string;
   monogram: string;
+  /** Decorative monogram artwork shown in the cover badge instead of the text. */
+  monogramImage?: { src: string; width: number; height: number };
   action: HeroAction;
   story: SectionContent & { paragraphs: readonly string[] };
   photos: readonly ImageMedia[];
@@ -40,6 +42,17 @@ export function validateLetterContent(content: LetterContent): void {
   ] as const) {
     if (typeof content[key] !== "string" || !content[key].trim())
       throw new TypeError(`letter.${key} must be a non-empty string`);
+  }
+  if (content.monogramImage !== undefined) {
+    const { src, width, height } = content.monogramImage;
+    if (
+      typeof src !== "string" ||
+      !src.trim() ||
+      ![width, height].every((value) => Number.isInteger(value) && value > 0)
+    )
+      throw new TypeError(
+        "letter.monogramImage requires a source and positive integer dimensions",
+      );
   }
   for (const key of ["coverHandoff", "storyHandoff"] as const) {
     const value = content[key];

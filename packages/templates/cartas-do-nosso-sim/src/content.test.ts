@@ -486,22 +486,20 @@ describe("template-root v1 content contracts", () => {
         ],
       }),
     ).not.toThrow();
-    expect(() =>
-      validateScheduleContent({
-        id: "schedule",
-        title: "Programação",
-        guidanceLabel: "Orientações práticas",
-        entries: [
-          {
-            id: "ceremony",
-            time: "17:00",
-            title: "Cerimônia",
-            body: "Chegada",
-          },
-        ],
-        guidance: [],
-      }),
-    ).toThrow(/at least two/i);
+    const single = {
+      id: "schedule",
+      title: "Programação",
+      guidanceLabel: "Orientações práticas",
+      entries: [
+        { id: "reception", time: "12:00", title: "Recepção", body: "Almoço" },
+      ],
+      guidance: [],
+    };
+    // A wedding with a single event still uses the schedule.
+    expect(() => validateScheduleContent(single)).not.toThrow();
+    expect(() => validateScheduleContent({ ...single, entries: [] })).toThrow(
+      /at least one/i,
+    );
   });
 
   it("accepts an optional guidance detail image and rejects video", () => {
