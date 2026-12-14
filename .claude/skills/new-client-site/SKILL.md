@@ -88,7 +88,12 @@ Use sharp from `apps/api` (`node --input-type=module -e ...`; sharp resizes befo
   - square crop as in the quality bar;
   - `sharpen({ sigma: 0.7, m1: 0.4, m2: 1.2 })`;
   - WebP q≈86 at native size;
-  - a 1200×630 `social.jpg` (`fit: cover, position: attention`).
+  - a 1200×630 `social.jpg`, cropped by hand from the source photo: WhatsApp
+    and other chats show a centered square of it, so put the faces in the
+    middle third horizontally and vertically, with the whole head and some
+    sky above it. Check the centered 630×630 crop before shipping. When you
+    replace a published image, give it a new file name so chat caches fetch it
+    again.
 - **Monogram:**
   - extract the invitation's embedded image with PyMuPDF (`fitz`), or rasterize the page, and crop the monogram region with margin. Check the whole glyph is inside, including the swashes;
   - build alpha from the distance to the paper color and fill with the palette's olive;
