@@ -3,7 +3,8 @@ import { GiftSection } from "@entrelacos/template-cartas-do-nosso-sim/v1";
 import { GiftRegistry, GuestAccess, MessageMural } from "@entrelacos/wedding-features";
 import FeatureFallback from "@entrelacos/wedding-features/FeatureFallback.astro";
 import { guestAccess } from "../siteContent";
-// "demo-reply" is the Letters layout hook that frames the reply card.
+// "demo-reply" is the Letters layout hook that frames the reply card. The
+// mural stays hidden until the couple enables it in the panel.
 ---
 
 <section id="guest-access" class="demo-reply [padding:clamp(3rem,_6vw,_6rem)_var(--template-page-inset)] [border-top:1px_solid_var(--template-line)] [&_[data-slot='guest-access']]:[padding:0] [&_[data-slot='guest-access']]:[background:transparent]" aria-label="Confirmação de presença">
@@ -14,8 +15,8 @@ import { guestAccess } from "../siteContent";
 <GiftSection content={{ id: "gifts", title: "Lista de presentes", description: "Se quiser nos presentear, escolha um presente da nossa lista." }}>
   <GiftRegistry {...guestAccess} client:only="react" />
 </GiftSection>
-<section id="mural" class="[padding:clamp(3rem,_6vw,_6rem)_var(--template-page-inset)] [border-top:1px_solid_var(--template-line)] [&_[data-slot='message-mural']]:[padding:0] [&_[data-slot='message-mural']]:[background:transparent]" aria-label="Mural dos convidados">
-  <MessageMural {...guestAccess} client:only="react">
+<section id="mural" hidden data-mural-section class="[padding:clamp(3rem,_6vw,_6rem)_var(--template-page-inset)] [border-top:1px_solid_var(--template-line)] [&_[data-slot='message-mural']]:[padding:0] [&_[data-slot='message-mural']]:[background:transparent]" aria-label="Mural dos convidados">
+  <MessageMural {...guestAccess} hiddenUntilEnabled client:only="react">
     <FeatureFallback slot="fallback" loading="Carregando mural…" unavailable="O mural está indisponível no momento." />
   </MessageMural>
 </section>

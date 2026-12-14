@@ -3,7 +3,11 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // The v1 entrypoint also exports .astro components, which Vitest cannot
 // parse, so the test reads the validators from their source modules.
-import { validateNavigation } from "../../../packages/templates/cartas-do-nosso-sim/src/content";
+import {
+  validateNavigation,
+  validateScheduleContent,
+  validateVenueContent,
+} from "../../../packages/templates/cartas-do-nosso-sim/src/content";
 import { validateLetterContent } from "../../../packages/templates/cartas-do-nosso-sim/src/letterContent";
 
 afterEach(() => {
@@ -13,26 +17,34 @@ afterEach(() => {
 
 describe("Luis Gustavo & Isabelly site content", () => {
   it("satisfies the Letters template contracts", async () => {
-    const { letter, navigation } = await import("./siteContent");
+    const { letter, navigation, schedule, venue } = await import(
+      "./siteContent"
+    );
     expect(() => validateLetterContent(letter)).not.toThrow();
+    expect(() => validateScheduleContent(schedule)).not.toThrow();
+    expect(() => validateVenueContent(venue)).not.toThrow();
     expect(() => validateNavigation(navigation)).not.toThrow();
   });
 
-  it("ships every photo it references", async () => {
+  it("ships every image it references", async () => {
     const { letter, seo } = await import("./siteContent");
     const publicDirectory = resolve(import.meta.dirname, "../public");
     for (const path of [
       ...letter.photos.map((photo) => photo.src),
+      letter.monogramImage?.src ?? "",
       new URL(seo.socialImage.url).pathname,
     ])
       expect(existsSync(resolve(publicDirectory, `.${path}`))).toBe(true);
   });
 
   it("points every navigation link at a section on the page", async () => {
-    const { details, letter, navigation } = await import("./siteContent");
+    const { letter, navigation, schedule, venue } = await import(
+      "./siteContent"
+    );
     const ids = new Set([
       letter.story.id,
-      details.id,
+      schedule.id,
+      venue.id,
       "guest-access",
       "gifts",
       "mural",

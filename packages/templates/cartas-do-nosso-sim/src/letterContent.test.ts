@@ -26,6 +26,25 @@ const letter = {
 };
 
 describe("letter composition content", () => {
+  it("accepts an optional monogram image beside the text fallback", () => {
+    expect(() =>
+      validateLetterContent({
+        ...letter,
+        monogramImage: { src: "/monogram.png", width: 285, height: 271 },
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    { src: "", width: 285, height: 271 },
+    { src: "/monogram.png", width: 0, height: 271 },
+    { src: "/monogram.png", width: 285, height: 1.5 },
+  ])("rejects an invalid monogram image %o", (monogramImage) => {
+    expect(() => validateLetterContent({ ...letter, monogramImage })).toThrow(
+      /monogramImage/,
+    );
+  });
+
   it("accepts a letter without decorative transitions", () => {
     const { coverHandoff, storyHandoff, ...withoutTransitions } = letter;
     expect(() => validateLetterContent(withoutTransitions)).not.toThrow();

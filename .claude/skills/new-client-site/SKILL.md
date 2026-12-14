@@ -5,7 +5,7 @@ description: Create, deploy and link a new couple's wedding site from an existin
 
 # New client site
 
-Turns a couple's context into `apps/wedding-<slug>`, publishes it at `https://<slug>.entrelacosbr.site` and links it to the wedding the operator already created in the panel. First run: Luis Gustavo & Isabelly (`apps/wedding-luis-e-isabelly`, Letters, December 2026).
+Turns a couple's context into `apps/wedding-<slug>`, publishes it at `https://<slug>.entrelacosbr.site` and links it to the wedding the operator already created in the panel. First run: Luis Gustavo & Isabelly (`apps/wedding-luis-e-isabelly`, Letters, December 2026). The client site is not built by Cloudflare Workers Builds: redeploy it by hand after every merge that touches it or its template.
 
 ## Inputs to collect
 
@@ -35,17 +35,20 @@ The script selects `id, repository_slug, is_demo, public_url, lifecycle` and `si
 4. Write `wrangler.jsonc`: `name: <slug>`, `workers_dev: false`, one custom-domain route `<slug>.entrelacosbr.site`.
 5. Add `README.md` and `.env.example`, then run `bun install` (updates `bun.lock`; `bun run check:workspaces` must pass).
 
-### Template constraints found so far
+### Template notes (Letters)
 
-- Letters `ScheduleSection` requires **two or more** events. For a single event, render a host section (see `apps/wedding-luis-e-isabelly/src/components/WeddingDetails.astro`) instead of inventing a second one.
-- Letters accepts 2–3 photos. The cover crops to 4:5 on mobile and 5:4 at ≥1280px, centered, so portrait photos with faces in the middle work well.
-- The `demo-reply` class is the Letters layout's styling hook for the RSVP card; keep it.
+- Mirror the demo's structure: `LetterComposition`, then the `.letter-event` wrapper with `ScheduleSection` (one event or more) and a venue `<section>` (h2 + one `VenueSection` per venue, in a two-column grid when there are two), then `GuestFeatures`.
+- A venue needs a name, an address, a map embed and directions. With only a Google Maps pin, use its coordinates (`maps.google.com/maps?q=<lat>,<lng>&z=16&output=embed`, `dir/?api=1&destination=<lat>,<lng>`), reverse geocode the address with OpenStreetMap and tell the operator it is approximate.
+- `monogramImage` shows the couple's monogram from the invitation in the cover badge. Recolor it to the palette's olive on a transparent background (sharp raw pixels: alpha from the distance to the paper color), trim it and also use it as the favicon.
+- Wrap the mural in `<section id="mural" hidden data-mural-section>` and pass `hiddenUntilEnabled`. It appears, already working, once the couple enables it in the panel, and the layout hides the `#mural` links while it is hidden. Gifts behave the same way: they appear once receiving is ready and a gift is published.
+- The layout gives the `demo-reply` card no bottom margin, because the demo's gift section follows it. Client sites add it in `tailwind.css`, so the card never touches the mural divider or the footer.
+- Accepts 2–3 photos. The cover crops to 4:5 on mobile and 5:4 at ≥1280px, centered. Pre-crop each photo to a square centered on the couple, with the faces in the upper third and a little sky above.
 - The `@entrelacos/template-*/v1` entry exports `.astro` files that Vitest cannot parse. Tests import the validators from the template's `src/content.ts` and `src/letterContent.ts`.
 - The palette changes only the CSS variables, in the host `tailwind.css` under `:root[data-wedding-theme="letters"]`. Check text contrast against ivory and paper (≥4.5:1; ≥3:1 for input borders). Light sage or gold from an invitation is decorative only.
 
 ## 3. Photos
 
-Use sharp from `apps/api` (`node --input-type=module -e ...`). Apply EXIF rotate, `median(3)` and a light `sharpen`, resize to a 1200px width without enlarging, and save as WebP q≈84. Also make a 1200×630 `social.jpg` (`fit: cover, position: attention`). WhatsApp photos around 1300×2000 need no upscaling. Name the files `<names>-<subject>.webp`.
+Use sharp from `apps/api` (`node --input-type=module -e ...`). Apply EXIF rotate, then extract a square crop centered on the couple (overlay a coordinate grid to find it; sharp resizes before it composites, so do it in two steps). Add a light `sharpen` and save as WebP q≈86 at native size. Skip `median`, which makes hair look painted. Also make a 1200×630 `social.jpg` (`fit: cover, position: attention`). WhatsApp photos around 1300×2000 need no upscaling. Name the files `<names>-<subject>.webp`.
 
 ## 4. Verify locally
 

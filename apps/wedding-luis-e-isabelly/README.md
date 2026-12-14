@@ -18,4 +18,4 @@ The site is linked to its production record (public URL and trusted origin) with
 
 ## Listening
 
-The Letters `ScheduleSection` requires at least two events. This wedding has a single civil reception, so `WeddingDetails.astro` renders date, time, venue and attire with the template tokens instead of inventing a second event. The venue has no confirmed address yet, so no map section is rendered. The palette overrides only the template's CSS variables in `src/styles/tailwind.css`; the template package is unchanged.
+The page mirrors the Letters demo: letter, schedule (one civil reception), the venue with its map, RSVP, gifts and mural. The venue address comes from reverse geocoding the couple's map pin, because the street has no name in map data. The map and directions use the exact coordinates. Gifts and the mural stay hidden until the couple finishes receiving setup and publishes a gift, or enables the mural. The cover badge uses the monogram from the printed invitation, recolored to the palette. The palette overrides only the template's CSS variables in `src/styles/tailwind.css`.

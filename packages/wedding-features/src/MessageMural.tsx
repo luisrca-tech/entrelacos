@@ -21,6 +21,12 @@ export type MessageMuralProps = {
   apiOrigin: string;
   fetcher?: typeof fetch;
   refreshIntervalMs?: number;
+  /**
+   * Keeps the closest `[data-mural-section]` hidden, without error toasts,
+   * until the API reports the mural as enabled. Client sites use it so a
+   * mural the couple has not turned on never shows as paused.
+   */
+  hiddenUntilEnabled?: boolean;
 };
 
 type MuralMessage = PublicMuralResponse["messages"][number];
@@ -77,6 +83,7 @@ export function MessageMural({
   apiOrigin,
   fetcher,
   refreshIntervalMs = 30_000,
+  hiddenUntilEnabled = false,
 }: MessageMuralProps) {
   const apiResult = useMemo(() => {
     try {
@@ -100,6 +107,9 @@ export function MessageMural({
   const refreshVersion = useRef(0);
   const nextCursorRef = useRef<string | null>(null);
   const [messageOpen, setMessageOpen] = useState(false);
+  const rootRef = useRef<HTMLElement>(null);
+  // Read inside load() so a hidden mural never reports failures to guests.
+  const silentRef = useRef(hiddenUntilEnabled);
 
   const load = useCallback(
     async (append: boolean, notify = false) => {
@@ -146,7 +156,7 @@ export function MessageMural({
           }
           const message = getMessageErrorMessage(cause);
           setError(message);
-          if (notify) {
+          if (notify && !silentRef.current) {
             toast.error(
               `${message} As mensagens exibidas podem estar desatualizadas.`,
             );
@@ -173,6 +183,15 @@ export function MessageMural({
   }, [load]);
 
   useEffect(() => {
+    if (!hiddenUntilEnabled) return;
+    silentRef.current = !enabled;
+    const surface = rootRef.current?.closest<HTMLElement>(
+      "[data-mural-section]",
+    );
+    if (surface) surface.hidden = !enabled;
+  }, [enabled, hiddenUntilEnabled]);
+
+  useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
       return;
     }
@@ -194,6 +213,7 @@ export function MessageMural({
 
   return (
     <section
+      ref={rootRef}
       className={muralSectionClass}
       data-slot="message-mural"
       aria-labelledby="mural-title"
@@ -236,12 +256,15 @@ export function MessageMural({
           {error}
         </p>
       )}
-      {visibility.showPausedStatus && !loading && !error && (
-        <p className={muralStatusClass} role="status">
-          O mural está pausado para novas mensagens. As mensagens já publicadas
-          continuam disponíveis.
-        </p>
-      )}
+      {visibility.showPausedStatus &&
+        !hiddenUntilEnabled &&
+        !loading &&
+        !error && (
+          <p className={muralStatusClass} role="status">
+            O mural está pausado para novas mensagens. As mensagens já
+            publicadas continuam disponíveis.
+          </p>
+        )}
       {visibility.showEmptyState && !loading && !error && (
         <p className={muralStatusClass} role="status">
           Ainda não há mensagens publicadas.
