@@ -7,8 +7,8 @@ import {
   validateNavigation,
   validateScheduleContent,
   validateVenueContent,
-} from "../../../packages/templates/cartas-do-nosso-sim/src/content";
-import { validateLetterContent } from "../../../packages/templates/cartas-do-nosso-sim/src/letterContent";
+} from "../../../../packages/templates/cartas-do-nosso-sim/src/content";
+import { validateLetterContent } from "../../../../packages/templates/cartas-do-nosso-sim/src/letterContent";
 
 afterEach(() => {
   vi.unstubAllEnvs();

@@ -17,7 +17,12 @@ export function missingWorkspaceEntries(
 
 function packageDirectories(repositoryRoot: string): string[] {
   const directories: string[] = [];
-  for (const parent of ["apps", "packages", "packages/templates"]) {
+  for (const parent of [
+    "apps",
+    "apps/weddings",
+    "packages",
+    "packages/templates",
+  ]) {
     const parentPath = join(repositoryRoot, parent);
     if (!existsSync(parentPath)) continue;
     for (const entry of readdirSync(parentPath, { withFileTypes: true })) {

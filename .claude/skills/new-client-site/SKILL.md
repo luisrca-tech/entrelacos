@@ -5,7 +5,7 @@ description: Create, deploy, link and verify a new couple's wedding site from an
 
 # New client site
 
-Turns a couple's context into `apps/wedding-<slug>`, publishes it at `https://<slug>.entrelacosbr.site`, links it to the wedding the operator created in the panel, and proves that the site and the API work together. Reference run: Luis Gustavo & Isabelly (`apps/wedding-luis-e-isabelly`, Letters, December 2026), PRs #139 and #141.
+Turns a couple's context into `apps/weddings/<slug>`, publishes it at `https://<slug>.entrelacosbr.site`, links it to the wedding the operator created in the panel, and proves that the site and the API work together. Reference run: Luis Gustavo & Isabelly (`apps/weddings/luis-e-isabelly`, Letters, December 2026), PRs #139 and #141.
 
 Client sites are not built by Cloudflare Workers Builds. Redeploy them by hand (step 8) after every merge that touches the site or its template. Demos redeploy themselves.
 
@@ -52,7 +52,7 @@ Run a small `pg` script with `railway run -e production -s @entrelacos/api bun <
 
 ## 2. Register and scaffold
 
-1. Add the entry to `scripts/clientSiteBuildEnvironment.ts` (`directory`, `template`, `panelSlug`, `siteIds.production`).
+1. Add the entry to `scripts/clientSiteBuildEnvironment.ts` (`directory: "weddings/<slug>"`, `template`, `panelSlug`, `siteIds.production`). Client sites live in `apps/weddings/<slug>` (a root workspace glob); demos stay in `apps/wedding-demo-*`. One folder deeper than the demos, so relative paths (`@source` in `tailwind.css`, template imports in tests) need one more `../`.
 2. Copy the host config from the matching demo: `astro.config.mjs`, `tsconfig.json`, `src/env.d.ts`, `src/localPublicEnv.ts` (set the site ID), `src/styles/tailwind.css`, and `package.json` renamed to `@entrelacos/wedding-<slug>`. Do not copy `DemoSwitch`, `demo={true}` or `liveDemoSiteId`.
 3. Write `src/siteContent.ts` (site, SEO with `noindex, nofollow`, navigation, footer, letter, schedule, venue), `src/pages/index.astro` and `src/components/GuestFeatures.astro`.
 4. Write `wrangler.jsonc`: `name: <slug>`, `workers_dev: false`, one custom-domain route `<slug>.entrelacosbr.site`.
@@ -98,10 +98,10 @@ Use sharp from `apps/api` (`node --input-type=module -e ...`; sharp resizes befo
 ## 4. Verify locally
 
 ```sh
-bunx vitest run apps/wedding-<slug> packages/templates packages/wedding-features scripts apps/api/scripts
+bunx vitest run apps/weddings/<slug> packages/templates packages/wedding-features scripts apps/api/scripts
 bun scripts/buildClientSite.ts <slug> production
-bun run --cwd apps/wedding-<slug> typecheck
-bunx biome check apps/wedding-<slug> scripts
+bun run --cwd apps/weddings/<slug> typecheck
+bunx biome check apps/weddings/<slug> scripts
 ```
 
 If the template changed, also build and typecheck its demo (`bun scripts/buildShowcase.ts letters production`, `bun run --cwd apps/wedding-demo-cartas typecheck`).
@@ -134,7 +134,7 @@ The Worker lives in the **EntreLaços** Cloudflare account `3086b81259d579221678
 
 ```sh
 CLOUDFLARE_API_TOKEN="$(cat <secret-file>)" CLOUDFLARE_ACCOUNT_ID=3086b81259d579221678570ffa156ebc \
-  bunx wrangler deploy --config apps/wedding-<slug>/wrangler.jsonc
+  bunx wrangler deploy --config apps/weddings/<slug>/wrangler.jsonc
 ```
 
 ## 9. Link to the production wedding

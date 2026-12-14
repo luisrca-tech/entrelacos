@@ -36,6 +36,17 @@ describe("nested template workspace discovery", () => {
       "packages/templates/cartas-do-nosso-sim: workspace is absent from bun.lock",
     );
   });
+  it("detects a client wedding site missing from the lockfile", () => {
+    const root = fixture();
+    addPackage(
+      root,
+      "apps/weddings/luis-e-isabelly",
+      "@entrelacos/wedding-luis-e-isabelly",
+    );
+    expect(verifyWorkspaceDiscovery(root)).toContain(
+      "apps/weddings/luis-e-isabelly: workspace is absent from bun.lock",
+    );
+  });
   it("rejects duplicate package identities across flat and nested workspaces", () => {
     const root = fixture();
     addPackage(root, "packages/ui", "@entrelacos/duplicate");

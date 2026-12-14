@@ -9,9 +9,9 @@ Luis Gustavo and Isabelly's wedding site (23 January 2027), built on `@entrelaco
 | Public URL | https://luis-e-isabelly.entrelacosbr.site/ |
 
 ```sh
-bun run --cwd apps/wedding-luis-e-isabelly dev --port 4324   # local preview
+bun run --cwd apps/weddings/luis-e-isabelly dev --port 4324   # local preview
 bun scripts/buildClientSite.ts luis-e-isabelly production     # production build
-bunx wrangler deploy --config apps/wedding-luis-e-isabelly/wrangler.jsonc
+bunx wrangler deploy --config apps/weddings/luis-e-isabelly/wrangler.jsonc
 ```
 
 The site is linked to its production record (public URL and trusted origin) with `bun run --filter=@entrelacos/api site:link`; see `.claude/skills/new-client-site/SKILL.md`.

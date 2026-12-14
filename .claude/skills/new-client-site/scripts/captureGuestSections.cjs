@@ -58,7 +58,10 @@ async function giftFixture() {
     const state = await page.evaluate(() => ({
       gifts: !document.querySelector("[data-gift-section]")?.hidden,
       mural: !document.querySelector("[data-mural-section]")?.hidden,
-      links: [...document.querySelectorAll("header a")]
+      headerLinks: [...document.querySelectorAll("header a")]
+        .filter((link) => link.offsetParent)
+        .map((link) => link.textContent.trim()),
+      footerLinks: [...document.querySelectorAll("footer a")]
         .filter((link) => link.offsetParent)
         .map((link) => link.textContent.trim()),
     }));

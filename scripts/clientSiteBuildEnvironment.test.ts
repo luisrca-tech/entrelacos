@@ -56,7 +56,7 @@ describe("client site build environments", () => {
     for (const [slug, entry] of Object.entries(clientSites)) {
       expect(slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
       expect(entry.panelSlug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-      expect(entry.directory).toBe(`wedding-${slug}`);
+      expect(entry.directory).toBe(`weddings/${slug}`);
       expect(
         existsSync(
           resolve(
