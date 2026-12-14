@@ -26,7 +26,7 @@ export const seo = {
   canonical: new URL("/", siteUrl).href,
   robots: "noindex, nofollow" as const,
   socialImage: {
-    url: new URL("/luis-isabelly-social.jpg", siteUrl).href,
+    url: new URL("/luis-isabelly-social-2.jpg", siteUrl).href,
     alt: "Luis Gustavo e Isabelly abraçados diante de um pôr do sol",
   },
 };
