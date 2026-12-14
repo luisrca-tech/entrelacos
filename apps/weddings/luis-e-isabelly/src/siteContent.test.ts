@@ -59,7 +59,7 @@ describe("Luis Gustavo & Isabelly site content", () => {
     const { seo } = await import("./siteContent");
     expect(seo.canonical).toBe("https://luis-e-isabelly.entrelacosbr.site/");
     expect(seo.socialImage.url).toBe(
-      "https://luis-e-isabelly.entrelacosbr.site/luis-isabelly-social.jpg",
+      "https://luis-e-isabelly.entrelacosbr.site/luis-isabelly-social-2.jpg",
     );
   });
 });
