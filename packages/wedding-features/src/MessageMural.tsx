@@ -14,6 +14,13 @@ import {
   WeddingMessagesApi,
   WeddingMessagesApiError,
 } from "./messages";
+import {
+  OwnerPreviewFrame,
+  ownerPreviewSurface,
+  PreviewPlaceholderCards,
+  useOwnerRecognition,
+} from "./OwnerPreviewFrame";
+import { ownerPreviewAction } from "./ownerPreview";
 import { PublicMessageDialog } from "./PublicMessageDialog";
 
 export type MessageMuralProps = {
@@ -27,6 +34,11 @@ export type MessageMuralProps = {
    * mural the couple has not turned on never shows as paused.
    */
   hiddenUntilEnabled?: boolean;
+  /**
+   * With `hiddenUntilEnabled`, lets the couple (recognized by the API) see a
+   * preview of the hidden section with a link to turn it on in the panel.
+   */
+  panelOrigin?: string;
 };
 
 type MuralMessage = PublicMuralResponse["messages"][number];
@@ -84,6 +96,7 @@ export function MessageMural({
   fetcher,
   refreshIntervalMs = 30_000,
   hiddenUntilEnabled = false,
+  panelOrigin,
 }: MessageMuralProps) {
   const apiResult = useMemo(() => {
     try {
@@ -100,6 +113,15 @@ export function MessageMural({
   }, [apiOrigin, fetcher, siteId]);
   const [messages, setMessages] = useState<MuralMessage[]>([]);
   const [enabled, setEnabled] = useState(false);
+  // True once the API said the couple turned the mural off.
+  const [turnedOffByCouple, setTurnedOffByCouple] = useState(false);
+  const ownerRecognized = useOwnerRecognition(siteId);
+  const ownerPreview =
+    hiddenUntilEnabled &&
+    ownerRecognized &&
+    Boolean(panelOrigin) &&
+    turnedOffByCouple &&
+    !enabled;
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -134,6 +156,7 @@ export function MessageMural({
         });
         if (version !== refreshVersion.current) return;
         setEnabled(result.enabled);
+        setTurnedOffByCouple(!result.enabled);
         if (!result.enabled) setMessageOpen(false);
         setMessages((current) =>
           mergeMuralMessages(current, result.messages, append),
@@ -147,6 +170,8 @@ export function MessageMural({
             (cause.code === "MURAL_DISABLED" || cause.code === "SITE_INACTIVE");
           if (turnedOff) {
             setEnabled(false);
+            // An inactive site is not something the mural toggle can fix.
+            setTurnedOffByCouple(cause.code === "MURAL_DISABLED");
             setMessageOpen(false);
             if (cause.code === "SITE_INACTIVE") {
               setMessages([]);
@@ -193,6 +218,15 @@ export function MessageMural({
     if (surface) surface.hidden = !enabled;
   }, [enabled, hiddenUntilEnabled]);
 
+  useEffect(
+    () =>
+      ownerPreviewSurface(
+        rootRef.current?.closest<HTMLElement>("[data-mural-section]"),
+        ownerPreview,
+      ),
+    [ownerPreview],
+  );
+
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
       return;
@@ -212,6 +246,28 @@ export function MessageMural({
       window.removeEventListener(muralRefreshEventName(siteId), refresh);
     };
   }, [load, refreshIntervalMs, siteId]);
+
+  if (ownerPreview && panelOrigin) {
+    return (
+      <section
+        ref={rootRef}
+        className={muralSectionClass}
+        data-slot="message-mural"
+        aria-labelledby="mural-title"
+      >
+        <div className="grid gap-8">
+          <h2 className={muralHeadingClass} id="mural-title">
+            Mural dos convidados
+          </h2>
+          <OwnerPreviewFrame
+            action={ownerPreviewAction("mural", panelOrigin, siteId)}
+          >
+            <PreviewPlaceholderCards count={3} />
+          </OwnerPreviewFrame>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
