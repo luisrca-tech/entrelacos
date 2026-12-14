@@ -115,7 +115,13 @@ describe("mural hidden until the couple enables it", () => {
       );
       expect(surface.hidden).toBe(false);
       state = "disabled";
-      await refresh();
+      // The manual "Atualizar" button reloads with notifications on.
+      const update = [...surface.querySelectorAll("button")].find(
+        (button) => button.textContent === "Atualizar",
+      );
+      expect(update).toBeDefined();
+      await act(async () => update?.click());
+      await act(async () => {});
       expect(surface.hidden).toBe(true);
       state = "off";
       await refresh();
