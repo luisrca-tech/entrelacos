@@ -4,14 +4,14 @@ Luis Gustavo and Isabelly's wedding site (23 January 2027), built on `@entrelaco
 
 | Item | Value |
 | --- | --- |
-| Panel site | slug `isabelly-e-luis` (fixed at creation), production only |
+| Panel site | "Luis Gustavo & Isabelly", slug `isabelly-e-luis` (fixed at creation), production only |
 | Worker | `luis-e-isabelly` |
 | Public URL | https://luis-e-isabelly.entrelacosbr.site/ |
+| Deploy | Cloudflare Workers Builds, on every push to `main` |
 
 ```sh
 bun run --cwd apps/weddings/luis-e-isabelly dev --port 4324   # local preview
-bun scripts/buildClientSite.ts luis-e-isabelly production     # production build
-bunx wrangler deploy --config apps/weddings/luis-e-isabelly/wrangler.jsonc
+bun scripts/buildClientSite.ts luis-e-isabelly production     # production build (Workers Builds runs the same)
 ```
 
 The site is linked to its production record (public URL and trusted origin) with `bun run --filter=@entrelacos/api site:link`; see `.claude/skills/new-client-site/SKILL.md`.

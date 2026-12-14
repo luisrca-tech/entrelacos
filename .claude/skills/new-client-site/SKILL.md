@@ -7,7 +7,7 @@ description: Create, deploy, link and verify a new couple's wedding site from an
 
 Turns a couple's context into `apps/weddings/<slug>`, publishes it at `https://<slug>.entrelacosbr.site`, links it to the wedding the operator created in the panel, and proves that the site and the API work together. Reference run: Luis Gustavo & Isabelly (`apps/weddings/luis-e-isabelly`, Letters, December 2026), PRs #139 and #141.
 
-Client sites are not built by Cloudflare Workers Builds. Redeploy them by hand (step 8) after every merge that touches the site or its template. Demos redeploy themselves.
+Each client Worker is connected to GitHub through Cloudflare Workers Builds (step 8). After that, every push to `main` rebuilds and deploys it, including template changes, like the demos. Only the first deploy is manual.
 
 ## Quality bar
 
@@ -48,7 +48,7 @@ Ask only for what is missing and blocking:
 
 ## 1. Read the production record (read only)
 
-Run a small `pg` script with `railway run -e production -s @entrelacos/api bun <script>` from `apps/api`. It selects `id, repository_slug, is_demo, public_url, lifecycle, mural_enabled` and the `site_origin` rows. Record the site **id** (UUID) and the **repository_slug** (the panel slug). The panel slug cannot be edited after creation, so the registry stores it separately as `panelSlug`.
+Run a small `pg` script with `railway run -e production -s @entrelacos/api bun <script>` from `apps/api`. It selects `id, repository_slug, is_demo, public_url, lifecycle, mural_enabled` and the `site_origin` rows. Record the site **id** (UUID) and the **repository_slug** (the panel slug). The panel slug cannot be edited after creation, so the registry stores it separately as `panelSlug`. Also check `display_name`, `partner_one_name` and `partner_two_name` against the couple's chosen order and full names. The panel shows them, and the operator may have typed them in another order. Fix them with the site update service (`updateSite` from `apps/api/src/sites.ts`, fields `displayName` and `coupleNames`): read first, then apply, after the operator confirms.
 
 ## 2. Register and scaffold
 
@@ -130,12 +130,42 @@ Branch `feat/site-<slug>` (or `fix/<slug>-feedback`). Open a PR to `main` with t
 
 ## 8. Deploy
 
-The Worker lives in the **EntreLaços** Cloudflare account `3086b81259d579221678570ffa156ebc` (zone `entrelacosbr.site`); ignore stale `wrangler-account.json` caches. If `wrangler whoami` shows another account, ask for an API token through a secret request (Workers Scripts edit, Workers Routes edit, zone read):
+The Worker lives in the **EntreLaços** Cloudflare account `3086b81259d579221678570ffa156ebc` (zone `entrelacosbr.site`); ignore stale `wrangler-account.json` caches. If `wrangler whoami` shows another account, ask for an API token through a secret request (Workers Scripts edit, Workers Routes edit, zone read, Workers Builds edit).
+
+**First deploy (manual, creates the Worker and its custom domain):**
 
 ```sh
 CLOUDFLARE_API_TOKEN="$(cat <secret-file>)" CLOUDFLARE_ACCOUNT_ID=3086b81259d579221678570ffa156ebc \
   bunx wrangler deploy --config apps/weddings/<slug>/wrangler.jsonc
 ```
+
+**Connect to GitHub (Workers Builds), after the site is merged to `main`.** The build command needs `apps/weddings/<slug>` to exist on `main`.
+
+1. Read the demo's trigger to reuse its repository connection and build token:
+   - `GET /accounts/<account>/workers/services/demo-cartas` → `default_environment.script.tag`;
+   - `GET /accounts/<account>/builds/workers/<tag>/triggers` → `repo_connection.repo_connection_uuid` (`entrelacos` on GitHub) and `build_token_uuid`.
+2. Get the client Worker's tag the same way: `GET /accounts/<account>/workers/services/<slug>`.
+3. Create the trigger, with `POST /accounts/<account>/builds/triggers` and this body:
+
+   ```json
+   {
+     "external_script_id": "<client tag>",
+     "repo_connection_uuid": "<from the demo>",
+     "build_token_uuid": "<from the demo>",
+     "trigger_name": "<slug> production",
+     "build_command": "bun scripts/buildClientSite.ts <slug> production",
+     "deploy_command": "node apps/weddings/<slug>/node_modules/wrangler/bin/wrangler.js deploy --config apps/weddings/<slug>/wrangler.jsonc",
+     "root_directory": "/",
+     "branch_includes": ["main"],
+     "branch_excludes": [],
+     "path_includes": ["*"],
+     "path_excludes": [],
+     "build_caching_enabled": false
+   }
+   ```
+
+   `path_includes: ["*"]` also rebuilds the site when the template changes.
+4. Prove it: run `POST /accounts/<account>/builds/triggers/<trigger_uuid>/builds` with `{"branch":"main"}`, then poll `GET /accounts/<account>/builds/builds/<build_uuid>` until `status` is `stopped` and `build_outcome` is `success`. The build can wait in the queue behind PR builds for several minutes.
 
 ## 9. Link to the production wedding
 
