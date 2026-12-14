@@ -47,6 +47,7 @@ import {
   giftFeeExplanation,
   useGiftPricingPreview,
 } from "./GiftPricingSettings";
+import { GiftSiteVisibility } from "./GiftSiteVisibility";
 import { OverflowMenu } from "./OverflowMenu";
 import {
   type PendingGiftPhoto,
@@ -76,6 +77,8 @@ export type GiftEditorViewProps = {
     position: number,
   ) => ReactNode;
   renderPreview?: (gift: GiftItem, position: number) => ReactNode;
+  /** Hides the guest-site visibility notice (demonstration catalogs). */
+  hideSiteVisibility?: boolean;
 };
 
 const noPendingPhoto: PendingGiftPhoto = { file: null, alt: "" };
@@ -391,6 +394,7 @@ export function GiftEditorView({
   onReorder,
   renderMedia,
   renderPreview,
+  hideSiteVisibility = false,
 }: GiftEditorViewProps) {
   const idPrefix = useId();
   const [editor, setEditor] = useState<
@@ -706,6 +710,13 @@ export function GiftEditorView({
             Adicionar presente
           </AdminButton>
         </header>
+      )}
+
+      {!editing && !hideSiteVisibility && (
+        <GiftSiteVisibility
+          receivingReady
+          publishedCount={loading || error ? null : published}
+        />
       )}
 
       {loading && (
