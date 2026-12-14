@@ -21,6 +21,7 @@ The operator's feedback on the first run, turned into rules. Check every item be
 
 **Use the materials the couple provided**
 - The invitation is the brand source. Take the palette, the verse and invitation lines, the event naming ("Recepção 12:00") and above all the **monogram** from it. The monogram goes in the cover badge (`monogramImage`) and the favicon, never text initials when artwork exists.
+- **Colors and typography come from the couple's context**, not from the template defaults and not from a "safe" approximation. Sources, in order: the invitation or save-the-date, colors the couple named ("verde e branco"), the photos' mood. Sample hex values from the artwork, map each to a role (names, monogram, frames, accents, small text, buttons) and keep the invitation's own hue wherever contrast allows; darken only where it is needed for small text. Identify the invitation's typefaces (display face for the names, text face) and pick the closest open font. Before shipping, put the hero next to the invitation and ask: would the couple recognize their invitation? Report any color or font that still differs and why.
 - Names in the order the couple asks for, everywhere (title, letter signature, SEO, alt text, footer, monogram badge). Confirm the order: it may differ from the invitation.
 - A map pin or venue link is the venue source. Use the exact coordinates for the map and directions.
 
@@ -69,7 +70,8 @@ Run a small `pg` script with `railway run -e production -s @entrelacos/api bun <
   - `GiftSection` with `GiftRegistry`, without `demo`;
   - `<section id="mural" hidden data-mural-section>` with `<MessageMural hiddenUntilEnabled>`.
 - In the host `tailwind.css`:
-  - the palette, as CSS variables only, under `:root[data-wedding-theme="letters"]`. Check text contrast ≥4.5:1 on ivory and paper, and ≥3:1 for input borders; light sage or gold from the invitation is decorative only;
+  - the palette, as CSS variables only, under `:root[data-wedding-theme="letters"]`. Check text contrast ≥4.5:1 on ivory and paper, and ≥3:1 for input borders; do not stop at a "darker version" of the invitation color: use the invitation's own hue for the names (`h1`, large text needs only ≥3:1), the monogram and the frames, and keep the darker shade for small text and buttons. Sample the colors from the invitation image instead of guessing;
+  - the typography: match the invitation's display face for the names and headings (for a light, high-contrast serif, self-host Cormorant Garamond under `public/fonts` with its OFL and override `.font-template-serif`); body text keeps the template's sans serif. Compare the hero side by side with the invitation;
   - a bottom margin for `.demo-reply`.
 - **Venue with only a map pin:**
   - map embed: `maps.google.com/maps?q=<lat>,<lng>&z=16&output=embed`;
@@ -96,7 +98,7 @@ Use sharp from `apps/api` (`node --input-type=module -e ...`; sharp resizes befo
     again.
 - **Monogram:**
   - extract the invitation's embedded image with PyMuPDF (`fitz`), or rasterize the page, and crop the monogram region with margin. Check the whole glyph is inside, including the swashes;
-  - build alpha from the distance to the paper color and fill with the palette's olive;
+  - build alpha from the distance to the paper color and fill with the monogram's own color sampled from the invitation;
   - dilate the alpha by about 2px so hairlines survive at 40–64px;
   - trim, pad by 8px, PNG. Use it as `monogramImage` and as the favicon.
 
