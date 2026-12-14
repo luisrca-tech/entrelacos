@@ -60,8 +60,8 @@ export const letter: LetterContent = {
   // The couple's monogram from the printed invitation.
   monogramImage: {
     src: "/luis-isabelly-monogram.png",
-    width: 285,
-    height: 271,
+    width: 289,
+    height: 275,
   },
   dateLabel,
   locationLabel: venueName,

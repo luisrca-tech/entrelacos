@@ -97,6 +97,63 @@ describe("mural hidden until the couple enables it", () => {
     expect(surface.textContent).not.toContain("pausado");
   });
 
+  it("hides again without a toast when the couple turns it off", async () => {
+    const notify = vi.fn();
+    window.addEventListener("entrelacos:toast", notify);
+    try {
+      let state: "on" | "off" | "disabled" = "on";
+      const surface = await mount(
+        vi.fn<typeof fetch>(async () =>
+          state === "disabled"
+            ? reply({ code: "MURAL_DISABLED" }, 409)
+            : reply({
+                enabled: state === "on",
+                messages: [],
+                nextCursor: null,
+              }),
+        ),
+      );
+      expect(surface.hidden).toBe(false);
+      state = "disabled";
+      await refresh();
+      expect(surface.hidden).toBe(true);
+      state = "off";
+      await refresh();
+      expect(surface.hidden).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("entrelacos:toast", notify);
+    }
+  });
+
+  it("stays silent when the public configuration is missing", async () => {
+    const notify = vi.fn();
+    window.addEventListener("entrelacos:toast", notify);
+    try {
+      const surface = document.createElement("section");
+      surface.dataset.muralSection = "";
+      surface.hidden = true;
+      const host = document.createElement("div");
+      surface.append(host);
+      document.body.append(surface);
+      const root = createRoot(host);
+      mounted.push(root);
+      await act(async () => {
+        root.render(
+          createElement(MessageMural, {
+            siteId: "",
+            apiOrigin: "",
+            hiddenUntilEnabled: true,
+          }),
+        );
+      });
+      expect(surface.hidden).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("entrelacos:toast", notify);
+    }
+  });
+
   it("leaves the surface alone without the option", async () => {
     const surface = await mount(
       vi.fn<typeof fetch>(async () =>

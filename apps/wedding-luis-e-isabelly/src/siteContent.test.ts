@@ -28,13 +28,14 @@ describe("Luis Gustavo & Isabelly site content", () => {
 
   it("ships every image it references", async () => {
     const { letter, seo } = await import("./siteContent");
+    expect(letter.monogramImage).toBeDefined();
     const publicDirectory = resolve(import.meta.dirname, "../public");
     for (const path of [
       ...letter.photos.map((photo) => photo.src),
-      letter.monogramImage?.src ?? "",
+      letter.monogramImage?.src,
       new URL(seo.socialImage.url).pathname,
     ])
-      expect(existsSync(resolve(publicDirectory, `.${path}`))).toBe(true);
+      expect(existsSync(resolve(publicDirectory, `.${path ?? ""}`))).toBe(true);
   });
 
   it("points every navigation link at a section on the page", async () => {

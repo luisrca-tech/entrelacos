@@ -115,7 +115,7 @@ export function MessageMural({
     async (append: boolean, notify = false) => {
       if (!apiResult.api) {
         setError(apiResult.error);
-        if (notify) toast.error(apiResult.error);
+        if (notify && !silentRef.current) toast.error(apiResult.error);
         setLoading(false);
         return;
       }
@@ -142,10 +142,10 @@ export function MessageMural({
         setNextCursor(result.nextCursor);
       } catch (cause) {
         if (version === refreshVersion.current) {
-          if (
+          const turnedOff =
             cause instanceof WeddingMessagesApiError &&
-            (cause.code === "MURAL_DISABLED" || cause.code === "SITE_INACTIVE")
-          ) {
+            (cause.code === "MURAL_DISABLED" || cause.code === "SITE_INACTIVE");
+          if (turnedOff) {
             setEnabled(false);
             setMessageOpen(false);
             if (cause.code === "SITE_INACTIVE") {
@@ -156,7 +156,9 @@ export function MessageMural({
           }
           const message = getMessageErrorMessage(cause);
           setError(message);
-          if (notify && !silentRef.current) {
+          // A mural that hides itself when turned off has nothing to report.
+          const quiet = silentRef.current || (hiddenUntilEnabled && turnedOff);
+          if (notify && !quiet) {
             toast.error(
               `${message} As mensagens exibidas podem estar desatualizadas.`,
             );
@@ -169,7 +171,7 @@ export function MessageMural({
         }
       }
     },
-    [apiResult],
+    [apiResult, hiddenUntilEnabled],
   );
 
   const visibility = getMuralVisibility(

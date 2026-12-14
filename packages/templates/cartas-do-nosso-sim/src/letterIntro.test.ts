@@ -24,3 +24,15 @@ describe("letter cover intro", () => {
     expect(composition).not.toContain("template-letter-name");
   });
 });
+
+describe("hero copy intro keyframes", () => {
+  const theme = readFileSync(resolve(import.meta.dirname, "theme.css"), "utf8");
+  const start = theme.indexOf("@keyframes template-hero-copy-intro");
+  const keyframes = theme.slice(start, theme.indexOf("\n}\n", start));
+
+  it("ends without clipping descenders that overflow the line box", () => {
+    const end = keyframes.slice(keyframes.indexOf("to {"));
+    expect(end).not.toMatch(/clip-path:\s*inset\(0\)/);
+    expect(end).toMatch(/clip-path:\s*inset\(-/);
+  });
+});
