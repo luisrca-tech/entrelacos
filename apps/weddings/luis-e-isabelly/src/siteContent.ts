@@ -36,7 +36,8 @@ export const navigation = {
   menuLabel: "Abrir menu",
   links: [
     { label: "A carta", href: "#story" },
-    { label: "O dia", href: "#details" },
+    { label: "Programação", href: "#schedule" },
+    { label: "Local", href: "#venue" },
     { label: "Confirmar presença", href: "#guest-access" },
     { label: "Presentes", href: "#gifts" },
     { label: "Mural", href: "#mural" },
@@ -56,6 +57,12 @@ export const footer = {
 export const letter: LetterContent = {
   cover: { id: "hero", eyebrow: "Nosso casamento", title: names },
   monogram: "L / I",
+  // The couple's monogram from the printed invitation.
+  monogramImage: {
+    src: "/luis-isabelly-monogram.png",
+    width: 289,
+    height: 275,
+  },
   dateLabel,
   locationLabel: venueName,
   action: { label: "Confirmar presença", href: "#guest-access" },
@@ -73,27 +80,60 @@ export const letter: LetterContent = {
       kind: "image",
       src: "/luis-isabelly-sunset-portrait.webp",
       alt: "Luis Gustavo e Isabelly sorriem abraçados diante de um pôr do sol nas montanhas",
-      width: 1200,
-      height: 1800,
+      width: 1000,
+      height: 1000,
     },
     {
       kind: "image",
       src: "/luis-isabelly-sunset-kiss.webp",
       alt: "Luis Gustavo beija o rosto de Isabelly ao entardecer",
-      width: 1200,
-      height: 1728,
+      width: 1076,
+      height: 1076,
     },
   ],
   signature: `Com carinho, ${names}`,
 };
 
-// The Letters schedule requires two or more events; this wedding has one,
-// so the host renders its own details section with the template tokens.
-export const details = {
-  id: "details",
-  title: dateLabel,
-  items: [
-    { id: "reception", label: "Recepção", value: "12:00", note: venueName },
-    { id: "attire", label: "Traje", value: "Esporte fino" },
+export const schedule = {
+  id: "schedule",
+  title: "Programação",
+  guidanceLabel: "Orientações práticas",
+  entries: [
+    {
+      id: "reception",
+      time: "12:00",
+      title: "Recepção",
+      body: "Celebração do nosso casamento civil.",
+      location: venueName,
+    },
   ],
+  guidance: [{ id: "attire", title: "Traje", body: "Esporte fino." }],
+};
+
+// Coordinates from the couple's Google Maps pin; the street has no name in
+// map data, so the address stops at the neighborhood.
+const venueCoordinates = "-16.735811,-49.412010";
+const venueAddress = "Residencial Maria Oliveira, Goiânia, GO, 74394-530";
+
+export const venue = {
+  id: "venue",
+  title: "Recepção · 12h",
+  name: venueName,
+  address: venueAddress,
+  mapEmbedUrl: `https://maps.google.com/maps?q=${venueCoordinates}&z=16&output=embed`,
+  directions: {
+    label: "Como chegar",
+    href: `https://www.google.com/maps/dir/?api=1&destination=${venueCoordinates}`,
+  },
+  fallback: {
+    label: "Abrir no mapa",
+    href: "https://www.google.com/maps/search/Espa%C3%A7o%20Beija%20Flor/@-16.735811233520508,-49.412010192871094,17z",
+  },
+  labels: {
+    mapTitle: `Mapa da ${venueName}`,
+    addressLabel: "Endereço",
+    copyLabel: "Copiar endereço",
+    copiedLabel: "Endereço copiado",
+    copyErrorLabel: "Não foi possível copiar o endereço",
+  },
 };

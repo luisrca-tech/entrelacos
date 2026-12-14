@@ -147,7 +147,7 @@
         "wrangler": "4.130.0",
       },
     },
-    "apps/wedding-luis-e-isabelly": {
+    "apps/weddings/luis-e-isabelly": {
       "name": "@entrelacos/wedding-luis-e-isabelly",
       "version": "0.0.0",
       "dependencies": {
@@ -538,7 +538,7 @@
 
     "@entrelacos/wedding-features": ["@entrelacos/wedding-features@workspace:packages/wedding-features"],
 
-    "@entrelacos/wedding-luis-e-isabelly": ["@entrelacos/wedding-luis-e-isabelly@workspace:apps/wedding-luis-e-isabelly"],
+    "@entrelacos/wedding-luis-e-isabelly": ["@entrelacos/wedding-luis-e-isabelly@workspace:apps/weddings/luis-e-isabelly"],
 
     "@esbuild-kit/core-utils": ["@esbuild-kit/core-utils@3.3.2", "", { "dependencies": { "esbuild": "~0.18.20", "source-map-support": "^0.5.21" } }, "sha512-sPRAnw9CdSsRmEtnsl2WXWdyquogVpB3yZ3dgwJfe8zrOzTsV7cJvmwrKVa+0ma5BoiGJ+BoqkMvawbayKUsqQ=="],
 

@@ -1,0 +1,25 @@
+---
+import { LetterComposition, ScheduleSection, VenueSection, WeddingLayout } from "@entrelacos/template-cartas-do-nosso-sim/v1";
+import { AdminRecognition } from "@entrelacos/wedding-features";
+import GuestFeatures from "../components/GuestFeatures.astro";
+import { access, footer, inactive, letter, navigation, schedule, seo, site, venue } from "../siteContent";
+import "../styles/tailwind.css";
+---
+
+<WeddingLayout locale="pt-BR" site={site} seo={seo} navigation={inactive ? undefined : navigation} footer={inactive ? undefined : footer}>
+  <Fragment slot="head"><link rel="icon" href="/luis-isabelly-monogram.png" type="image/png" /></Fragment>
+  {inactive ? <section class="[min-height:70vh] grid [place-content:center] [padding:6rem_1.5rem] text-center" aria-labelledby="site-inactive-title"><h1 id="site-inactive-title">Site indisponível</h1><p>Este site de casamento está temporariamente indisponível.</p></section> : <Fragment>
+    <LetterComposition content={letter} />
+    <div class="letter-event [margin:4rem_auto_0] border-y border-template-line [&_>_section]:[padding:clamp(3rem,_6vw,_5rem)_var(--template-page-inset)] [&_>_section+section]:border-t [&_>_section+section]:border-template-line [&_#schedule_time]:[color:var(--template-olive)] [&_#schedule_time]:font-semibold">
+      <ScheduleSection content={schedule} tone="ivory" />
+      {/* One venue: heading left and card right, like the schedule above, so the map keeps the demo's proportions. */}
+      <section aria-labelledby="venue-heading" class="grid grid-cols-[var(--template-letter-columns)] gap-[var(--template-letter-gap)] [@media(max-width:960px)]:block">
+        <h2 id="venue-heading" class="m-0 mb-10 font-template-serif text-[clamp(2.5rem,5vw,4.5rem)] font-normal leading-[1.05] tracking-[-0.04em]">Local</h2>
+        <VenueSection content={venue} />
+      </section>
+    </div>
+    <GuestFeatures />
+  </Fragment>}
+  <Fragment slot="footer-attribution"><a class="underline-offset-4 hover:underline focus-visible:underline" href={import.meta.env.PUBLIC_LANDING_URL ?? "https://entrelacosbr.site/"}>{footer.attribution}</a></Fragment>
+  <Fragment slot="admin-access">{!inactive && access.siteId && access.apiOrigin && access.panelOrigin && <AdminRecognition {...access} client:load />}</Fragment>
+</WeddingLayout>

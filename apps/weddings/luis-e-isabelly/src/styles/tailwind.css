@@ -3,9 +3,9 @@
 @import "@entrelacos/wedding-features/theme.css";
 @import "@entrelacos/template-cartas-do-nosso-sim/theme.css";
 
-@source "../../../../packages/ui/src";
-@source "../../../../packages/templates/cartas-do-nosso-sim/src";
-@source "../../../../packages/wedding-features/src";
+@source "../../../../../packages/ui/src";
+@source "../../../../../packages/templates/cartas-do-nosso-sim/src";
+@source "../../../../../packages/wedding-features/src";
 
 /* Luis Gustavo & Isabelly: sage green and white, following the printed invitation. */
 :root[data-wedding-theme="letters"] {
@@ -19,4 +19,11 @@
   --template-tint: #e7ede1;
   --template-line-soft: rgba(246, 245, 239, 0.3);
   --wedding-gold: #b8975a;
+}
+
+/* The Letters layout gives the reply card no bottom margin because the demo's
+   gift section follows it. Here gifts and mural can both be hidden, so the
+   card keeps its own space before the next divider or the footer. */
+:root[data-wedding-theme="letters"] .demo-reply {
+  margin-bottom: clamp(3rem, 6vw, 5rem);
 }
