@@ -48,6 +48,16 @@ export {
   WeddingMessagesApi,
   WeddingMessagesApiError,
 } from "./messages";
+export type {
+  OwnerPreviewReason,
+  OwnerRecognitionDetail,
+} from "./ownerPreview";
+export {
+  isOwnerRecognized,
+  ownerRecognitionEventName,
+  publishOwnerRecognition,
+  subscribeOwnerRecognition,
+} from "./ownerPreview";
 export type { PublicMessageFormProps } from "./PublicMessageForm";
 export { PublicMessageForm } from "./PublicMessageForm";
 export type { RsvpFormGuest, RsvpFormProps } from "./RsvpForm";

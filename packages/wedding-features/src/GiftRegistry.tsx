@@ -37,6 +37,13 @@ import {
   type WeddingGiftsApiOptions,
 } from "./gifts";
 import {
+  OwnerPreviewFrame,
+  ownerPreviewSurface,
+  PreviewPlaceholderCards,
+  useOwnerRecognition,
+} from "./OwnerPreviewFrame";
+import { ownerPreviewAction } from "./ownerPreview";
+import {
   createPagarmeCardToken,
   PagarmeCardTokenError,
   pagarmePublicKey,
@@ -52,6 +59,11 @@ type CatalogOwner = {
 export type GiftRegistryProps = WeddingGiftsApiOptions & {
   /** Overrides the build-time PUBLIC_PAGARME_PUBLIC_KEY (local preview). */
   pagarmePublicKey?: string;
+  /**
+   * Lets the couple (recognized by the API) see a preview of the section
+   * while it is hidden for guests, with a link to finish the setup.
+   */
+  panelOrigin?: string;
 };
 
 const finalPaymentStates = new Set(["RECEIVED", "REFUNDED", "CLOSED_UNPAID"]);
@@ -119,6 +131,7 @@ function GiftRegistryRuntime({
   demo = false,
   liveDemoSiteId,
   pagarmePublicKey: publicKeyOverride,
+  panelOrigin,
   catalogOwner,
 }: GiftRegistryProps & { catalogOwner: { current: CatalogOwner } }) {
   const publicKey = publicKeyOverride ?? pagarmePublicKey();
@@ -167,6 +180,8 @@ function GiftRegistryRuntime({
   const [catalogError, setCatalogError] = useState(false);
   const [catalogShown, setCatalogShown] = useState(false);
   const catalogEverShown = useRef(false);
+  const [receivingNotReady, setReceivingNotReady] = useState(false);
+  const ownerRecognized = useOwnerRecognition(siteId);
   const [state, dispatch] = useReducer(
     giftCheckoutReducer,
     undefined,
@@ -194,6 +209,16 @@ function GiftRegistryRuntime({
     recovering ||
     state.checkoutStatus !== null;
 
+  // Why guests do not see the section yet, shown only to the recognized couple.
+  const previewReason =
+    !demo && !visible && ownerRecognized && panelOrigin
+      ? receivingNotReady
+        ? "receiving"
+        : currentCatalog && currentCatalog.mode !== "disabled" && !catalogError
+          ? "gifts"
+          : null
+      : null;
+
   useEffect(() => {
     const surface = root.current?.closest<HTMLElement>("[data-gift-section]");
     if (surface) surface.hidden = !visible;
@@ -201,6 +226,15 @@ function GiftRegistryRuntime({
       if (surface) surface.hidden = true;
     };
   }, [visible]);
+
+  useEffect(
+    () =>
+      ownerPreviewSurface(
+        root.current?.closest<HTMLElement>("[data-gift-section]"),
+        previewReason !== null,
+      ),
+    [previewReason],
+  );
 
   useEffect(() => {
     // The saved attempt stays untouched so it resumes once payments return.
@@ -268,6 +302,7 @@ function GiftRegistryRuntime({
             }
             setCatalogLoading(false);
             setCatalogError(false);
+            setReceivingNotReady(false);
             catalogFailureNotified.current = false;
           }
         } catch (error) {
@@ -279,6 +314,7 @@ function GiftRegistryRuntime({
             const notReady =
               error instanceof WeddingGiftsApiError &&
               error.code === "RECEIVING_NOT_READY";
+            setReceivingNotReady(notReady);
             if (notReady) setCatalogShown(false);
             const silent = notReady || !catalogEverShown.current;
             if (!silent && !catalogFailureNotified.current) {
@@ -588,6 +624,18 @@ function GiftRegistryRuntime({
     } finally {
       inFlight.current = false;
     }
+  }
+
+  if (previewReason && panelOrigin) {
+    return (
+      <div ref={root} data-gift-runtime className="grid min-w-0 gap-5">
+        <OwnerPreviewFrame
+          action={ownerPreviewAction(previewReason, panelOrigin, siteId)}
+        >
+          <PreviewPlaceholderCards count={3} />
+        </OwnerPreviewFrame>
+      </div>
+    );
   }
 
   return (

@@ -166,7 +166,7 @@ export function MessagesSection({ siteId, lifecycle, publicUrl }: Props) {
                       : "max-w-full whitespace-normal bg-admin-subtle text-admin-text-secondary"
                   }
                 >
-                  {muralEnabled ? "Recebendo mensagens" : "Envios pausados"}
+                  {muralEnabled ? "Visível no site" : "Oculto no site"}
                 </Badge>
               )}
             </div>
@@ -176,8 +176,8 @@ export function MessagesSection({ siteId, lifecycle, publicUrl }: Props) {
                 : !muralLoaded
                   ? "Configuração indisponível"
                   : muralEnabled
-                    ? "Visitantes podem enviar mensagens pelo site."
-                    : "Novos envios pausados. As mensagens continuam no site."}
+                    ? "Os convidados veem a seção no site e podem deixar mensagens."
+                    : "O mural não aparece no site enquanto estiver desativado. Ao ativar, os convidados passam a ver a seção e a deixar recados."}
             </p>
           </div>
         </div>
@@ -203,12 +203,12 @@ export function MessagesSection({ siteId, lifecycle, publicUrl }: Props) {
                 "PATCH",
                 { enabled },
                 enabled
-                  ? "Mural ativado. Visitantes podem publicar novas mensagens."
-                  : "Mural desativado para novos envios. As mensagens existentes continuam visíveis.",
+                  ? "Mural ativado. Os convidados já veem a seção no site."
+                  : "Mural oculto. A seção deixou de aparecer no site.",
               );
             }}
           />
-          Receber mensagens
+          Mostrar no site
         </label>
       </div>
 
@@ -314,7 +314,7 @@ export function MessagesSection({ siteId, lifecycle, publicUrl }: Props) {
                   </a>
                 )}
               </div>
-              <MuralPreview />
+              <MuralPreview hidden={muralLoaded && !muralEnabled} />
             </div>
           )
         ) : (
@@ -437,16 +437,24 @@ export function MessagesSection({ siteId, lifecycle, publicUrl }: Props) {
  * Static illustration of the public mural while it is still empty. It reuses
  * the public MessageMural copy and has nothing interactive in it.
  */
-function MuralPreview() {
+function MuralPreview({ hidden }: { hidden: boolean }) {
   return (
     <figure
       className="m-0 grid min-w-0 gap-2"
       aria-label="Como aparece no site"
+      data-mural-hidden={hidden ? "true" : undefined}
     >
-      <figcaption className="text-[11px] font-bold uppercase tracking-[0.13em] text-admin-text-secondary">
+      <figcaption className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.13em] text-admin-text-secondary">
         Como aparece no site
+        {hidden && (
+          <span className="rounded-full bg-admin-subtle px-2.5 py-1 text-admin-text">
+            Oculto para os convidados
+          </span>
+        )}
       </figcaption>
-      <div className="grid gap-3 rounded-xl border border-dashed border-admin-border-strong bg-admin-canvas p-4">
+      <div
+        className={`grid gap-3 rounded-xl border border-dashed border-admin-border-strong bg-admin-canvas p-4 ${hidden ? "opacity-50" : ""}`}
+      >
         <div>
           <p className="m-0 text-[11px] font-bold uppercase tracking-[0.13em] text-admin-accent-hover">
             Recados

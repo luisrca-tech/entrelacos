@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showcaseBuildEnvironment } from "../../../scripts/showcaseBuildEnvironment";
 import { GiftRegistry } from "./GiftRegistry";
 import { writePendingGiftCheckout } from "./giftCheckoutStorage";
+import { publishOwnerRecognition } from "./ownerPreview";
 
 describe("runtime gift registry initial render", () => {
   it("preserves runtime identity until the API transport or scope changes", () => {
@@ -125,6 +126,7 @@ describe("mounted server catalog runtime", () => {
     });
     mounts.length = 0;
     window.sessionStorage.clear();
+    delete document.documentElement.dataset.ownerPreview;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -136,7 +138,11 @@ describe("mounted server catalog runtime", () => {
   async function mount(
     fetcher: typeof fetch,
     siteId = "wedding-a",
-    policy: { demo?: boolean; liveDemoSiteId?: string } = {},
+    policy: {
+      demo?: boolean;
+      liveDemoSiteId?: string;
+      panelOrigin?: string;
+    } = {},
   ) {
     const surface = document.createElement("section");
     surface.dataset.giftSection = "";
@@ -1153,5 +1159,136 @@ describe("mounted server catalog runtime", () => {
     ready = true;
     await refocus();
     expect(surface.hidden).toBe(false);
+  });
+
+  describe("owner preview of a hidden gift section", () => {
+    const panel = "https://panel.example.test";
+    const notice =
+      "Prévia visível só para vocês, porque entraram pelo painel. Os convidados ainda não veem esta seção.";
+    const notReady = () =>
+      vi.fn<typeof fetch>(async () =>
+        reply({ code: "RECEIVING_NOT_READY" }, 409),
+      );
+    const empty = () =>
+      vi.fn<typeof fetch>(async (url) => {
+        const q = query(url);
+        return reply({
+          ...page(q.siteId, q.page, q.q),
+          gifts: [],
+          total: 0,
+          totalPages: 1,
+          hasNext: false,
+        });
+      });
+    async function recognize(recognized: boolean) {
+      await act(async () => {
+        publishOwnerRecognition("wedding-a", recognized);
+        await flush();
+      });
+    }
+
+    it("never previews without recognition or without a panel origin", async () => {
+      const guest = await mount(notReady(), "wedding-a", {
+        panelOrigin: panel,
+      });
+      expect(guest.surface.hidden).toBe(true);
+      expect(guest.surface.textContent).not.toContain("Prévia");
+      const noPanel = await mount(notReady(), "wedding-a");
+      await recognize(true);
+      expect(noPanel.surface.hidden).toBe(true);
+      expect(noPanel.surface.textContent).not.toContain("Prévia");
+    });
+
+    it("offers receiving setup when receiving is not ready, silently", async () => {
+      const notify = vi.fn();
+      window.addEventListener("entrelacos:toast", notify);
+      try {
+        const m = await mount(notReady(), "wedding-a", { panelOrigin: panel });
+        await recognize(true);
+        expect(m.surface.hidden).toBe(false);
+        expect(m.surface.dataset.ownerPreview).toBe("");
+        expect(m.surface.textContent).toContain(notice);
+        const link = m.surface.querySelector<HTMLAnchorElement>("a");
+        expect(link?.textContent).toBe("Configurar recebimento");
+        expect(link?.getAttribute("href")).toBe(
+          `${panel}/sites/wedding-a/receiving`,
+        );
+        expect(link?.target).toBe("");
+        const faded = m.surface.querySelector("[aria-hidden='true']");
+        expect(faded?.hasAttribute("inert")).toBe(true);
+        expect(faded?.contains(link ?? null)).toBe(false);
+        await recognize(false);
+        expect(m.surface.hidden).toBe(true);
+        expect(m.surface.dataset.ownerPreview).toBeUndefined();
+        expect(notify).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener("entrelacos:toast", notify);
+      }
+    });
+
+    it("offers adding gifts when receiving is ready but nothing is published", async () => {
+      const m = await mount(empty(), "wedding-a", { panelOrigin: panel });
+      await recognize(true);
+      expect(m.surface.hidden).toBe(false);
+      expect(m.surface.textContent).toContain(notice);
+      const link = m.surface.querySelector<HTMLAnchorElement>("a");
+      expect(link?.textContent).toBe("Adicionar presentes");
+      expect(link?.getAttribute("href")).toBe(`${panel}/sites/wedding-a/gifts`);
+    });
+
+    it("does not offer adding gifts while money gifts are switched off", async () => {
+      const fetcher = vi.fn<typeof fetch>(async (url) => {
+        const q = query(url);
+        return reply({
+          ...page(q.siteId, q.page, q.q),
+          mode: "disabled",
+          gifts: [],
+          total: 0,
+          totalPages: 1,
+          hasNext: false,
+        });
+      });
+      const m = await mount(fetcher, "wedding-a", { panelOrigin: panel });
+      await recognize(true);
+      expect(m.surface.hidden).toBe(true);
+      expect(m.surface.textContent).not.toContain("Prévia");
+    });
+
+    it("hands the section back to guests once gifts are published", async () => {
+      let published = false;
+      const fetcher = vi.fn<typeof fetch>(async (url) => {
+        const q = query(url);
+        return published
+          ? reply(page(q.siteId, q.page, q.q))
+          : reply({
+              ...page(q.siteId, q.page, q.q),
+              gifts: [],
+              total: 0,
+              totalPages: 1,
+              hasNext: false,
+            });
+      });
+      const m = await mount(fetcher, "wedding-a", { panelOrigin: panel });
+      await recognize(true);
+      published = true;
+      await refocus();
+      expect(m.surface.hidden).toBe(false);
+      expect(m.surface.dataset.ownerPreview).toBeUndefined();
+      expect(m.surface.textContent).not.toContain("Prévia");
+    });
+
+    it("leaves a demonstration registry untouched", async () => {
+      const fetcher = vi.fn(async () =>
+        reply({ ...page(), mode: "demonstration" }),
+      );
+      const m = await mount(fetcher as typeof fetch, "wedding-a", {
+        demo: true,
+        panelOrigin: panel,
+      });
+      await recognize(true);
+      expect(m.surface.hidden).toBe(false);
+      expect(m.surface.dataset.ownerPreview).toBeUndefined();
+      expect(m.surface.textContent).not.toContain("Prévia");
+    });
   });
 });
