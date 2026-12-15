@@ -9,16 +9,6 @@ import {
   validateSerializableContent,
 } from "./content";
 
-/**
- * An older photo that the cover or the story photo is compared against with a
- * slider. The matching entry of `photos` is the "after" side.
- */
-export type PhotoComparison = {
-  before: ImageMedia;
-  beforeLabel: string;
-  afterLabel: string;
-};
-
 export type LetterContent = {
   cover: SectionContent;
   dateLabel: string;
@@ -29,8 +19,6 @@ export type LetterContent = {
   action: HeroAction;
   story: SectionContent & { paragraphs: readonly string[] };
   photos: readonly ImageMedia[];
-  /** Turns the cover and/or story photo into a before and after slider. */
-  photoComparisons?: { cover?: PhotoComparison; story?: PhotoComparison };
   signature: string;
   coverHandoff?: string;
   storyHandoff?: string;
@@ -95,26 +83,4 @@ export function validateLetterContent(content: LetterContent): void {
     )
   )
     throw new TypeError("letter story requires non-empty paragraphs");
-  validatePhotoComparisons(content);
-}
-
-function validatePhotoComparisons(content: LetterContent): void {
-  const comparisons = content.photoComparisons;
-  if (comparisons === undefined) return;
-  for (const slot of ["cover", "story"] as const) {
-    const comparison = comparisons[slot];
-    if (comparison === undefined) continue;
-    const name = `letter.photoComparisons.${slot}`;
-    if (comparison.before?.kind !== "image")
-      throw new TypeError(`${name}.before must be an image`);
-    validateMedia(comparison.before, `${name}.before`);
-    for (const key of ["beforeLabel", "afterLabel"] as const) {
-      if (typeof comparison[key] !== "string" || !comparison[key].trim())
-        throw new TypeError(`${name}.${key} must be a non-empty string`);
-    }
-  }
-  if (comparisons.story && content.photos.length === 3)
-    throw new TypeError(
-      "letter.photoComparisons.story cannot be used with an insert photo",
-    );
 }

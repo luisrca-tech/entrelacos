@@ -12,7 +12,6 @@
     "./field": "./src/components/field.tsx",
     "./card": "./src/components/card.tsx",
     "./badge": "./src/components/badge.tsx",
-    "./before-after-slider": "./src/components/before-after-slider.tsx",
     "./table": "./src/components/table.tsx",
     "./popover": "./src/components/popover.tsx",
     "./select": "./src/components/select.tsx",

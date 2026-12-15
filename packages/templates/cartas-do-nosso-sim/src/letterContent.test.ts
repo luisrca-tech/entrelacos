@@ -45,55 +45,6 @@ describe("letter composition content", () => {
     );
   });
 
-  describe("photo comparisons", () => {
-    const comparison = {
-      before: { ...photo, src: "/then.webp", alt: "Years ago" },
-      beforeLabel: "Then",
-      afterLabel: "Now",
-    };
-
-    it("accepts a comparison for the cover, the story or both", () => {
-      for (const photoComparisons of [
-        { cover: comparison },
-        { story: comparison },
-        { cover: comparison, story: comparison },
-      ])
-        expect(() =>
-          validateLetterContent({ ...letter, photoComparisons }),
-        ).not.toThrow();
-    });
-
-    it.each([
-      [
-        "a video as the before photo",
-        { ...comparison, before: { kind: "video" } },
-      ],
-      [
-        "a before photo without text",
-        { ...comparison, before: { ...comparison.before, alt: "" } },
-      ],
-      ["an empty before label", { ...comparison, beforeLabel: " " }],
-      ["an empty after label", { ...comparison, afterLabel: "" }],
-    ])("rejects %s", (_name, cover) => {
-      expect(() =>
-        validateLetterContent({
-          ...letter,
-          photoComparisons: { cover } as never,
-        }),
-      ).toThrow(/photoComparisons\.cover/);
-    });
-
-    it("rejects a story comparison next to an insert photo", () => {
-      expect(() =>
-        validateLetterContent({
-          ...letter,
-          photos: [photo, photo, photo],
-          photoComparisons: { story: comparison },
-        }),
-      ).toThrow(/insert photo/);
-    });
-  });
-
   it("accepts a letter without decorative transitions", () => {
     const { coverHandoff, storyHandoff, ...withoutTransitions } = letter;
     expect(() => validateLetterContent(withoutTransitions)).not.toThrow();
