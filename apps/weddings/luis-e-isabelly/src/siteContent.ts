@@ -78,17 +78,17 @@ export const letter: LetterContent = {
   photos: [
     {
       kind: "image",
-      src: "/luis-isabelly-sunset-portrait.webp",
-      alt: "Luis Gustavo e Isabelly sorriem abraçados diante de um pôr do sol nas montanhas",
+      src: "/luis-isabelly-rio-portrait.webp",
+      alt: "Luis Gustavo beija o rosto de Isabelly, que sorri, com o Cristo Redentor ao fundo",
       width: 1000,
       height: 1000,
     },
     {
       kind: "image",
-      src: "/luis-isabelly-sunset-kiss.webp",
-      alt: "Luis Gustavo beija o rosto de Isabelly ao entardecer",
-      width: 1076,
-      height: 1076,
+      src: "/luis-isabelly-rio-kiss.webp",
+      alt: "Luis Gustavo e Isabelly se beijam com o morro do Corcovado ao fundo",
+      width: 1000,
+      height: 1000,
     },
   ],
   signature: `Com carinho, ${names}`,
