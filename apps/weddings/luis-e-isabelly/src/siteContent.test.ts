@@ -32,34 +32,10 @@ describe("Luis Gustavo & Isabelly site content", () => {
     const publicDirectory = resolve(import.meta.dirname, "../public");
     for (const path of [
       ...letter.photos.map((photo) => photo.src),
-      letter.photoComparisons?.cover?.before.src,
-      letter.photoComparisons?.story?.before.src,
       letter.monogramImage?.src,
       new URL(seo.socialImage.url).pathname,
     ])
       expect(existsSync(resolve(publicDirectory, `.${path ?? ""}`))).toBe(true);
-  });
-
-  it("compares the cover and the story photo, Rio on the left and the sunset on the right", async () => {
-    const { letter } = await import("./siteContent");
-    for (const slot of ["cover", "story"] as const) {
-      const comparison = letter.photoComparisons?.[slot];
-      expect(comparison?.beforeLabel).toBe("Rio");
-      expect(comparison?.afterLabel).toBe("Pôr do sol");
-      expect(comparison?.before.alt.length).toBeGreaterThan(10);
-    }
-    // Each pair is cropped to the same square so the faces line up.
-    const [cover, story] = letter.photos;
-    for (const [photo, slot] of [
-      [cover, "cover"],
-      [story, "story"],
-    ] as const) {
-      const before = letter.photoComparisons?.[slot]?.before;
-      expect([before?.width, before?.height]).toEqual([
-        photo.width,
-        photo.height,
-      ]);
-    }
   });
 
   it("points every navigation link at a section on the page", async () => {

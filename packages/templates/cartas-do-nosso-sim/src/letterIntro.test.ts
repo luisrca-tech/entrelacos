@@ -46,25 +46,3 @@ describe("story photo", () => {
     expect(story).toMatch(/absolute inset-0 h-full w-full object-cover/);
   });
 });
-
-describe("photo comparisons", () => {
-  it("swaps the cover and story photos for a slider only when a comparison is given", () => {
-    expect(composition).toContain("BeforeAfterSlider");
-    expect(composition).toContain("coverComparison");
-    expect(composition).toContain("storyComparison");
-    // The static photos stay as the default.
-    expect(composition).toContain("src={coverPhoto.src}");
-    expect(composition).toContain("src={storyPhoto.src}");
-  });
-
-  it("loads the cover slider with priority and hydrates it when idle", () => {
-    expect(composition).toMatch(/BeforeAfterSlider[\s\S]{0,400}priority/);
-    expect(composition).toMatch(/client:idle/);
-  });
-
-  it("keeps the story slider at the letter card height", () => {
-    expect(composition).toMatch(
-      /BeforeAfterSlider[^>]*className="absolute inset-0/,
-    );
-  });
-});

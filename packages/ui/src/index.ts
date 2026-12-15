@@ -14,11 +14,6 @@ export {
   AlertDialogTrigger,
 } from "./components/alert-dialog";
 export { Badge, badgeVariants } from "./components/badge";
-export type {
-  BeforeAfterImage,
-  BeforeAfterSliderProps,
-} from "./components/before-after-slider";
-export { BeforeAfterSlider } from "./components/before-after-slider";
 export { Button, buttonVariants } from "./components/button";
 export { Calendar, CalendarDayButton } from "./components/calendar";
 export {
