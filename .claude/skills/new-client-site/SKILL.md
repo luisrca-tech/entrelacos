@@ -28,6 +28,7 @@ The operator's feedback on the first run, turned into rules. Check every item be
 **Photos**
 - Check the resolution first. WhatsApp images around 1300×2000 are enough; do not upscale. Only enhance what is actually degraded.
 - Frame for the template's crops, not the original. Letters crops the cover 4:5 on mobile and 5:4 on wide screens, centered. Pre-crop a square centered on the couple, with the faces in the upper third and some sky or context above. Check both the mobile and the desktop captures.
+- Photo pairs (an older photo and a recent one of the same pose, "then and now"): use `photoComparisons` in the letter content, which turns the cover and/or story photo into a `BeforeAfterSlider`. Use the highest-resolution originals. Crop both photos of a pair to the same square with the faces at the same point and size (measure the face midpoint and head width on each original with a coordinate grid, scale the crop boxes by the head-width ratio, and check a 50/50 blend). Keep the faces near the vertical middle, since the slot crops the square to 4:5, 5:4 or 4:3, and keep the knob off them with `knobTop`. Test the drag on desktop and touch, and that a vertical swipe over the slider still scrolls the page.
 - Light sharpening only. Do not use median or other denoise filters, which make hair look painted.
 
 **Copy and sections**

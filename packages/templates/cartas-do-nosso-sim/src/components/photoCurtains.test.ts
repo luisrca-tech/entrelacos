@@ -87,6 +87,35 @@ describe("Letters photograph curtains", () => {
     enter(surface);
     expect(Element.prototype.animate).toHaveBeenCalledTimes(2);
   });
+  it("scales the whole slider instead of its first photo when one is marked", () => {
+    document.body.innerHTML =
+      '<figure><div data-photo-curtain><div data-curtain-scale><img alt="Then"><img alt="Now"></div><span data-curtain-layer aria-hidden="true"></span></div></figure>';
+    for (const img of document.querySelectorAll("img")) {
+      Object.defineProperty(img, "complete", {
+        configurable: true,
+        value: true,
+      });
+      Object.defineProperty(img, "naturalWidth", {
+        configurable: true,
+        value: 800,
+      });
+    }
+    const surface = document.querySelector(
+      "[data-photo-curtain]",
+    ) as HTMLElement;
+    const slider = document.querySelector("[data-curtain-scale]");
+    const layer = surface.querySelector("[data-curtain-layer]");
+    dispose = mountPhotoCurtains(
+      document,
+      window,
+      Object.assign(new EventTarget(), { matches: false }),
+    );
+    enter(surface);
+    const animated = vi.mocked(Element.prototype.animate).mock.contexts;
+    expect(animated).toHaveLength(2);
+    expect(animated).toContain(slider);
+    expect(animated).toContain(layer);
+  });
   it("waits for a lazy image and exposes failures without an opaque layer", () => {
     const { img, surface } = setup(false);
     enter(surface);

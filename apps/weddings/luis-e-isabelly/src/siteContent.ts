@@ -78,19 +78,45 @@ export const letter: LetterContent = {
   photos: [
     {
       kind: "image",
-      src: "/luis-isabelly-sunset-portrait.webp",
-      alt: "Luis Gustavo e Isabelly sorriem abraçados diante de um pôr do sol nas montanhas",
-      width: 1000,
-      height: 1000,
+      src: "/luis-isabelly-hero-now.webp",
+      alt: "Luis Gustavo e Isabelly abraçados diante de um pôr do sol nas montanhas",
+      width: 1100,
+      height: 1100,
     },
     {
       kind: "image",
-      src: "/luis-isabelly-sunset-kiss.webp",
+      src: "/luis-isabelly-story-now.webp",
       alt: "Luis Gustavo beija o rosto de Isabelly ao entardecer",
-      width: 1076,
-      height: 1076,
+      width: 1000,
+      height: 1000,
     },
   ],
+  // The older photos sit on the left of each slider; the sunset photos above
+  // are the "now" side. Each pair is cropped so the faces line up.
+  photoComparisons: {
+    cover: {
+      before: {
+        kind: "image",
+        src: "/luis-isabelly-hero-then.webp",
+        alt: "Luis Gustavo beija o rosto de Isabelly, que sorri, com o Cristo Redentor ao fundo",
+        width: 1100,
+        height: 1100,
+      },
+      beforeLabel: "Então",
+      afterLabel: "Agora",
+    },
+    story: {
+      before: {
+        kind: "image",
+        src: "/luis-isabelly-story-then.webp",
+        alt: "Luis Gustavo e Isabelly se beijam com o morro do Corcovado ao fundo",
+        width: 1000,
+        height: 1000,
+      },
+      beforeLabel: "Então",
+      afterLabel: "Agora",
+    },
+  },
   signature: `Com carinho, ${names}`,
 };
 
