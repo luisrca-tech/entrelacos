@@ -40,12 +40,12 @@ describe("Luis Gustavo & Isabelly site content", () => {
       expect(existsSync(resolve(publicDirectory, `.${path ?? ""}`))).toBe(true);
   });
 
-  it("compares the cover and the story photo with an older photo of the couple", async () => {
+  it("compares the cover and the story photo, Rio on the left and the sunset on the right", async () => {
     const { letter } = await import("./siteContent");
     for (const slot of ["cover", "story"] as const) {
       const comparison = letter.photoComparisons?.[slot];
-      expect(comparison?.beforeLabel).toBe("Então");
-      expect(comparison?.afterLabel).toBe("Agora");
+      expect(comparison?.beforeLabel).toBe("Rio");
+      expect(comparison?.afterLabel).toBe("Pôr do sol");
       expect(comparison?.before.alt.length).toBeGreaterThan(10);
     }
     // Each pair is cropped to the same square so the faces line up.

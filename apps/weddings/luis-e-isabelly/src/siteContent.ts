@@ -91,8 +91,8 @@ export const letter: LetterContent = {
       height: 1000,
     },
   ],
-  // The older photos sit on the left of each slider; the sunset photos above
-  // are the "now" side. Each pair is cropped so the faces line up.
+  // The Rio photos sit on the left of each slider and the sunset photos above
+  // on the right. Each pair is cropped so the faces line up.
   photoComparisons: {
     cover: {
       before: {
@@ -102,8 +102,8 @@ export const letter: LetterContent = {
         width: 1100,
         height: 1100,
       },
-      beforeLabel: "Então",
-      afterLabel: "Agora",
+      beforeLabel: "Rio",
+      afterLabel: "Pôr do sol",
     },
     story: {
       before: {
@@ -113,8 +113,8 @@ export const letter: LetterContent = {
         width: 1000,
         height: 1000,
       },
-      beforeLabel: "Então",
-      afterLabel: "Agora",
+      beforeLabel: "Rio",
+      afterLabel: "Pôr do sol",
     },
   },
   signature: `Com carinho, ${names}`,
