@@ -1,5 +1,4 @@
 ---
-import { BeforeAfterSlider } from "@entrelacos/ui";
 import LetterHandoff from "./LetterHandoff.astro";
 import { type LetterContent, validateLetterContent } from "../letterContent";
 
@@ -7,8 +6,6 @@ interface Props { content: LetterContent; }
 const { content } = Astro.props;
 validateLetterContent(content);
 const [coverPhoto, storyPhoto, insertPhoto] = content.photos;
-const coverComparison = content.photoComparisons?.cover;
-const storyComparison = content.photoComparisons?.story;
 const paragraphDelay = (index: number) => `${650 + index * 170}ms`;
 const folioClass = "m-0 mb-8 text-[0.72rem] font-semibold uppercase tracking-[0.14em] text-template-muted";
 ---
@@ -23,11 +20,7 @@ const folioClass = "m-0 mb-8 text-[0.72rem] font-semibold uppercase tracking-[0.
     <a class="inline-flex min-h-12 items-center justify-between gap-10 bg-template-olive px-6 py-3 text-template-ivory no-underline motion-safe:animate-template-hero-copy-intro motion-safe:[animation-delay:480ms]" href={content.action.href}>{content.action.label}<span aria-hidden="true">↗</span></a>
   </div>
   <figure class="m-0 mb-3 rotate-2 border border-template-line bg-[var(--template-paper)] p-[clamp(0.6rem,1.5vw,1.25rem)] shadow-[0_1rem_3rem_#30212a15] [@media(max-width:760px)]:mt-4 [@media(max-width:760px)]:w-[min(76%,22rem)] [@media(max-width:760px)]:justify-self-center">
-    <div class="relative overflow-hidden" data-photo-curtain>{coverComparison ? (
-      <BeforeAfterSlider client:idle data-curtain-scale="" knobTop={82} className="aspect-[4/5] w-full [@media(min-width:1280px)]:aspect-[5/4]" before={coverComparison.before} after={coverPhoto} beforeLabel={coverComparison.beforeLabel} afterLabel={coverComparison.afterLabel} priority />
-    ) : (
-      <img class="block aspect-[4/5] [@media(min-width:1280px)]:aspect-[5/4] h-auto w-full object-cover object-center" src={coverPhoto.src} alt={coverPhoto.alt} width={coverPhoto.width} height={coverPhoto.height} fetchpriority="high" />
-    )}<span data-curtain-layer aria-hidden="true"></span></div>
+    <div class="relative overflow-hidden" data-photo-curtain><img class="block aspect-[4/5] [@media(min-width:1280px)]:aspect-[5/4] h-auto w-full object-cover object-center" src={coverPhoto.src} alt={coverPhoto.alt} width={coverPhoto.width} height={coverPhoto.height} fetchpriority="high" /><span data-curtain-layer aria-hidden="true"></span></div>
   </figure>
   {content.coverHandoff && <LetterHandoff ruled>{content.coverHandoff}</LetterHandoff>}
 </section>
@@ -54,11 +47,7 @@ const folioClass = "m-0 mb-8 text-[0.72rem] font-semibold uppercase tracking-[0.
     <div class="relative flex min-w-0 flex-col self-stretch [@media(max-width:760px)]:block [@media(max-width:760px)]:max-w-[28rem] [@media(max-width:760px)]:self-auto" data-story-photo-fill>
       {/* Desktop: the photo fills the letter card's height; the image is out of flow so the letter alone sets the row height. */}
       <figure class="m-0 flex flex-1 flex-col border border-template-line bg-[var(--template-paper)] p-2.5">
-        <div class="relative min-h-72 flex-1 overflow-hidden [@media(max-width:760px)]:min-h-0" data-photo-curtain>{storyComparison ? (
-          <BeforeAfterSlider client:idle data-curtain-scale="" knobTop={82} className="absolute inset-0 [@media(max-width:760px)]:relative [@media(max-width:760px)]:inset-auto [@media(max-width:760px)]:aspect-[4/3]" before={storyComparison.before} after={storyPhoto} beforeLabel={storyComparison.beforeLabel} afterLabel={storyComparison.afterLabel} />
-        ) : (
-          <img class="absolute inset-0 h-full w-full object-cover [@media(max-width:760px)]:static [@media(max-width:760px)]:block [@media(max-width:760px)]:aspect-[4/3] [@media(max-width:760px)]:h-auto" src={storyPhoto.src} alt={storyPhoto.alt} width={storyPhoto.width} height={storyPhoto.height} loading="lazy" />
-        )}<span data-curtain-layer aria-hidden="true"></span></div>
+        <div class="relative min-h-72 flex-1 overflow-hidden [@media(max-width:760px)]:min-h-0" data-photo-curtain><img class="absolute inset-0 h-full w-full object-cover [@media(max-width:760px)]:static [@media(max-width:760px)]:block [@media(max-width:760px)]:aspect-[4/3] [@media(max-width:760px)]:h-auto" src={storyPhoto.src} alt={storyPhoto.alt} width={storyPhoto.width} height={storyPhoto.height} loading="lazy" /><span data-curtain-layer aria-hidden="true"></span></div>
       </figure>
     </div>
   )}
