@@ -48,6 +48,9 @@ export function mountPhotoCurtains(
       started = true;
       try {
         const mobile = browser.innerWidth <= 760;
+        // A slider holds two photos, so its whole surface takes the zoom.
+        const scaleTarget =
+          surface.querySelector<HTMLElement>("[data-curtain-scale]") ?? img;
         const options = {
           duration: mobile ? 1400 : 1800,
           delay: 160,
@@ -55,7 +58,7 @@ export function mountPhotoCurtains(
           easing: "cubic-bezier(0.65,0,0.35,1)",
         };
         animations.push(
-          img.animate(
+          scaleTarget.animate(
             [
               { transform: `scale(${mobile ? 1.02 : 1.035})` },
               { transform: "scale(1)" },
