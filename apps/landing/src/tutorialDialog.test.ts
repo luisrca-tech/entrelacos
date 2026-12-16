@@ -50,7 +50,7 @@ describe("tutorial dialog", () => {
       this.dispatchEvent(new Event("close"));
     };
     document.body.innerHTML = `
-      <button type="button" id="hero" data-tutorial-open
+      <button type="button" id="hero" hidden data-tutorial-open
         data-tutorial-title="${clip.title}" data-tutorial-src="${clip.videoUrl}"
         data-tutorial-poster="${clip.posterUrl}" data-tutorial-captions="${clip.captionsUrl}">open</button>
       <dialog data-tutorial-dialog aria-labelledby="tutorial-dialog-title">
@@ -74,6 +74,10 @@ describe("tutorial dialog", () => {
     trigger()?.focus();
     trigger()?.click();
   }
+
+  it("reveals the triggers only once the dialog can open", () => {
+    expect(trigger()?.hidden).toBe(false);
+  });
 
   it("opens the clip in the dialog", () => {
     open();

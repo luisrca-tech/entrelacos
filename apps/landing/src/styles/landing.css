@@ -2310,7 +2310,7 @@ body:has(.consent-notice:not([hidden])) {
   color: var(--wine);
   font: inherit;
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .tutorial-link > span[aria-hidden] {
@@ -2334,10 +2334,19 @@ body:has(.consent-notice:not([hidden])) {
   white-space: nowrap;
 }
 .hero-tutorial {
-  flex-basis: 100%;
+  margin-inline-start: 0.5rem;
 }
+/* Sits under the answer, inside its bottom padding. */
 .faq-tutorial {
-  margin-top: 0.25rem;
+  margin: -1.25rem 0 0.75rem;
+}
+/* /duvidas clips answers (overflow: hidden): leave room for the focus ring. */
+.faq-answer:has(> .faq-tutorial) {
+  margin-inline-start: -0.5rem;
+  padding-inline-start: 0.5rem;
+}
+html:has(.tutorial-dialog[open]) {
+  overflow: hidden;
 }
 .tutorial-dialog {
   width: min(760px, calc(100% - 2rem));
@@ -2388,7 +2397,10 @@ body:has(.consent-notice:not([hidden])) {
     margin: 0;
     border-radius: 0;
   }
+  /* Fill the screen so a tap below the player is not a backdrop click. */
   .tutorial-dialog-frame {
-    padding: max(1rem, env(safe-area-inset-top)) 1rem 1.5rem;
+    min-height: 100%;
+    align-content: center;
+    padding: max(1rem, env(safe-area-inset-top)) 0.75rem 1.5rem;
   }
 }

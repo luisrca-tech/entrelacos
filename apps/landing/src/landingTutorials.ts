@@ -24,11 +24,6 @@ const placements = {
 
 type Placement = keyof typeof placements;
 
-/**
- * The landing's tutorial videos, each null while its clip is unpublished, so
- * the page renders exactly as before. PUBLIC_TUTORIAL_VIDEO_BASE_URL selects
- * the hosting folder; a production build never points at a local server.
- */
 /** A catalog clip shown on the landing outside the fixed placements (FAQ). */
 export function landingTutorialClip(
   env: Environment,
@@ -41,6 +36,11 @@ export function landingTutorialClip(
   });
 }
 
+/**
+ * The landing's tutorial videos, each null while its clip is unpublished, so
+ * the page renders exactly as before. PUBLIC_TUTORIAL_VIDEO_BASE_URL selects
+ * the hosting folder; a production build never points at a local server.
+ */
 export function landingTutorials(
   env: Environment,
   production: boolean,

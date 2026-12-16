@@ -7,9 +7,10 @@ interface Props {
   class?: string;
 }
 const trigger = tutorialTrigger(Astro.props.clip);
+// Hidden until the dialog script runs, so it is never a dead button.
 ---
 {trigger && (
-  <button type="button" class:list={["tutorial-link", Astro.props.class]} {...trigger.data}>
+  <button type="button" hidden class:list={["tutorial-link", Astro.props.class]} {...trigger.data}>
     <span aria-hidden="true">▶</span><span class="tutorial-link-label">{trigger.label}</span><span class="tutorial-sr-only">: {trigger.title}</span>
   </button>
 )}

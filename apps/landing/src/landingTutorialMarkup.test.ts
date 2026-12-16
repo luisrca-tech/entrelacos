@@ -7,6 +7,8 @@ const read = (path: string) =>
 const home = read("./pages/index.astro");
 const questionsPage = read("./pages/duvidas.astro");
 const styles = read("./styles/landing.css");
+const link = read("./components/TutorialLink.astro");
+const dialog = read("./components/TutorialDialog.astro");
 
 describe("landing tutorial placement", () => {
   it("no longer has a walkthrough section", () => {
@@ -22,6 +24,12 @@ describe("landing tutorial placement", () => {
     );
     expect(hero).toContain("<TutorialLink clip={tutorials.howItWorks?.clip}");
     expect(home).toContain("<TutorialDialog");
+  });
+
+  it("keeps links hidden without JavaScript and the dialog out of smooth scrolling", () => {
+    expect(link).toMatch(/<button[^>]*\shidden\b/);
+    expect(dialog).toContain("data-lenis-prevent");
+    expect(styles).toContain("html:has(.tutorial-dialog[open])");
   });
 
   it("offers the fees and data clips from the FAQ answers", () => {

@@ -86,7 +86,8 @@ export function mountTutorialDialog(doc: Document): void {
 
   for (const trigger of doc.querySelectorAll<HTMLElement>(
     "[data-tutorial-open]",
-  ))
+  )) {
+    trigger.hidden = false;
     trigger.addEventListener("click", () => {
       const { tutorialTitle, tutorialSrc, tutorialPoster, tutorialCaptions } =
         trigger.dataset;
@@ -105,4 +106,5 @@ export function mountTutorialDialog(doc: Document): void {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
     });
+  }
 }
