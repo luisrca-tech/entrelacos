@@ -465,7 +465,9 @@ export function SiteWorkspace({
           (heading.showBackLink ||
             heading.showLifecycleBadge ||
             tutorialButton) && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            // The tutorial link always leads the row; anything else follows it.
+            <div className="mb-5 flex flex-wrap items-center gap-3">
+              {tutorialButton}
               {heading.showBackLink && (
                 <Link
                   className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
@@ -483,7 +485,6 @@ export function SiteWorkspace({
                   {labels[site.lifecycle]}
                 </Badge>
               )}
-              {tutorialButton}
             </div>
           )
         ) : (
@@ -518,6 +519,7 @@ export function SiteWorkspace({
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 [&:not(:has(>:not(:empty)))]:hidden [@media(min-width:761px)]:self-center [@media(max-width:760px)]:w-full [@media(max-width:760px)]:justify-start">
+                {tutorialButton}
                 {site.publicUrl &&
                   !["home", "invitations", "messages", "team", "help"].includes(
                     area,
@@ -538,7 +540,6 @@ export function SiteWorkspace({
                     {labels[site.lifecycle]}
                   </Badge>
                 )}
-                {tutorialButton}
                 <PageHeaderActionsSlot className="flex flex-wrap items-center gap-2.5" />
               </div>
             </div>

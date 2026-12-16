@@ -442,10 +442,10 @@ export function ReceivingOverviewTrack({
                           </Link>
                         )}
                       </h3>
-                      <StatusBadge status={step.status} />
                       <TutorialVideoLink
                         clip={receivingTutorialClip(step.id)}
                       />
+                      <StatusBadge status={step.status} />
                     </div>
                     <p className="m-0 text-sm leading-[1.5] text-admin-text-secondary">
                       {step.summary}
