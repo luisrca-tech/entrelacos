@@ -442,10 +442,14 @@ export function ReceivingOverviewTrack({
                           </Link>
                         )}
                       </h3>
-                      <TutorialVideoLink
-                        clip={receivingTutorialClip(step.id)}
-                      />
-                      <StatusBadge status={step.status} />
+                      {/* The tutorial link leads; the badge follows it, and
+                          the pair wraps as one unit on narrow screens. */}
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <TutorialVideoLink
+                          clip={receivingTutorialClip(step.id)}
+                        />
+                        <StatusBadge status={step.status} />
+                      </span>
                     </div>
                     <p className="m-0 text-sm leading-[1.5] text-admin-text-secondary">
                       {step.summary}
