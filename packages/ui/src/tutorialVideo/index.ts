@@ -17,6 +17,7 @@ export {
   type TutorialClipEntry,
   type TutorialClipId,
   type TutorialClipKind,
+  type TutorialClipTopic,
   tutorialBaseUrl,
   tutorialClipCatalog,
   tutorialClipIds,

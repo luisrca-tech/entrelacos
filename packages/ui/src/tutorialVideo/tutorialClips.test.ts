@@ -55,6 +55,27 @@ describe("tutorial clip catalog", () => {
       );
   });
 
+  it("files every clip under a help topic", () => {
+    const topics = Object.fromEntries(
+      tutorialClipIds.map((id) => [id, tutorialClipCatalog[id].topic]),
+    );
+    expect(topics).toEqual({
+      "panel-overview": "panel",
+      "invitations-rsvp": "invitations-and-site",
+      "messages-and-site": "invitations-and-site",
+      "payouts-activation": "payouts",
+      "payouts-fees-withdrawal": "payouts",
+      "data-privacy": "payouts",
+      "payments-history": "payouts",
+      "gifts-create-edit": "gifts",
+      "gifts-guest-checkout": "gifts",
+      "landing-how-it-works": "landing",
+      "landing-loop-site": "landing",
+      "landing-loop-gifts": "landing",
+      "landing-loop-payouts": "landing",
+    });
+  });
+
   it("ships with no clip enabled, so every clip stays hidden", () => {
     expect(resolveTutorialClips(tutorialClipIds, base)).toEqual([]);
   });
@@ -69,6 +90,7 @@ describe("tutorial clip resolution", () => {
       title: tutorialClipCatalog["panel-overview"].title,
       durationSeconds: tutorialClipCatalog["panel-overview"].durationSeconds,
       kind: "narrated",
+      topic: "panel",
       videoUrl: `${base}panel-overview.mp4`,
       posterUrl: `${base}panel-overview.jpg`,
       captionsUrl: `${base}panel-overview.pt-BR.vtt`,

@@ -31,12 +31,21 @@ export type TutorialClipId = (typeof tutorialClipIds)[number];
 /** `narrated`: voice, controls and pt-BR captions. `loop`: silent background loop. */
 export type TutorialClipKind = "narrated" | "loop";
 
+/** Where a clip is listed: the panel help groups by the first four. */
+export type TutorialClipTopic =
+  | "panel"
+  | "invitations-and-site"
+  | "payouts"
+  | "gifts"
+  | "landing";
+
 export type TutorialClipEntry = {
   /** pt-BR title shown to people (dialog list, accessible name). */
   title: string;
   /** Length used in the "Ver como faz (45 s)" label. */
   durationSeconds: number;
   kind: TutorialClipKind;
+  topic: TutorialClipTopic;
   /** MP4 file name, relative to the base URL. `null` keeps the clip hidden. */
   video: string | null;
   /** Poster image file name, relative to the base URL. Required. */
@@ -52,6 +61,7 @@ export type ResolvedTutorialClip = {
   title: string;
   durationSeconds: number;
   kind: TutorialClipKind;
+  topic: TutorialClipTopic;
   videoUrl: string;
   posterUrl: string;
   captionsUrl: string | null;
@@ -65,78 +75,91 @@ export const tutorialClipCatalog: TutorialClipCatalog = {
     title: "Visão geral do painel",
     durationSeconds: 60,
     kind: "narrated",
+    topic: "panel",
     ...hidden,
   },
   "invitations-rsvp": {
     title: "Convites e confirmações",
     durationSeconds: 70,
     kind: "narrated",
+    topic: "invitations-and-site",
     ...hidden,
   },
   "messages-and-site": {
     title: "Mensagens e mural do site",
     durationSeconds: 45,
     kind: "narrated",
+    topic: "invitations-and-site",
     ...hidden,
   },
   "payouts-activation": {
     title: "Ativar os recebimentos",
     durationSeconds: 70,
     kind: "narrated",
+    topic: "payouts",
     ...hidden,
   },
   "payouts-fees-withdrawal": {
     title: "Taxas e saques",
     durationSeconds: 60,
     kind: "narrated",
+    topic: "payouts",
     ...hidden,
   },
   "data-privacy": {
     title: "Como usamos os seus dados",
     durationSeconds: 45,
     kind: "narrated",
+    topic: "payouts",
     ...hidden,
   },
   "gifts-create-edit": {
     title: "Criar e editar presentes",
     durationSeconds: 60,
     kind: "narrated",
+    topic: "gifts",
     ...hidden,
   },
   "gifts-guest-checkout": {
     title: "Como o convidado presenteia",
     durationSeconds: 45,
     kind: "narrated",
+    topic: "gifts",
     ...hidden,
   },
   "payments-history": {
     title: "Histórico de pagamentos",
     durationSeconds: 45,
     kind: "narrated",
+    topic: "payouts",
     ...hidden,
   },
   "landing-how-it-works": {
     title: "Como funciona o Entrelaços",
     durationSeconds: 90,
     kind: "narrated",
+    topic: "landing",
     ...hidden,
   },
   "landing-loop-site": {
     title: "O site do casamento no celular",
     durationSeconds: 12,
     kind: "loop",
+    topic: "landing",
     ...hidden,
   },
   "landing-loop-gifts": {
     title: "Um convidado escolhendo um presente",
     durationSeconds: 12,
     kind: "loop",
+    topic: "landing",
     ...hidden,
   },
   "landing-loop-payouts": {
     title: "Saldo e saque no painel do casal",
     durationSeconds: 12,
     kind: "loop",
+    topic: "landing",
     ...hidden,
   },
 };
@@ -204,6 +227,7 @@ export function resolveTutorialClip(
     title: entry.title,
     durationSeconds: entry.durationSeconds,
     kind: entry.kind,
+    topic: entry.topic,
     videoUrl,
     posterUrl,
     captionsUrl,
