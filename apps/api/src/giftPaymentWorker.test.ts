@@ -523,4 +523,20 @@ describe("gift payment worker charge audit", () => {
     });
     expect(values.chargeAudit.findChargesByCode).not.toHaveBeenCalled();
   });
+
+  it("does not audit charges against an order whose code is not the checkout's", async () => {
+    const values = harness(reconcile());
+    values.checkouts.loadBinding.mockResolvedValue({
+      ...binding,
+      providerOrderId: null,
+    });
+    values.orders.findOrderByCode.mockResolvedValue({
+      ...order("order-pix-paid"),
+      code: "another-checkout",
+    });
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "RETRY",
+    });
+    expect(values.chargeAudit.findChargesByCode).not.toHaveBeenCalled();
+  });
 });

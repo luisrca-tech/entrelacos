@@ -249,7 +249,6 @@ export function createGiftPaymentWorker(
       await options.checkouts.closeMissingOrder(binding, now.toISOString());
       return null;
     }
-    await auditCharges(claim, binding, order);
     if (binding.providerOrderId === null) {
       if (order.code !== binding.attemptId)
         throw new Deferred("PAYMENT_CORRELATION_INVALID");
@@ -259,6 +258,7 @@ export function createGiftPaymentWorker(
         now.toISOString(),
       );
     }
+    await auditCharges(claim, binding, order);
     const transition = decideGiftOrderTransition(binding, order, now);
     const result = await options.posting.applyOrderTransition({
       binding,

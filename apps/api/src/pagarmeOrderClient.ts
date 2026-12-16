@@ -253,7 +253,7 @@ export function createPagarmeOrderClient(
       const page = record(
         await http.request(
           "GET",
-          `/charges?code=${encodeURIComponent(required(value, code))}`,
+          `/charges?code=${encodeURIComponent(required(value, code))}&size=${maxChargesPerCode}`,
         ),
       );
       if (!Array.isArray(page.data) || page.data.length > maxChargesPerCode)
@@ -270,9 +270,10 @@ export function createPagarmeOrderClient(
         )
           return malformed();
       }
-      return page.data
-        .map(readPagarmeCharge)
-        .filter((charge) => charge.code === value);
+      const charges = page.data.map(readPagarmeCharge);
+      // A listed charge without its code cannot be told apart: unreadable.
+      if (charges.some((charge) => charge.code === null)) return malformed();
+      return charges.filter((charge) => charge.code === value);
     },
     async cancelCharge(id, idempotencyKey) {
       return readPagarmeCharge(

@@ -251,7 +251,7 @@ describe("Pagar.me charge lookup by code", () => {
       fetch,
     }).findChargesByCode("checkout-fixture-2");
     expect(fetch.mock.calls[0][0]).toBe(
-      "https://api.pagar.me/core/v5/charges?code=checkout-fixture-2",
+      "https://api.pagar.me/core/v5/charges?code=checkout-fixture-2&size=100",
     );
     expect(fetch.mock.calls[0][1]?.method).toBe("GET");
     expect(charges.map((charge) => charge.id)).toEqual([
@@ -288,6 +288,10 @@ describe("Pagar.me charge lookup by code", () => {
     ["a body without a data list", { charges: [] }],
     ["a list that is not an object", []],
     ["a malformed charge", { data: [{ id: "not-a-charge" }] }],
+    [
+      "a listed charge without a code",
+      { data: [{ ...chargeBody("ch_fixtureCharge002"), code: null }] },
+    ],
     [
       "more charges than one page may hold",
       {

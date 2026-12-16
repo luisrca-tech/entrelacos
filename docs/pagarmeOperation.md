@@ -114,7 +114,7 @@ Every checkout still unresolved 10 minutes after creation (pending order, unknow
 
 #### Extra charges under the checkout code
 
-The order lookup can miss money: two `POST /orders` with the same `Idempotency-Key` created two paid charges in the sandbox (2026-11-25, below), and `GET /orders?code=` may list only one order. So every `ORDER_RECONCILE` re-read (the 10-minute sweep and the daily re-read of paid orders) also reads `GET /charges?code=<checkoutId>` (`findChargesByCode`, same strict parsing as the order client: at most 100 charges, exact code match, and a page whose `paging` says more charges exist is unreadable). Webhook events do not run it.
+The order lookup can miss money: two `POST /orders` with the same `Idempotency-Key` created two paid charges in the sandbox (2026-11-25, below), and `GET /orders?code=` may list only one order. So every `ORDER_RECONCILE` re-read (the 10-minute sweep and the daily re-read of paid orders) also reads `GET /charges?code=<checkoutId>` (`findChargesByCode`, same strict parsing as the order client: `size=100`, at most 100 charges, exact code match; a listed charge without a code, or a page whose `paging` says more charges exist, makes the lookup unreadable). Whether the list filters by code and echoes `code` on every charge is still unconfirmed in the sandbox. Webhook events do not run it.
 
 | Re-read | Judged against | Alert when |
 |---|---|---|
@@ -125,7 +125,7 @@ The order lookup can miss money: two `POST /orders` with the same `Idempotency-K
 A charge counts as paid when its status is `paid` or it reports a `paid_amount` (a later refund keeps it counted). Nothing extra is credited: the ledger still posts only the known order's single charge. The alert is critical and written once per checkout: no other re-read reopens it, not even after an operator resolves it. The kind check has no extra-charge kind, and a migration applied after the code would make every insert fail, so it is stored as `ORDER_MISMATCH` with `payment_reference = extra-charge:<checkoutId>` and `details = { reason: "EXTRA_PROVIDER_CHARGE", cause: "FOREIGN_CHARGE" | "MULTIPLE_PAID_CHARGES", providerOrderId, chargeCount, foreignChargeCount, paidChargeCount, amountCents, foreignChargeIds }` (`amountCents` is what was paid beyond the one expected charge; at most 8 ids, comma-separated). The owner finance panel lists it as "Cobrança extra no Pagar.me" (`EXTRA_PROVIDER_CHARGE`). The operator refunds the extra charge (`cancelCharge`, see Refunds) and resolves the alert with a note.
 
 A failed or unreadable charge lookup, or a failed alert write, never changes the order reconciliation and never resolves anything: it logs `gift_extra_charge_check_failed` (`CHARGE_LOOKUP_UNAVAILABLE`, `CHARGE_LOOKUP_REJECTED` or `EXTRA_CHARGE_ALERT_UNAVAILABLE`) and the next cycle reads again. A new alert also logs `gift_extra_charge_detected` (level error, with the cause). Known gap: an attempt closed as `FAILED` (`ORDER_NOT_FOUND`) or a reversed payment leaves the sweep, so a lookup that fails on that last re-read is not retried. Open alerts:
-`SELECT * FROM financial_operator_alert WHERE payment_reference LIKE 'extra-charge:%' ORDER BY created_at;`
+`SELECT * FROM financial_operator_alert WHERE resolved_at IS NULL AND payment_reference LIKE 'extra-charge:%' ORDER BY created_at;`
 
 A card decided in the creating call (paid or declined) is applied before the create response, so the guest sees the decision right away.
 
