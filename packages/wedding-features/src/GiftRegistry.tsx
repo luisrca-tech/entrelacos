@@ -174,8 +174,10 @@ function GiftRegistryRuntime({
   const catalogFailureNotified = useRef(false);
   const catalogActions = useRef<{
     page: (page: number) => void;
+    search: (q: string) => void;
   } | null>(null);
   const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogShown, setCatalogShown] = useState(false);
@@ -343,6 +345,18 @@ function GiftRegistryRuntime({
         if (!intentCurrent(generation)) return;
         query = parsed.data;
         setCatalogPage(page);
+        run();
+      },
+      search: (q) => {
+        if (!active) return;
+        // A new search always starts from the first page of its results.
+        const parsed = publicGiftCatalogQuerySchema.safeParse({ page: 1, q });
+        if (!parsed.success) return;
+        const generation = invalidate();
+        if (!intentCurrent(generation)) return;
+        query = parsed.data;
+        setCatalogPage(1);
+        setCatalogQuery(parsed.data.q);
         run();
       },
     };
@@ -675,6 +689,8 @@ function GiftRegistryRuntime({
                   loading: catalogLoading,
                   error: catalogError,
                   onPage: (page) => catalogActions.current?.page(page),
+                  query: catalogQuery,
+                  onSearch: (q) => catalogActions.current?.search(q),
                 }
               : undefined
           }

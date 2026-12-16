@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTutorialDuration,
+  productionTutorialVideoBaseUrl,
   resolveTutorialClip,
   resolveTutorialClips,
   type TutorialClipCatalog,
   tutorialClipCatalog,
   tutorialClipIds,
+  tutorialVideoBaseUrlOrDefault,
 } from "./tutorialClips";
 
 const base = "https://videos.example.com/tutorials/";
@@ -21,7 +23,6 @@ function catalogWith(
 const enabled = {
   video: "panel-overview.mp4",
   poster: "panel-overview.jpg",
-  captions: "panel-overview.pt-BR.vtt",
 };
 
 describe("tutorial clip catalog", () => {
@@ -76,8 +77,66 @@ describe("tutorial clip catalog", () => {
     });
   });
 
-  it("ships with no clip enabled, so every clip stays hidden", () => {
-    expect(resolveTutorialClips(tutorialClipIds, base)).toEqual([]);
+  it("publishes every clip from the production folder", () => {
+    const production = "https://media.entrelacosbr.site/tutorials/v1/";
+    expect(productionTutorialVideoBaseUrl).toBe(production);
+    for (const id of tutorialClipIds) {
+      const clip = resolveTutorialClip(
+        id,
+        productionTutorialVideoBaseUrl,
+        undefined,
+        {
+          allowLoopback: false,
+        },
+      );
+      const folder = `${production}${id.startsWith("landing-") ? "landing" : "panel"}/${id}/${id}`;
+      expect(clip, id).toMatchObject({
+        videoUrl: `${folder}.mp4`,
+        posterUrl: `${folder}.jpg`,
+      });
+    }
+  });
+
+  it("uses the real clip lengths, rounded to the second", () => {
+    expect(
+      Object.fromEntries(
+        tutorialClipIds.map((id) => [
+          id,
+          tutorialClipCatalog[id].durationSeconds,
+        ]),
+      ),
+    ).toEqual({
+      "panel-overview": 51,
+      "invitations-rsvp": 63,
+      "messages-and-site": 39,
+      "payouts-activation": 75,
+      "payouts-fees-withdrawal": 75,
+      "data-privacy": 58,
+      "gifts-create-edit": 70,
+      "gifts-guest-checkout": 53,
+      "payments-history": 30,
+      "landing-how-it-works": 59,
+      "landing-loop-site": 12,
+      "landing-loop-gifts": 12,
+      "landing-loop-payouts": 12,
+    });
+  });
+});
+
+describe("tutorial base URL setting", () => {
+  it.each([undefined, null, "", "   "])(
+    "falls back to the production folder when unset (%j)",
+    (value) => {
+      expect(tutorialVideoBaseUrlOrDefault(value)).toBe(
+        productionTutorialVideoBaseUrl,
+      );
+    },
+  );
+
+  it("keeps an explicitly configured folder", () => {
+    expect(tutorialVideoBaseUrlOrDefault(" https://cdn.example.com/v2/ ")).toBe(
+      "https://cdn.example.com/v2/",
+    );
   });
 });
 
@@ -93,7 +152,6 @@ describe("tutorial clip resolution", () => {
       topic: "panel",
       videoUrl: `${base}panel-overview.mp4`,
       posterUrl: `${base}panel-overview.jpg`,
-      captionsUrl: `${base}panel-overview.pt-BR.vtt`,
     });
   });
 
@@ -149,32 +207,33 @@ describe("tutorial clip resolution", () => {
     ).not.toBeNull();
   });
 
-  it.each([
-    { video: null },
-    { video: "" },
-    { poster: null },
-    { captions: null },
-  ])("hides a narrated clip with a missing file name (%j)", (missing) => {
-    expect(
-      resolveTutorialClip(
-        "panel-overview",
-        base,
-        catalogWith({ ...enabled, ...missing }),
-      ),
-    ).toBeNull();
-  });
+  it.each([{ video: null }, { video: "" }, { poster: null }])(
+    "hides a narrated clip with a missing file name (%j)",
+    (missing) => {
+      expect(
+        resolveTutorialClip(
+          "panel-overview",
+          base,
+          catalogWith({ ...enabled, ...missing }),
+        ),
+      ).toBeNull();
+    },
+  );
 
-  it("shows a muted loop without captions", () => {
+  it("shows a muted loop from its video and poster", () => {
     const catalog = structuredClone(tutorialClipCatalog);
     catalog["landing-loop-site"] = {
       ...catalog["landing-loop-site"],
       video: "loop-site.mp4",
       poster: "loop-site.jpg",
-      captions: null,
     };
     expect(
-      resolveTutorialClip("landing-loop-site", base, catalog)?.captionsUrl,
-    ).toBeNull();
+      resolveTutorialClip("landing-loop-site", base, catalog),
+    ).toMatchObject({
+      kind: "loop",
+      videoUrl: `${base}loop-site.mp4`,
+      posterUrl: `${base}loop-site.jpg`,
+    });
   });
 
   it.each([
@@ -195,10 +254,9 @@ describe("tutorial clip resolution", () => {
 
   it("keeps the requested order and drops the hidden clips", () => {
     const catalog = structuredClone(tutorialClipCatalog);
-    catalog["data-privacy"] = { ...catalog["data-privacy"], ...enabled };
-    catalog["payouts-activation"] = {
-      ...catalog["payouts-activation"],
-      ...enabled,
+    catalog["payouts-fees-withdrawal"] = {
+      ...catalog["payouts-fees-withdrawal"],
+      video: null,
     };
     expect(
       resolveTutorialClips(

@@ -1,4 +1,5 @@
 import {
+  productionTutorialVideoBaseUrl,
   type TutorialClipCatalog,
   type TutorialClipId,
   tutorialClipCatalog,
@@ -18,14 +19,16 @@ import {
 afterEach(() => vi.unstubAllEnvs());
 const base = "https://videos.example.com/";
 
+// Starts from a catalog with no files, then publishes only `ids`.
 function catalogWith(ids: readonly TutorialClipId[]): TutorialClipCatalog {
   const catalog = structuredClone(tutorialClipCatalog);
+  for (const id of tutorialClipIds)
+    catalog[id] = { ...catalog[id], video: null, poster: null };
   for (const id of ids)
     catalog[id] = {
       ...catalog[id],
       video: `${id}.mp4`,
       poster: `${id}.jpg`,
-      captions: `${id}.vtt`,
     };
   return catalog;
 }
@@ -60,16 +63,25 @@ describe("tutorial links per panel screen header", () => {
     );
   });
 
-  it("hides a link whose clip has no URL", () => {
+  it("hides a link whose clip has no files", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
-    expect(panelTutorialClips("home", "overview", true)).toEqual([]);
-    expect(panelTutorialClip("payments-history")).toBeNull();
+    expect(panelTutorialClip("payments-history", catalogWith([]))).toBeNull();
+    expect(
+      panelTutorialClips("home", "overview", true, catalogWith([])),
+    ).toEqual([]);
     expect(panelTutorialClip("payments-history", everyClip)?.videoUrl).toBe(
       `${base}payments-history.mp4`,
     );
+  });
+
+  it("serves the published clips from the production folder by default", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "");
-    expect(panelTutorialClip("payments-history", everyClip)).toBeNull();
-    expect(panelTutorialClips("home", "overview", true, everyClip)).toEqual([]);
+    expect(panelTutorialClip("payments-history")?.videoUrl).toBe(
+      `${productionTutorialVideoBaseUrl}panel/payments-history/payments-history.mp4`,
+    );
+    expect(
+      panelTutorialClips("home", "overview", true).map((clip) => clip.id),
+    ).toEqual(["panel-overview"]);
   });
 });
 
@@ -85,10 +97,10 @@ describe("tutorial link label", () => {
 });
 
 describe("help area", () => {
-  it("is unavailable while no panel clip has a URL", () => {
+  it("is unavailable while no panel clip has files", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
-    expect(helpAvailable(true)).toBe(false);
-    expect(helpTutorialClips(true)).toEqual([]);
+    expect(helpAvailable(true, catalogWith([]))).toBe(false);
+    expect(helpTutorialClips(true, catalogWith([]))).toEqual([]);
     // Landing clips never count for the panel help.
     expect(
       helpAvailable(
@@ -109,7 +121,9 @@ describe("help area", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
     expect(helpAvailable(false, catalogWith(["messages-and-site"]))).toBe(true);
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "");
-    expect(helpAvailable(true, catalogWith(["messages-and-site"]))).toBe(false);
+    // An unset base URL falls back to the production folder.
+    expect(helpAvailable(true, catalogWith(["messages-and-site"]))).toBe(true);
+    expect(helpAvailable(true)).toBe(true);
   });
 
   it("lists every panel clip, without payment clips while money gifts are closed", () => {

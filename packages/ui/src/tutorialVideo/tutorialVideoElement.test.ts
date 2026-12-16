@@ -71,7 +71,6 @@ function mount(attributes: Record<string, string>) {
 const narrated = {
   src: "https://videos.example.com/panel-overview.mp4",
   poster: "https://videos.example.com/panel-overview.jpg",
-  captions: "https://videos.example.com/panel-overview.pt-BR.vtt",
   label: "Visão geral do painel",
 };
 
@@ -102,7 +101,7 @@ describe("tutorial video element", () => {
     expect(customElements.get(tutorialVideoTagName)).toBeDefined();
   });
 
-  it("renders a narrated player with captions and no source before it is seen", () => {
+  it("renders a narrated player with no source before it is seen", () => {
     const { root, video } = mount(narrated);
     expect(video.getAttribute("preload")).toBe("none");
     expect(video.getAttribute("poster")).toBe(narrated.poster);
@@ -110,23 +109,17 @@ describe("tutorial video element", () => {
     expect(video.hasAttribute("playsinline")).toBe(true);
     expect(video.getAttribute("aria-label")).toBe(narrated.label);
     expect(video.hasAttribute("src")).toBe(false);
-    const track = root.querySelector("track");
-    expect(track?.getAttribute("kind")).toBe("captions");
-    expect(track?.getAttribute("srclang")).toBe("pt-BR");
-    expect(track?.hasAttribute("default")).toBe(true);
-    expect(track?.hasAttribute("src")).toBe(false);
-    // Cross-origin captions load only from a CORS request.
-    expect(video.getAttribute("crossorigin")).toBe("anonymous");
+    // Subtitles are burned into the clip: no text track, so the clip files
+    // load as plain media requests rather than CORS requests.
+    expect(root.querySelector("track")).toBeNull();
+    expect(video.hasAttribute("crossorigin")).toBe(false);
     expect(observers).toHaveLength(1);
   });
 
-  it("attaches the source and captions once the player enters the viewport", () => {
-    const { root, video } = mount(narrated);
+  it("attaches the source once the player enters the viewport", () => {
+    const { video } = mount(narrated);
     intersect();
     expect(video.getAttribute("src")).toBe(narrated.src);
-    expect(root.querySelector("track")?.getAttribute("src")).toBe(
-      narrated.captions,
-    );
     expect(observers[0]?.disconnect).toHaveBeenCalled();
   });
 
@@ -212,29 +205,17 @@ describe("tutorial video element", () => {
     expect(video.playbackRate).toBe(1.25);
   });
 
-  it("shows captions by default and lets the viewer turn them off and on", () => {
-    const { root, video } = mount(narrated);
-    const track = { kind: "captions", mode: "showing" as TextTrackMode };
-    Object.defineProperty(video, "textTracks", {
-      value: Object.assign([track], { addEventListener: vi.fn() }),
+  it("offers only the speed buttons, ignoring a leftover captions attribute", () => {
+    const { root, video } = mount({
+      ...narrated,
+      captions: "https://videos.example.com/panel-overview.vtt",
     });
-    const toggle = root.querySelector<HTMLButtonElement>(
-      "button[data-captions]",
-    );
-    expect(toggle?.textContent).toBe("Legendas");
-    expect(toggle?.getAttribute("aria-pressed")).toBe("true");
-    toggle?.click();
-    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
-    expect(track.mode).toBe("hidden");
-    toggle?.click();
-    expect(toggle?.getAttribute("aria-pressed")).toBe("true");
-    expect(track.mode).toBe("showing");
-  });
-
-  it("has no captions toggle when the clip has no captions file", () => {
-    const { root } = mount({ ...narrated, captions: "" });
+    intersect();
     expect(root.querySelector("track")).toBeNull();
-    expect(root.querySelector("button[data-captions]")).toBeNull();
+    expect(video.hasAttribute("crossorigin")).toBe(false);
+    expect(
+      [...root.querySelectorAll("button")].map((button) => button.textContent),
+    ).toEqual(["1x", "1,25x", "1,5x", "2x"]);
   });
 
   it("syncs a speed chosen in the browser's own menu", () => {

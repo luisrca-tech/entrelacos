@@ -78,8 +78,9 @@ below.
 
 ## Tutorial videos
 
-`PUBLIC_TUTORIAL_VIDEO_BASE_URL` (optional) is the public folder of the tutorial
-clips. A published `landing-how-it-works` clip adds a "▶ Ver como funciona"
+Tutorial clips come from the production R2 folder by default
+(`https://media.entrelacosbr.site/tutorials/v1/`); a non-empty
+`PUBLIC_TUTORIAL_VIDEO_BASE_URL` points the build at another folder. A published `landing-how-it-works` clip adds a "▶ Ver como funciona"
 link beside the hero actions; `payouts-fees-withdrawal` and `data-privacy` add
 the same link to the closest FAQ answers (home: "Como funcionam os presentes em
 dinheiro?" and "Como vocês usam os nossos dados?"; `/duvidas`: the `tutorial`

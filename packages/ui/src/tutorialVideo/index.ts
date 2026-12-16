@@ -9,6 +9,7 @@ export {
 } from "./playbackSpeed";
 export {
   formatTutorialDuration,
+  productionTutorialVideoBaseUrl,
   type ResolvedTutorialClip,
   resolveTutorialClip,
   resolveTutorialClips,
@@ -21,6 +22,7 @@ export {
   tutorialBaseUrl,
   tutorialClipCatalog,
   tutorialClipIds,
+  tutorialVideoBaseUrlOrDefault,
 } from "./tutorialClips";
 export { tutorialVideoCopy } from "./tutorialVideoCopy";
 export {
