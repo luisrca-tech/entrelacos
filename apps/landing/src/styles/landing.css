@@ -2311,14 +2311,15 @@ body:has(.consent-notice:not([hidden])) {
   font: inherit;
   font-size: 0.85rem;
   font-weight: 600;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.3em;
   cursor: pointer;
 }
 .tutorial-link > span[aria-hidden] {
   font-size: 0.7em;
-  text-decoration: none;
+}
+.tutorial-link-label {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
 }
 .tutorial-link:focus-visible {
   outline: 3px solid #a84c65;
@@ -2379,6 +2380,7 @@ body:has(.consent-notice:not([hidden])) {
 }
 @media (max-width: 760px) {
   .tutorial-dialog {
+    /* Fills the viewport; phones use overlay scrollbars, so no gutter. */
     width: 100%;
     max-width: none;
     height: 100dvh;

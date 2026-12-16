@@ -10,6 +10,6 @@ const trigger = tutorialTrigger(Astro.props.clip);
 ---
 {trigger && (
   <button type="button" class:list={["tutorial-link", Astro.props.class]} {...trigger.data}>
-    <span aria-hidden="true">▶</span>{trigger.label}<span class="tutorial-sr-only">: {trigger.title}</span>
+    <span aria-hidden="true">▶</span><span class="tutorial-link-label">{trigger.label}</span><span class="tutorial-sr-only">: {trigger.title}</span>
   </button>
 )}

@@ -79,12 +79,16 @@ below.
 ## Tutorial videos
 
 `PUBLIC_TUTORIAL_VIDEO_BASE_URL` (optional) is the public folder of the tutorial
-clips. With a published `landing-how-it-works` clip the page gains a "Veja como
-funciona" section after the introduction; the `landing-loop-*` clips add a muted
-loop to the models and gifts sections. Unpublished clips render nothing, so the
-page stays as it was. Placements and overlay copy live in
-`src/landingTutorials.ts`; the clip catalog lives in
-`@entrelacos/ui/tutorial-video`. Production builds ignore a loopback base URL.
+clips. A published `landing-how-it-works` clip adds a "▶ Ver como funciona"
+link beside the hero actions; `payouts-fees-withdrawal` and `data-privacy` add
+the same link to the closest FAQ answers (home: "Como funcionam os presentes em
+dinheiro?" and "Como vocês usam os nossos dados?"; `/duvidas`: the `tutorial`
+field in `src/faqContent.ts`). Links open the clip in one native `<dialog>`
+(`src/tutorialDialog.ts`). The `landing-loop-*` clips add a muted loop to the
+models and gifts sections. Unpublished clips render nothing, so the page stays
+as it was. Placements and overlay copy live in `src/landingTutorials.ts`; the
+clip catalog lives in `@entrelacos/ui/tutorial-video`. Production builds ignore
+a loopback base URL.
 
 ## Medição de anúncios (Meta Pixel e GA4)
 
