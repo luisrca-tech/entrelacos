@@ -10,9 +10,13 @@ browser origin. Both values are server-only. The API must be running with the
 same admin origin and a verified database target. No database code runs here.
 
 `VITE_TUTORIAL_VIDEO_BASE_URL` (optional, public) is the folder that hosts the
-tutorial clips. Screens show a "Ver como faz" button only for clips that resolve
-from that folder and the shared catalog in `@entrelacos/ui/tutorial-video`; the
-screen-to-clip map lives in `src/components/panelTutorials.ts`.
+tutorial clips. Pages show discreet "▶ Ver como faz · 45 s" links (headers,
+receiving setup steps, payment history, gift site visibility) and the "Ajuda"
+area (`/sites/:siteId/help`) lists clips by topic, only for clips that resolve
+from that folder and the shared catalog in `@entrelacos/ui/tutorial-video`.
+Without any published clip, no link renders, the menu has no "Ajuda" item and
+the route redirects home. The placement map lives in
+`src/components/panelTutorials.ts`.
 
 ## Routes and commands
 
