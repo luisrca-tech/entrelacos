@@ -250,10 +250,13 @@ export function setupTemplateMotion(
   let additions: MutationObserver | undefined;
   let disabled = false;
   const viewportHeight = () => browserWindow.innerHeight || 1000;
+  // Negative on narrow screens: sections start revealing before they scroll
+  // into view, so a card never shows up empty while its content is hidden.
+  const viewportInset = () => (browserWindow.innerWidth <= 760 ? -0.2 : 0.1);
   const thresholdFor = (element: RevealElement) =>
     Math.min(
       0.15,
-      (viewportHeight() * 0.9 * 0.5) /
+      (viewportHeight() * Math.min(1, 1 - viewportInset()) * 0.5) /
         Math.max(1, element.getBoundingClientRect().height),
     );
   const reveal = (element: RevealElement, immediate = false) => {
@@ -309,7 +312,7 @@ export function setupTemplateMotion(
         },
         {
           threshold: thresholds,
-          rootMargin: `0px 0px -${viewportHeight() * 0.1}px 0px`,
+          rootMargin: `0px 0px ${Math.round(-viewportHeight() * viewportInset())}px 0px`,
         },
       );
       pending.forEach((element) => {
