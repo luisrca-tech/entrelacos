@@ -1,14 +1,23 @@
 import {
+  productionTutorialVideoBaseUrl,
   type TutorialClipCatalog,
   tutorialClipCatalog,
+  tutorialClipIds,
 } from "@entrelacos/ui/tutorial-video";
 import { describe, expect, it } from "vitest";
 import { landingTutorialClip, landingTutorials } from "./landingTutorials";
 
 const base = "https://videos.example.com/";
 
-function enabledCatalog(): TutorialClipCatalog {
+function hiddenCatalog(): TutorialClipCatalog {
   const catalog = structuredClone(tutorialClipCatalog);
+  for (const id of tutorialClipIds)
+    catalog[id] = { ...catalog[id], video: null, poster: null, captions: null };
+  return catalog;
+}
+
+function enabledCatalog(): TutorialClipCatalog {
+  const catalog = hiddenCatalog();
   for (const id of [
     "landing-how-it-works",
     "landing-loop-site",
@@ -27,19 +36,30 @@ function enabledCatalog(): TutorialClipCatalog {
 }
 
 describe("landing tutorial placements", () => {
-  it("hides every placement with the shipped catalog", () => {
-    expect(
-      landingTutorials({ PUBLIC_TUTORIAL_VIDEO_BASE_URL: base }, true),
-    ).toEqual({
-      howItWorks: null,
-      site: null,
-      gifts: null,
-      payouts: null,
-    });
+  it("serves every placement from the production folder by default", () => {
+    const placements = landingTutorials({}, true);
+    expect(placements.howItWorks?.clip.captionsUrl).toBe(
+      `${productionTutorialVideoBaseUrl}landing/landing-how-it-works/landing-how-it-works.vtt`,
+    );
+    expect(placements.site?.clip.videoUrl).toBe(
+      `${productionTutorialVideoBaseUrl}landing/landing-loop-site/landing-loop-site.mp4`,
+    );
+    expect(placements.gifts?.clip.id).toBe("landing-loop-gifts");
+    expect(placements.payouts?.clip.id).toBe("landing-loop-payouts");
+    expect(landingTutorialClip({}, true, "data-privacy")?.posterUrl).toBe(
+      `${productionTutorialVideoBaseUrl}panel/data-privacy/data-privacy.jpg`,
+    );
   });
 
-  it("hides every placement without a base URL", () => {
-    expect(landingTutorials({}, false, enabledCatalog())).toEqual({
+  it("lets an explicit base URL override the production folder", () => {
+    expect(
+      landingTutorials({ PUBLIC_TUTORIAL_VIDEO_BASE_URL: base }, true).site
+        ?.clip.videoUrl,
+    ).toBe(`${base}landing/landing-loop-site/landing-loop-site.mp4`);
+  });
+
+  it("hides every placement whose clip has no files", () => {
+    expect(landingTutorials({}, false, hiddenCatalog())).toEqual({
       howItWorks: null,
       site: null,
       gifts: null,
@@ -49,9 +69,8 @@ describe("landing tutorial placements", () => {
 
   it("resolves the FAQ clips only when they are published", () => {
     const env = { PUBLIC_TUTORIAL_VIDEO_BASE_URL: base };
-    expect(landingTutorialClip(env, true, "data-privacy")).toBeNull();
     expect(
-      landingTutorialClip({}, true, "data-privacy", enabledCatalog()),
+      landingTutorialClip(env, true, "data-privacy", hiddenCatalog()),
     ).toBeNull();
     expect(
       landingTutorialClip(

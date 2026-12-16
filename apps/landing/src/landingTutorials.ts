@@ -5,6 +5,7 @@ import {
   type TutorialClipId,
   tutorialBaseUrl,
   tutorialClipCatalog,
+  tutorialVideoBaseUrlOrDefault,
 } from "@entrelacos/ui/tutorial-video";
 
 type Environment = Record<string, string | undefined>;
@@ -31,24 +32,29 @@ export function landingTutorialClip(
   id: TutorialClipId,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
 ): ResolvedTutorialClip | null {
-  return resolveTutorialClip(id, env.PUBLIC_TUTORIAL_VIDEO_BASE_URL, catalog, {
-    allowLoopback: !production,
-  });
+  return resolveTutorialClip(
+    id,
+    tutorialVideoBaseUrlOrDefault(env.PUBLIC_TUTORIAL_VIDEO_BASE_URL),
+    catalog,
+    { allowLoopback: !production },
+  );
 }
 
 /**
- * The landing's tutorial videos, each null while its clip is unpublished, so
- * the page renders exactly as before. PUBLIC_TUTORIAL_VIDEO_BASE_URL selects
- * the hosting folder; a production build never points at a local server.
+ * The landing's tutorial videos, each null while its clip has no files, so the
+ * page renders as it did before the clips existed. The clips come from the
+ * production folder unless PUBLIC_TUTORIAL_VIDEO_BASE_URL names another one; a
+ * production build never points at a local server.
  */
 export function landingTutorials(
   env: Environment,
   production: boolean,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
 ): Record<Placement, LandingTutorial | null> {
-  const base = tutorialBaseUrl(env.PUBLIC_TUTORIAL_VIDEO_BASE_URL, {
-    allowLoopback: !production,
-  });
+  const base = tutorialBaseUrl(
+    tutorialVideoBaseUrlOrDefault(env.PUBLIC_TUTORIAL_VIDEO_BASE_URL),
+    { allowLoopback: !production },
+  );
   const resolve = (placement: Placement) => {
     const { id, overlay } = placements[placement];
     const clip = base ? resolveTutorialClip(id, base.href, catalog) : null;
