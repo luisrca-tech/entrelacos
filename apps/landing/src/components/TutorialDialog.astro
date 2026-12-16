@@ -1,0 +1,16 @@
+---
+// Render only on pages with at least one published tutorial link.
+---
+<dialog class="tutorial-dialog" data-tutorial-dialog aria-labelledby="tutorial-dialog-title">
+  <div class="tutorial-dialog-frame">
+    <div class="tutorial-dialog-head">
+      <h2 id="tutorial-dialog-title" data-tutorial-dialog-title></h2>
+      <button type="button" class="tutorial-dialog-close" data-tutorial-close aria-label="Fechar">×</button>
+    </div>
+    <div data-tutorial-dialog-player></div>
+  </div>
+</dialog>
+<script>
+  import { mountTutorialDialog } from "../tutorialDialog";
+  mountTutorialDialog(document);
+</script>
