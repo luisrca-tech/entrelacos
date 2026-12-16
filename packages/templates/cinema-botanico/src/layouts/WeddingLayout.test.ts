@@ -33,6 +33,11 @@ describe("WeddingLayout landmarks", () => {
     expect(source).toMatch(/<html[^>]*class="[^"]*\bbg-template-ink\b/);
   });
 
+  it("paints the body with the footer color and keeps the page surface on main", () => {
+    expect(source).toMatch(/<body[^>]*class="[^"]*\bbg-template-ink\b/);
+    expect(source).toMatch(/<main[^>]*class="[^"]*\bbg-template-ivory\b/);
+  });
+
   it("hides gift links while the gift section is hidden", () => {
     expect(source).toContain(
       "[&:has([data-gift-section][hidden])_a[href='#gifts']]:hidden",
