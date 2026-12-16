@@ -11,15 +11,15 @@ Shared React primitives for the central admin surface and functional islands. It
 Framework-free, so the Astro landing can import it without React:
 
 - `tutorialClipCatalog` is the single list of tutorial clips (title, duration,
-  kind, topic, and the `video`, `poster` and `captions` file names). All 13
-  clips are published under `<panel|landing>/<id>/<id>.{mp4,jpg,vtt}`; setting
-  an entry's file names to `null` hides that clip everywhere.
+  kind, topic, and the `video` and `poster` file names). All 13 clips are
+  published under `<panel|landing>/<id>/<id>.{mp4,jpg}`; setting an entry's
+  file names to `null` hides that clip everywhere.
 - `resolveTutorialClip(s)` composes the file URLs from a public base URL. A clip
   stays hidden (null) without a usable base URL (HTTPS, or HTTP on a loopback
-  preview server) or without its file names; narrated clips also need captions.
+  preview server) or without its file names.
 - `defineTutorialVideoElement()` registers `<tutorial-video>`: a native video
-  with 1x/1,25x/1,5x/2x speeds (saved in `localStorage`, pitch preserved), pt-BR
-  captions on by default with a toggle, `preload="none"`, and a source attached
+  with 1x/1,25x/1,5x/2x speeds (saved in `localStorage`, pitch preserved),
+  `preload="none"`, and a source attached
   only near the viewport. `mode="loop"` plays muted, inline and looping under an
   `overlay` text, and keeps the still poster under reduced motion. Theme it with
   the `--tutorial-video-*` custom properties.
@@ -33,7 +33,6 @@ production and development builds need no dashboard variable. A non-empty
 replace a clip, upload its files under the same layout, then update the entry's
 file names and real `durationSeconds`.
 
-Narrated players request the video with `crossorigin="anonymous"`, because a
-captions file from another origin loads only through CORS. The video request
-then uses CORS too, so the R2 bucket must allow `GET`/`HEAD` from the panel
-and landing origins for every clip file, or narrated clips will not play.
+Narrated clips have their pt-BR subtitles burned into the video, so the player
+adds no captions track. Clip files load as plain media requests (no
+`crossorigin`), which need no CORS rule on the bucket.

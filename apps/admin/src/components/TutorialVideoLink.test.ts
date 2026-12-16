@@ -20,7 +20,6 @@ function clip(
     topic,
     videoUrl: `https://videos.example.com/${id}.mp4`,
     posterUrl: `https://videos.example.com/${id}.jpg`,
-    captionsUrl: `https://videos.example.com/${id}.vtt`,
   };
 }
 const overview = clip("panel-overview", "Visão geral do painel", 45, "panel");
