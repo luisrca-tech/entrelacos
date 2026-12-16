@@ -10,6 +10,7 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   CalendarDays,
+  CirclePlay,
   Gift,
   HeartHandshake,
   Link2,
@@ -176,6 +177,7 @@ const sectionIcons = {
   settings: Settings2,
   home: HeartHandshake,
   "receiving-guide": HeartHandshake,
+  help: CirclePlay,
 };
 function areaSummary(
   section: string,

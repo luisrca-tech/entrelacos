@@ -37,12 +37,14 @@ import {
 } from "./GiftPaymentHistoryView";
 import type { HistoryPorts } from "./giftPaymentHistory";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
+import { receivingTutorialClip } from "./panelTutorials";
 import {
   ReadOnlyNote,
   readyCard,
   readyLabel,
   receivingPrimaryAction,
 } from "./receivingUi";
+import { TutorialVideoLink } from "./TutorialVideoLink";
 import {
   RecentWithdrawals,
   WithdrawalHistoryView,
@@ -277,20 +279,32 @@ export function FinanceSection({
         />
         {eligible && (
           <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <RecentGifts
-              siteId={siteId}
-              access={access}
-              sessionEpoch={sessionEpoch}
-              ports={historyPorts}
-              viewAll={links?.("payments", "Ver todos")}
-              onAnticipationPending={setAnticipationCount}
-            />
-            <RecentWithdrawals
-              siteId={siteId}
-              access={access}
-              result={historyResult}
-              viewAll={links?.("withdrawals", "Ver todos")}
-            />
+            <div className="grid min-w-0 content-start gap-1">
+              <TutorialVideoLink
+                className="justify-self-end"
+                clip={receivingTutorialClip("payments")}
+              />
+              <RecentGifts
+                siteId={siteId}
+                access={access}
+                sessionEpoch={sessionEpoch}
+                ports={historyPorts}
+                viewAll={links?.("payments", "Ver todos")}
+                onAnticipationPending={setAnticipationCount}
+              />
+            </div>
+            <div className="grid min-w-0 content-start gap-1">
+              <TutorialVideoLink
+                className="justify-self-end"
+                clip={receivingTutorialClip("withdrawals")}
+              />
+              <RecentWithdrawals
+                siteId={siteId}
+                access={access}
+                result={historyResult}
+                viewAll={links?.("withdrawals", "Ver todos")}
+              />
+            </div>
           </div>
         )}
       </div>

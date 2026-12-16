@@ -52,7 +52,7 @@ export function buildSiteHomePlan({
   const role = owner ? "OWNER" : access?.membershipRole;
   if (!role) return { sections: [], next: null, receivingLabel: null };
   const sections = getSiteNavigation(role, site.id, paymentsOpen)
-    .filter((item) => item.area !== "home")
+    .filter((item) => item.area !== "home" && item.area !== "help")
     .map((item) => ({
       id: item.area,
       label: item.label,

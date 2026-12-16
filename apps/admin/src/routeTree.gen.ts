@@ -18,6 +18,7 @@ import { Route as RecoverRouteImport } from './routes/recover'
 import { Route as ApiSplatRouteImport } from './routes/api.$'
 import { Route as SitesSiteIdRouteImport } from './routes/sites.$siteId'
 import { Route as SitesSiteIdGiftsRouteImport } from './routes/sites.$siteId.gifts'
+import { Route as SitesSiteIdHelpRouteImport } from './routes/sites.$siteId.help'
 import { Route as SitesSiteIdHomeRouteImport } from './routes/sites.$siteId.home'
 import { Route as SitesSiteIdInvitationsRouteImport } from './routes/sites.$siteId.invitations'
 import { Route as SitesSiteIdMessagesRouteImport } from './routes/sites.$siteId.messages'
@@ -71,6 +72,11 @@ const SitesSiteIdRoute = SitesSiteIdRouteImport.update({
 const SitesSiteIdGiftsRoute = SitesSiteIdGiftsRouteImport.update({
   id: '/gifts',
   path: '/gifts',
+  getParentRoute: () => SitesSiteIdRoute,
+} as any)
+const SitesSiteIdHelpRoute = SitesSiteIdHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => SitesSiteIdRoute,
 } as any)
 const SitesSiteIdHomeRoute = SitesSiteIdHomeRouteImport.update({
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/api/$': typeof ApiSplatRoute
   '/sites/$siteId': typeof SitesSiteIdRouteWithChildren
   '/sites/$siteId/gifts': typeof SitesSiteIdGiftsRoute
+  '/sites/$siteId/help': typeof SitesSiteIdHelpRoute
   '/sites/$siteId/home': typeof SitesSiteIdHomeRoute
   '/sites/$siteId/invitations': typeof SitesSiteIdInvitationsRoute
   '/sites/$siteId/messages': typeof SitesSiteIdMessagesRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/api/$': typeof ApiSplatRoute
   '/sites/$siteId': typeof SitesSiteIdRouteWithChildren
   '/sites/$siteId/gifts': typeof SitesSiteIdGiftsRoute
+  '/sites/$siteId/help': typeof SitesSiteIdHelpRoute
   '/sites/$siteId/home': typeof SitesSiteIdHomeRoute
   '/sites/$siteId/invitations': typeof SitesSiteIdInvitationsRoute
   '/sites/$siteId/messages': typeof SitesSiteIdMessagesRoute
@@ -172,6 +180,7 @@ export interface FileRoutesById {
   '/api/$': typeof ApiSplatRoute
   '/sites/$siteId': typeof SitesSiteIdRouteWithChildren
   '/sites/$siteId/gifts': typeof SitesSiteIdGiftsRoute
+  '/sites/$siteId/help': typeof SitesSiteIdHelpRoute
   '/sites/$siteId/home': typeof SitesSiteIdHomeRoute
   '/sites/$siteId/invitations': typeof SitesSiteIdInvitationsRoute
   '/sites/$siteId/messages': typeof SitesSiteIdMessagesRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/sites/$siteId'
     | '/sites/$siteId/gifts'
+    | '/sites/$siteId/help'
     | '/sites/$siteId/home'
     | '/sites/$siteId/invitations'
     | '/sites/$siteId/messages'
@@ -214,6 +224,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/sites/$siteId'
     | '/sites/$siteId/gifts'
+    | '/sites/$siteId/help'
     | '/sites/$siteId/home'
     | '/sites/$siteId/invitations'
     | '/sites/$siteId/messages'
@@ -233,6 +244,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/sites/$siteId'
     | '/sites/$siteId/gifts'
+    | '/sites/$siteId/help'
     | '/sites/$siteId/home'
     | '/sites/$siteId/invitations'
     | '/sites/$siteId/messages'
@@ -320,6 +332,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitesSiteIdGiftsRouteImport
       parentRoute: typeof SitesSiteIdRoute
     }
+    '/sites/$siteId/help': {
+      id: '/sites/$siteId/help'
+      path: '/help'
+      fullPath: '/sites/$siteId/help'
+      preLoaderRoute: typeof SitesSiteIdHelpRouteImport
+      parentRoute: typeof SitesSiteIdRoute
+    }
     '/sites/$siteId/home': {
       id: '/sites/$siteId/home'
       path: '/home'
@@ -401,6 +420,7 @@ const SitesSiteIdReceivingRouteWithChildren =
 
 interface SitesSiteIdRouteChildren {
   SitesSiteIdGiftsRoute: typeof SitesSiteIdGiftsRoute
+  SitesSiteIdHelpRoute: typeof SitesSiteIdHelpRoute
   SitesSiteIdHomeRoute: typeof SitesSiteIdHomeRoute
   SitesSiteIdInvitationsRoute: typeof SitesSiteIdInvitationsRoute
   SitesSiteIdMessagesRoute: typeof SitesSiteIdMessagesRoute
@@ -412,6 +432,7 @@ interface SitesSiteIdRouteChildren {
 
 const SitesSiteIdRouteChildren: SitesSiteIdRouteChildren = {
   SitesSiteIdGiftsRoute: SitesSiteIdGiftsRoute,
+  SitesSiteIdHelpRoute: SitesSiteIdHelpRoute,
   SitesSiteIdHomeRoute: SitesSiteIdHomeRoute,
   SitesSiteIdInvitationsRoute: SitesSiteIdInvitationsRoute,
   SitesSiteIdMessagesRoute: SitesSiteIdMessagesRoute,

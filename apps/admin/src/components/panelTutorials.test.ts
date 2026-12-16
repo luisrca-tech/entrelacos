@@ -1,32 +1,54 @@
-import { tutorialClipCatalog } from "@entrelacos/ui/tutorial-video";
+import {
+  type TutorialClipCatalog,
+  type TutorialClipId,
+  tutorialClipCatalog,
+  tutorialClipIds,
+} from "@entrelacos/ui/tutorial-video";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  groupClipsByTopic,
+  helpAvailable,
+  helpTutorialClips,
+  panelTutorialClip,
   panelTutorialClips,
-  tutorialButtonLabel,
   tutorialClipIdsForScreen,
+  tutorialLinkLabel,
 } from "./panelTutorials";
 
 afterEach(() => vi.unstubAllEnvs());
+const base = "https://videos.example.com/";
 
-describe("tutorial clips per panel screen", () => {
+function catalogWith(ids: readonly TutorialClipId[]): TutorialClipCatalog {
+  const catalog = structuredClone(tutorialClipCatalog);
+  for (const id of ids)
+    catalog[id] = {
+      ...catalog[id],
+      video: `${id}.mp4`,
+      poster: `${id}.jpg`,
+      captions: `${id}.vtt`,
+    };
+  return catalog;
+}
+const everyClip = catalogWith(tutorialClipIds);
+
+describe("tutorial links per panel screen header", () => {
   it.each([
     ["home", "overview", ["panel-overview"]],
     ["invitations", "overview", ["invitations-rsvp"]],
     ["messages", "overview", ["messages-and-site"]],
     ["gifts", "overview", ["gifts-create-edit", "gifts-guest-checkout"]],
-    [
-      "receiving",
-      "overview",
-      ["payouts-activation", "payouts-fees-withdrawal", "data-privacy"],
-    ],
-    [
-      "receiving",
-      "activation",
-      ["payouts-activation", "payouts-fees-withdrawal", "data-privacy"],
-    ],
+    // The receiving overview places its links beside each part instead.
+    ["receiving", "overview", []],
+    ["receiving", "holder", []],
+    ["receiving", "details", ["data-privacy"]],
+    ["receiving", "activation", ["payouts-activation"]],
+    ["receiving", "fees", ["payouts-fees-withdrawal"]],
+    ["receiving", "withdrawals", ["payouts-fees-withdrawal"]],
     ["receiving", "payments", ["payments-history"]],
+    ["receiving", "settings", ["data-privacy"]],
     ["team", "overview", []],
     ["settings", "overview", []],
+    ["help", "overview", []],
   ] as const)("maps %s (%s) to %j", (area, page, ids) => {
     expect(tutorialClipIdsForScreen(area, page, true)).toEqual(ids);
   });
@@ -35,47 +57,83 @@ describe("tutorial clips per panel screen", () => {
     expect(tutorialClipIdsForScreen("gifts", "overview", false)).toEqual([
       "gifts-create-edit",
     ]);
-    expect(tutorialClipIdsForScreen("receiving", "overview", false)).toEqual(
-      [],
-    );
     expect(tutorialClipIdsForScreen("receiving", "payments", false)).toEqual(
       [],
     );
   });
 
-  it("shows nothing while the catalog ships without files", () => {
-    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "https://videos.example.com/");
+  it("hides a link whose clip has no URL", () => {
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
     expect(panelTutorialClips("home", "overview", true)).toEqual([]);
-  });
-
-  it("shows nothing without a base URL even when the files are named", () => {
+    expect(panelTutorialClip("payments-history")).toBeNull();
+    expect(panelTutorialClip("payments-history", everyClip)?.videoUrl).toBe(
+      `${base}payments-history.mp4`,
+    );
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "");
-    const catalog = structuredClone(tutorialClipCatalog);
-    catalog["panel-overview"] = {
-      ...catalog["panel-overview"],
-      video: "a.mp4",
-      poster: "a.jpg",
-      captions: "a.vtt",
-    };
-    expect(panelTutorialClips("home", "overview", true, catalog)).toEqual([]);
-    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "https://videos.example.com/");
-    expect(
-      panelTutorialClips("home", "overview", true, catalog).map(
-        (clip) => clip.id,
-      ),
-    ).toEqual(["panel-overview"]);
+    expect(panelTutorialClip("payments-history", everyClip)).toBeNull();
+    expect(panelTutorialClips("home", "overview", true, everyClip)).toEqual([]);
   });
 });
 
-describe("tutorial button label", () => {
-  const clip = (durationSeconds: number) => ({ durationSeconds });
-  it("shows the duration of a single clip", () => {
-    expect(tutorialButtonLabel([clip(45)])).toBe("Ver como faz (45 s)");
-    expect(tutorialButtonLabel([clip(70)])).toBe("Ver como faz (1 min 10 s)");
-  });
-  it("counts the clips when a screen has several", () => {
-    expect(tutorialButtonLabel([clip(45), clip(60), clip(30)])).toBe(
-      "Ver como faz (3 vídeos)",
+describe("tutorial link label", () => {
+  it("shows the clip duration", () => {
+    expect(tutorialLinkLabel({ durationSeconds: 45 })).toBe(
+      "Ver como faz · 45 s",
     );
+    expect(tutorialLinkLabel({ durationSeconds: 70 })).toBe(
+      "Ver como faz · 1 min 10 s",
+    );
+  });
+});
+
+describe("help area", () => {
+  it("is unavailable while no panel clip has a URL", () => {
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
+    expect(helpAvailable()).toBe(false);
+    expect(helpTutorialClips(true)).toEqual([]);
+    // Landing clips never count for the panel help.
+    expect(
+      helpAvailable(catalogWith(["landing-how-it-works", "landing-loop-site"])),
+    ).toBe(false);
+  });
+
+  it("is available with at least one panel clip", () => {
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
+    expect(helpAvailable(catalogWith(["messages-and-site"]))).toBe(true);
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "");
+    expect(helpAvailable(catalogWith(["messages-and-site"]))).toBe(false);
+  });
+
+  it("lists every panel clip, without payment clips while money gifts are closed", () => {
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
+    expect(helpTutorialClips(true, everyClip).map((clip) => clip.id)).toEqual(
+      tutorialClipIds.filter((id) => !id.startsWith("landing-")),
+    );
+    expect(helpTutorialClips(false, everyClip).map((clip) => clip.id)).toEqual([
+      "panel-overview",
+      "invitations-rsvp",
+      "messages-and-site",
+      "gifts-create-edit",
+    ]);
+  });
+
+  it("groups clips by topic in a fixed order and hides empty topics", () => {
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
+    const clips = helpTutorialClips(
+      true,
+      catalogWith(["gifts-create-edit", "panel-overview", "data-privacy"]),
+    );
+    expect(
+      groupClipsByTopic(clips).map(({ topic, title, clips: items }) => [
+        topic,
+        title,
+        items.map((clip) => clip.id),
+      ]),
+    ).toEqual([
+      ["panel", "Painel", ["panel-overview"]],
+      ["payouts", "Recebimentos", ["data-privacy"]],
+      ["gifts", "Presentes", ["gifts-create-edit"]],
+    ]);
+    expect(groupClipsByTopic([])).toEqual([]);
   });
 });

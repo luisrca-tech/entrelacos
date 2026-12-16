@@ -42,6 +42,26 @@ describe("admin shell navigation", () => {
     ]);
   });
 
+  it("adds the help area only when a tutorial clip is published", () => {
+    expect(
+      getSiteNavigation("SITE_ADMIN", "site-1", true, false).map(
+        (item) => item.area,
+      ),
+    ).not.toContain("help");
+    expect(
+      getSiteNavigation("SITE_ASSISTANT", "site-1", true, true).at(-1),
+    ).toEqual({ area: "help", label: "Ajuda", href: "/sites/site-1/help" });
+  });
+
+  it("sends the help route home while no clip is published", () => {
+    expect(resolveSiteArea("SITE_ADMIN", "help", "available", false)).toBe(
+      "home",
+    );
+    expect(resolveSiteArea("SITE_ASSISTANT", "help", "available", true)).toBe(
+      "help",
+    );
+  });
+
   it("keeps the gifts route accessible before receiving setup", () => {
     expect(resolveSiteArea("SITE_ADMIN", "gifts")).toBe("gifts");
     expect(getSiteNavigation("SITE_ADMIN", "site/one")).toContainEqual({

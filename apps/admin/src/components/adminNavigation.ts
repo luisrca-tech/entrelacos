@@ -4,6 +4,7 @@ import {
   paymentsAreaPending,
   paymentsAvailabilityStore,
 } from "../lib/paymentsAvailability";
+import { helpAvailable } from "./panelTutorials";
 
 export type AdminRole = "OWNER" | "SITE_ADMIN" | "SITE_ASSISTANT";
 
@@ -16,6 +17,7 @@ export const siteAreas = [
   "receiving-guide",
   "team",
   "settings",
+  "help",
 ] as const;
 
 export type SiteArea = (typeof siteAreas)[number];
@@ -36,6 +38,7 @@ const labels: Record<SiteArea, string> = {
   "receiving-guide": "Guia do recebedor",
   team: "Equipe",
   settings: "Configurações",
+  help: "Ajuda",
 };
 
 export function getInitials(name: string): string {
@@ -50,6 +53,7 @@ export function getSiteNavigation(
   role: AdminRole,
   siteId: string,
   paymentsOpen: boolean = paymentsAreaOpen(),
+  helpOpen: boolean = helpAvailable(),
 ): SiteNavigationItem[] {
   const encodedSiteId = encodeURIComponent(siteId);
   const areas: SiteArea[] = ["home", "invitations", "messages", "gifts"];
@@ -57,6 +61,7 @@ export function getSiteNavigation(
     areas.push("receiving");
   if (role !== "SITE_ASSISTANT") areas.push("team");
   if (role === "OWNER") areas.push("settings");
+  if (helpOpen) areas.push("help");
   return areas.map((area) => ({
     area,
     label: labels[area],
@@ -69,6 +74,7 @@ export function resolveSiteArea(
   role: AdminRole,
   requestedArea: string | undefined,
   payments: PaymentsAvailability = paymentsAvailabilityStore.get(),
+  helpOpen: boolean = helpAvailable(),
 ): SiteArea {
   if (!requestedArea || !siteAreas.includes(requestedArea as SiteArea)) {
     return "home";
@@ -81,6 +87,7 @@ export function resolveSiteArea(
   )
     return "home";
   if (requestedArea === "team" && role === "SITE_ASSISTANT") return "home";
+  if (requestedArea === "help" && !helpOpen) return "home";
   return requestedArea as SiteArea;
 }
 
