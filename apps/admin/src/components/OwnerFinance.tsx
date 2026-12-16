@@ -41,6 +41,7 @@ const alertKindLabels: Record<OwnerFinanceAlert["kind"], string> = {
   CARD_RECEIVABLE_SHORTFALL: "Recebível abaixo do presente",
   LEDGER_BALANCE_GAP: "Saldo divergente do Pagar.me",
   WITHDRAWAL_NOT_RECEIVED: "Saque não recebido pelo casal",
+  EXTRA_PROVIDER_CHARGE: "Cobrança extra no Pagar.me",
 };
 
 export const giftStatusLabels: Record<OwnerFinanceGiftStatus, string> = {

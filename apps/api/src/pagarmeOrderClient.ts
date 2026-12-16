@@ -55,6 +55,11 @@ export interface PagarmeOrderClient {
   getOrder(orderId: string): Promise<PagarmeOrderObservation>;
   /** GET /orders?code=: recovers an order whose creation outcome is unknown. */
   findOrderByCode(code: string): Promise<PagarmeOrderObservation | null>;
+  /**
+   * GET /charges?code=: every charge Pagar.me holds under a checkout code,
+   * including charges of a duplicate order the order lookup does not show.
+   */
+  findChargesByCode(code: string): Promise<PagarmeChargeObservation[]>;
   /** DELETE /charges/{id}: cancels or fully refunds a charge (operator only). */
   cancelCharge(
     chargeId: string,
@@ -66,6 +71,8 @@ const orderId = /^or_[A-Za-z0-9]{1,128}$/;
 const chargeId = /^ch_[A-Za-z0-9]{1,128}$/;
 const recipientId = pagarmeRecipientIdPattern;
 const code = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+/** A checkout has one charge; more than this many is never a real page. */
+const maxChargesPerCode = 100;
 
 function malformed(): never {
   throw new PagarmeUnknownOutcomeError("invalid_response");
@@ -241,6 +248,32 @@ export function createPagarmeOrderClient(
         .filter((order) => order.code === value);
       if (matches.length > 1) return malformed();
       return matches[0] ?? null;
+    },
+    async findChargesByCode(value) {
+      const page = record(
+        await http.request(
+          "GET",
+          `/charges?code=${encodeURIComponent(required(value, code))}&size=${maxChargesPerCode}`,
+        ),
+      );
+      if (!Array.isArray(page.data) || page.data.length > maxChargesPerCode)
+        return malformed();
+      // A page that is not the whole list cannot prove no extra charge.
+      if (page.paging != null) {
+        const paging = record(page.paging);
+        if (
+          paging.next != null ||
+          (paging.total != null &&
+            (typeof paging.total !== "number" ||
+              !Number.isSafeInteger(paging.total) ||
+              paging.total > page.data.length))
+        )
+          return malformed();
+      }
+      const charges = page.data.map(readPagarmeCharge);
+      // A listed charge without its code cannot be told apart: unreadable.
+      if (charges.some((charge) => charge.code === null)) return malformed();
+      return charges.filter((charge) => charge.code === value);
     },
     async cancelCharge(id, idempotencyKey) {
       return readPagarmeCharge(
