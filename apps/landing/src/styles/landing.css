@@ -2333,9 +2333,6 @@ body:has(.consent-notice:not([hidden])) {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.hero-tutorial {
-  margin-inline-start: 0.5rem;
-}
 /* Sits under the answer, inside its bottom padding. */
 .faq-tutorial {
   margin: -1.25rem 0 0.75rem;
@@ -2347,6 +2344,8 @@ body:has(.consent-notice:not([hidden])) {
 }
 html:has(.tutorial-dialog[open]) {
   overflow: hidden;
+  /* The reserved scrollbar gutter shows the root background: dim it too. */
+  background: color-mix(in srgb, rgb(36 29 26) 60%, var(--paper));
 }
 .tutorial-dialog {
   width: min(760px, calc(100% - 2rem));
