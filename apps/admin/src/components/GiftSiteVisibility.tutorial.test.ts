@@ -20,7 +20,6 @@ vi.mock("./panelTutorials", async (original) => {
             topic: "gifts",
             videoUrl: "https://videos.example.com/a.mp4",
             posterUrl: "https://videos.example.com/a.jpg",
-            captionsUrl: "https://videos.example.com/a.vtt",
           }
         : null,
   };

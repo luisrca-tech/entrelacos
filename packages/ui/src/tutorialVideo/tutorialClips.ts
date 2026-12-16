@@ -6,8 +6,9 @@
  * default, or the folder an app's public build variable names. A clip renders
  * only when that base URL is usable and the entry names its files, so setting
  * an entry's files back to `null` hides it everywhere. Each clip lives at
- * `<panel|landing>/<id>/<id>.{mp4,jpg}`, plus `<id>.vtt` for narrated clips;
- * `durationSeconds` is the real length rounded to the second.
+ * `<panel|landing>/<id>/<id>.{mp4,jpg}`. Narrated clips carry burned-in
+ * subtitles, so no separate captions file is used. `durationSeconds` is the
+ * real length rounded to the second.
  */
 
 /** Public R2 folder that serves the tutorial clips in production. */
@@ -42,7 +43,7 @@ export const tutorialClipIds = [
 
 export type TutorialClipId = (typeof tutorialClipIds)[number];
 
-/** `narrated`: voice, controls and pt-BR captions. `loop`: silent background loop. */
+/** `narrated`: voice and controls. `loop`: silent background loop. */
 export type TutorialClipKind = "narrated" | "loop";
 
 /** Where a clip is listed: the panel help groups by the first four. */
@@ -64,8 +65,6 @@ export type TutorialClipEntry = {
   video: string | null;
   /** Poster image file name, relative to the base URL. Required. */
   poster: string | null;
-  /** pt-BR WebVTT file name. Required for narrated clips, unused by loops. */
-  captions: string | null;
 };
 
 export type TutorialClipCatalog = Record<TutorialClipId, TutorialClipEntry>;
@@ -78,20 +77,11 @@ export type ResolvedTutorialClip = {
   topic: TutorialClipTopic;
   videoUrl: string;
   posterUrl: string;
-  captionsUrl: string | null;
 };
 
-function files(
-  area: "panel" | "landing",
-  id: TutorialClipId,
-  captions: boolean,
-) {
+function files(area: "panel" | "landing", id: TutorialClipId) {
   const path = `${area}/${id}/${id}`;
-  return {
-    video: `${path}.mp4`,
-    poster: `${path}.jpg`,
-    captions: captions ? `${path}.vtt` : null,
-  };
+  return { video: `${path}.mp4`, poster: `${path}.jpg` };
 }
 
 export const tutorialClipCatalog: TutorialClipCatalog = {
@@ -100,91 +90,91 @@ export const tutorialClipCatalog: TutorialClipCatalog = {
     durationSeconds: 51,
     kind: "narrated",
     topic: "panel",
-    ...files("panel", "panel-overview", true),
+    ...files("panel", "panel-overview"),
   },
   "invitations-rsvp": {
     title: "Convites e confirmações",
     durationSeconds: 63,
     kind: "narrated",
     topic: "invitations-and-site",
-    ...files("panel", "invitations-rsvp", true),
+    ...files("panel", "invitations-rsvp"),
   },
   "messages-and-site": {
     title: "Mensagens e mural do site",
     durationSeconds: 39,
     kind: "narrated",
     topic: "invitations-and-site",
-    ...files("panel", "messages-and-site", true),
+    ...files("panel", "messages-and-site"),
   },
   "payouts-activation": {
     title: "Ativar os recebimentos",
     durationSeconds: 75,
     kind: "narrated",
     topic: "payouts",
-    ...files("panel", "payouts-activation", true),
+    ...files("panel", "payouts-activation"),
   },
   "payouts-fees-withdrawal": {
     title: "Taxas e saques",
     durationSeconds: 75,
     kind: "narrated",
     topic: "payouts",
-    ...files("panel", "payouts-fees-withdrawal", true),
+    ...files("panel", "payouts-fees-withdrawal"),
   },
   "data-privacy": {
     title: "Como usamos os seus dados",
     durationSeconds: 58,
     kind: "narrated",
     topic: "payouts",
-    ...files("panel", "data-privacy", true),
+    ...files("panel", "data-privacy"),
   },
   "gifts-create-edit": {
     title: "Criar e editar presentes",
     durationSeconds: 70,
     kind: "narrated",
     topic: "gifts",
-    ...files("panel", "gifts-create-edit", true),
+    ...files("panel", "gifts-create-edit"),
   },
   "gifts-guest-checkout": {
     title: "Como o convidado presenteia",
     durationSeconds: 53,
     kind: "narrated",
     topic: "gifts",
-    ...files("panel", "gifts-guest-checkout", true),
+    ...files("panel", "gifts-guest-checkout"),
   },
   "payments-history": {
     title: "Histórico de pagamentos",
     durationSeconds: 30,
     kind: "narrated",
     topic: "payouts",
-    ...files("panel", "payments-history", true),
+    ...files("panel", "payments-history"),
   },
   "landing-how-it-works": {
     title: "Como funciona o Entrelaços",
     durationSeconds: 59,
     kind: "narrated",
     topic: "landing",
-    ...files("landing", "landing-how-it-works", true),
+    ...files("landing", "landing-how-it-works"),
   },
   "landing-loop-site": {
     title: "O site do casamento no celular",
     durationSeconds: 12,
     kind: "loop",
     topic: "landing",
-    ...files("landing", "landing-loop-site", false),
+    ...files("landing", "landing-loop-site"),
   },
   "landing-loop-gifts": {
     title: "Um convidado escolhendo um presente",
     durationSeconds: 12,
     kind: "loop",
     topic: "landing",
-    ...files("landing", "landing-loop-gifts", false),
+    ...files("landing", "landing-loop-gifts"),
   },
   "landing-loop-payouts": {
     title: "Saldo e saque no painel do casal",
     durationSeconds: 12,
     kind: "loop",
     topic: "landing",
-    ...files("landing", "landing-loop-payouts", false),
+    ...files("landing", "landing-loop-payouts"),
   },
 };
 
@@ -242,10 +232,7 @@ export function resolveTutorialClip(
   if (!base || !entry) return null;
   const videoUrl = fileUrl(base, entry.video);
   const posterUrl = fileUrl(base, entry.poster);
-  const captionsUrl =
-    entry.kind === "narrated" ? fileUrl(base, entry.captions) : null;
   if (!videoUrl || !posterUrl) return null;
-  if (entry.kind === "narrated" && !captionsUrl) return null;
   return {
     id,
     title: entry.title,
@@ -254,7 +241,6 @@ export function resolveTutorialClip(
     topic: entry.topic,
     videoUrl,
     posterUrl,
-    captionsUrl,
   };
 }
 

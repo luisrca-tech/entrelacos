@@ -23,13 +23,12 @@ const base = "https://videos.example.com/";
 function catalogWith(ids: readonly TutorialClipId[]): TutorialClipCatalog {
   const catalog = structuredClone(tutorialClipCatalog);
   for (const id of tutorialClipIds)
-    catalog[id] = { ...catalog[id], video: null, poster: null, captions: null };
+    catalog[id] = { ...catalog[id], video: null, poster: null };
   for (const id of ids)
     catalog[id] = {
       ...catalog[id],
       video: `${id}.mp4`,
       poster: `${id}.jpg`,
-      captions: `${id}.vtt`,
     };
   return catalog;
 }

@@ -12,7 +12,7 @@ const base = "https://videos.example.com/";
 function hiddenCatalog(): TutorialClipCatalog {
   const catalog = structuredClone(tutorialClipCatalog);
   for (const id of tutorialClipIds)
-    catalog[id] = { ...catalog[id], video: null, poster: null, captions: null };
+    catalog[id] = { ...catalog[id], video: null, poster: null };
   return catalog;
 }
 
@@ -30,7 +30,6 @@ function enabledCatalog(): TutorialClipCatalog {
       ...catalog[id],
       video: `${id}.mp4`,
       poster: `${id}.jpg`,
-      captions: `${id}.vtt`,
     };
   return catalog;
 }
@@ -38,8 +37,8 @@ function enabledCatalog(): TutorialClipCatalog {
 describe("landing tutorial placements", () => {
   it("serves every placement from the production folder by default", () => {
     const placements = landingTutorials({}, true);
-    expect(placements.howItWorks?.clip.captionsUrl).toBe(
-      `${productionTutorialVideoBaseUrl}landing/landing-how-it-works/landing-how-it-works.vtt`,
+    expect(placements.howItWorks?.clip.videoUrl).toBe(
+      `${productionTutorialVideoBaseUrl}landing/landing-how-it-works/landing-how-it-works.mp4`,
     );
     expect(placements.site?.clip.videoUrl).toBe(
       `${productionTutorialVideoBaseUrl}landing/landing-loop-site/landing-loop-site.mp4`,
@@ -89,8 +88,8 @@ describe("landing tutorial placements", () => {
       enabledCatalog(),
     );
     expect(placements.howItWorks?.clip.id).toBe("landing-how-it-works");
-    expect(placements.howItWorks?.clip.captionsUrl).toBe(
-      `${base}landing-how-it-works.vtt`,
+    expect(placements.howItWorks?.clip.videoUrl).toBe(
+      `${base}landing-how-it-works.mp4`,
     );
     expect(placements.site?.clip.id).toBe("landing-loop-site");
     expect(placements.gifts?.clip.id).toBe("landing-loop-gifts");

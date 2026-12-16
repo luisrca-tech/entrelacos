@@ -11,7 +11,6 @@ const clip: ResolvedTutorialClip = {
   topic: "landing",
   videoUrl: "https://videos.example.com/how.mp4",
   posterUrl: "https://videos.example.com/how.jpg",
-  captionsUrl: "https://videos.example.com/how.vtt",
 };
 
 describe("tutorial trigger", () => {
@@ -29,7 +28,6 @@ describe("tutorial trigger", () => {
         "data-tutorial-title": "Como funciona o Entrelaços",
         "data-tutorial-src": clip.videoUrl,
         "data-tutorial-poster": clip.posterUrl,
-        "data-tutorial-captions": clip.captionsUrl,
       },
     });
   });
@@ -52,7 +50,7 @@ describe("tutorial dialog", () => {
     document.body.innerHTML = `
       <button type="button" id="hero" hidden data-tutorial-open
         data-tutorial-title="${clip.title}" data-tutorial-src="${clip.videoUrl}"
-        data-tutorial-poster="${clip.posterUrl}" data-tutorial-captions="${clip.captionsUrl}">open</button>
+        data-tutorial-poster="${clip.posterUrl}">open</button>
       <dialog data-tutorial-dialog aria-labelledby="tutorial-dialog-title">
         <h2 id="tutorial-dialog-title" data-tutorial-dialog-title></h2>
         <button type="button" data-tutorial-close>Fechar</button>
@@ -86,7 +84,7 @@ describe("tutorial dialog", () => {
       document.querySelector("[data-tutorial-dialog-title]")?.textContent,
     ).toBe(clip.title);
     expect(player()?.getAttribute("src")).toBe(clip.videoUrl);
-    expect(player()?.getAttribute("captions")).toBe(clip.captionsUrl);
+    expect(player()?.hasAttribute("captions")).toBe(false);
     expect(player()?.getAttribute("mode")).toBe("narrated");
   });
 

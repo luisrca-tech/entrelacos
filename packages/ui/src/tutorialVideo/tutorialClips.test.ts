@@ -23,7 +23,6 @@ function catalogWith(
 const enabled = {
   video: "panel-overview.mp4",
   poster: "panel-overview.jpg",
-  captions: "panel-overview.pt-BR.vtt",
 };
 
 describe("tutorial clip catalog", () => {
@@ -94,8 +93,6 @@ describe("tutorial clip catalog", () => {
       expect(clip, id).toMatchObject({
         videoUrl: `${folder}.mp4`,
         posterUrl: `${folder}.jpg`,
-        // Narrated clips need their pt-BR captions; loops have none.
-        captionsUrl: clip?.kind === "narrated" ? `${folder}.vtt` : null,
       });
     }
   });
@@ -155,7 +152,6 @@ describe("tutorial clip resolution", () => {
       topic: "panel",
       videoUrl: `${base}panel-overview.mp4`,
       posterUrl: `${base}panel-overview.jpg`,
-      captionsUrl: `${base}panel-overview.pt-BR.vtt`,
     });
   });
 
@@ -211,32 +207,33 @@ describe("tutorial clip resolution", () => {
     ).not.toBeNull();
   });
 
-  it.each([
-    { video: null },
-    { video: "" },
-    { poster: null },
-    { captions: null },
-  ])("hides a narrated clip with a missing file name (%j)", (missing) => {
-    expect(
-      resolveTutorialClip(
-        "panel-overview",
-        base,
-        catalogWith({ ...enabled, ...missing }),
-      ),
-    ).toBeNull();
-  });
+  it.each([{ video: null }, { video: "" }, { poster: null }])(
+    "hides a narrated clip with a missing file name (%j)",
+    (missing) => {
+      expect(
+        resolveTutorialClip(
+          "panel-overview",
+          base,
+          catalogWith({ ...enabled, ...missing }),
+        ),
+      ).toBeNull();
+    },
+  );
 
-  it("shows a muted loop without captions", () => {
+  it("shows a muted loop from its video and poster", () => {
     const catalog = structuredClone(tutorialClipCatalog);
     catalog["landing-loop-site"] = {
       ...catalog["landing-loop-site"],
       video: "loop-site.mp4",
       poster: "loop-site.jpg",
-      captions: null,
     };
     expect(
-      resolveTutorialClip("landing-loop-site", base, catalog)?.captionsUrl,
-    ).toBeNull();
+      resolveTutorialClip("landing-loop-site", base, catalog),
+    ).toMatchObject({
+      kind: "loop",
+      videoUrl: `${base}loop-site.mp4`,
+      posterUrl: `${base}loop-site.jpg`,
+    });
   });
 
   it.each([

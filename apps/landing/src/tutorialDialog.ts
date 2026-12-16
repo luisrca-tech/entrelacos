@@ -31,7 +31,6 @@ export function tutorialTrigger(
       "data-tutorial-title": clip.title,
       "data-tutorial-src": clip.videoUrl,
       "data-tutorial-poster": clip.posterUrl,
-      "data-tutorial-captions": clip.captionsUrl ?? "",
     },
   };
 }
@@ -89,8 +88,7 @@ export function mountTutorialDialog(doc: Document): void {
   )) {
     trigger.hidden = false;
     trigger.addEventListener("click", () => {
-      const { tutorialTitle, tutorialSrc, tutorialPoster, tutorialCaptions } =
-        trigger.dataset;
+      const { tutorialTitle, tutorialSrc, tutorialPoster } = trigger.dataset;
       if (!tutorialSrc || !tutorialPoster) return;
       defineTutorialVideoElement();
       const player = doc.createElement(tutorialVideoTagName);
@@ -98,7 +96,6 @@ export function mountTutorialDialog(doc: Document): void {
       player.setAttribute("mode", "narrated");
       player.setAttribute("src", tutorialSrc);
       player.setAttribute("poster", tutorialPoster);
-      if (tutorialCaptions) player.setAttribute("captions", tutorialCaptions);
       if (tutorialTitle) player.setAttribute("label", tutorialTitle);
       if (heading) heading.textContent = tutorialTitle ?? "";
       slot.replaceChildren(player);

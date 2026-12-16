@@ -16,9 +16,8 @@ export const tutorialVideoTagName = "tutorial-video";
  * Attributes (read when the element connects):
  * - `src`, `poster`: video and poster URLs. The source is attached only when
  *   the player approaches the viewport.
- * - `captions`: pt-BR WebVTT URL (narrated mode), shown by default.
  * - `label`: accessible name of the video.
- * - `mode`: `narrated` (default: controls, speeds, captions toggle) or `loop`
+ * - `mode`: `narrated` (default: controls and speeds; subtitles are burned into the clip) or `loop`
  *   (muted autoplay loop with an `overlay` text, a still poster under
  *   reduced motion).
  *
@@ -48,9 +47,6 @@ const styles = `
   overflow: hidden;
   border-radius: var(--tutorial-video-radius, 12px);
   background: var(--tutorial-video-stage, #1c1a18);
-}
-video::cue {
-  font-size: clamp(15px, 3.4cqi, 26px);
 }
 video {
   display: block;
@@ -101,9 +97,6 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
-button[data-captions] {
-  margin-left: auto;
-}
 button[aria-pressed="true"] {
   border-color: var(--tutorial-video-accent, #a84d39);
   background: var(--tutorial-video-accent-subtle, #f3e1d9);
@@ -121,7 +114,6 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
     #video: HTMLVideoElement | null = null;
     #observer: IntersectionObserver | null = null;
     #motion: MediaQueryList | null = null;
-    #captionsOn = true;
     #speed = 1;
     #onMotionChange = () => {
       if (this.#loop && this.#motion?.matches) this.pause();
@@ -177,7 +169,6 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
       applyPlaybackSpeed(video, this.#loop ? 1 : this.#speed);
       video.addEventListener("loadedmetadata", () => {
         if (!this.#loop) applyPlaybackSpeed(video, this.#speed);
-        this.#syncCaptions();
       });
       // Keep the buttons and the saved speed in step with the browser's own
       // speed menu (native controls).
@@ -212,27 +203,10 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
       }
 
       video.controls = true;
-      const captions = this.getAttribute("captions");
-      if (captions) {
-        // A captions file from another origin (the clip host) loads only from
-        // a CORS request. This makes the video request CORS too, so the host
-        // must allow the page origins for every clip file.
-        video.crossOrigin = "anonymous";
-        const track = document.createElement("track");
-        track.kind = "captions";
-        track.srclang = "pt-BR";
-        track.label = tutorialVideoCopy.captionsTrackLabel;
-        track.default = true;
-        video.append(track);
-        video.textTracks?.addEventListener?.("change", () => {
-          const caption = this.#captionTracks()[0];
-          if (caption) this.#setCaptionsPressed(caption.mode === "showing");
-        });
-      }
-      root.append(this.#toolbar(Boolean(captions)));
+      root.append(this.#toolbar());
     }
 
-    #toolbar(withCaptions: boolean) {
+    #toolbar() {
       const toolbar = document.createElement("div");
       toolbar.className = "toolbar";
       const speeds = document.createElement("div");
@@ -250,19 +224,6 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
         speeds.append(button);
       }
       toolbar.append(speeds);
-      if (withCaptions) {
-        const toggle = document.createElement("button");
-        toggle.type = "button";
-        toggle.dataset.captions = "";
-        toggle.textContent = tutorialVideoCopy.captionsToggle;
-        toggle.setAttribute("aria-pressed", String(this.#captionsOn));
-        toggle.addEventListener("click", () => {
-          this.#captionsOn = !this.#captionsOn;
-          this.#setCaptionsPressed(this.#captionsOn);
-          this.#syncCaptions();
-        });
-        toolbar.append(toggle);
-      }
       return toolbar;
     }
 
@@ -288,26 +249,6 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
         );
     }
 
-    #captionTracks(): TextTrack[] {
-      const tracks = this.#video?.textTracks;
-      if (!tracks) return [];
-      return Array.from(tracks).filter(
-        (track) => track.kind === "captions" || track.kind === "subtitles",
-      );
-    }
-
-    #setCaptionsPressed(on: boolean) {
-      this.#captionsOn = on;
-      this.shadowRoot
-        ?.querySelector("button[data-captions]")
-        ?.setAttribute("aria-pressed", String(on));
-    }
-
-    #syncCaptions() {
-      for (const track of this.#captionTracks())
-        track.mode = this.#captionsOn ? "showing" : "hidden";
-    }
-
     #observe() {
       if (this.#still) return;
       if (typeof globalThis.IntersectionObserver !== "function") {
@@ -330,9 +271,6 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
       const video = this.#video;
       const src = this.getAttribute("src");
       if (!video || !src || video.getAttribute("src")) return;
-      const captions = this.getAttribute("captions");
-      const track = video.querySelector("track");
-      if (track && captions) track.src = captions;
       video.src = src;
       if (!this.#loop) {
         applyPlaybackSpeed(video, this.#speed);
