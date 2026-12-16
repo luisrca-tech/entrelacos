@@ -10,7 +10,7 @@ validateWeddingLayoutProps(Astro.props);
 ---
 
 <!doctype html>
-<html lang={locale} class="bg-template-ink scroll-pt-[var(--template-header-height)] motion-reduce:scroll-auto [&:has([data-gift-section][hidden])_a[href='#gifts']]:hidden">
+<html lang={locale} class="scroll-pt-[var(--template-header-height)] motion-reduce:scroll-auto [&:has([data-gift-section][hidden])_a[href='#gifts']]:hidden">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
@@ -60,7 +60,7 @@ validateWeddingLayoutProps(Astro.props);
     <slot name="head" />
   </head>
   <body
-    class="min-w-[320px] m-0 bg-template-ink text-template-ink font-sans leading-normal"
+    class="min-w-[320px] m-0 bg-template-ivory text-template-ink font-sans leading-normal"
     data-template-has-hero={hasHero ? "true" : "false"}
   >
     <div class="overflow-x-clip">
