@@ -29,6 +29,10 @@ describe("WeddingLayout landmarks", () => {
     );
   });
 
+  it("paints the root with the footer color so mobile browser bars below the footer match it", () => {
+    expect(source).toMatch(/<html[^>]*class="[^"]*\bbg-template-ink\b/);
+  });
+
   it("hides gift links while the gift section is hidden", () => {
     expect(source).toContain(
       "[&:has([data-gift-section][hidden])_a[href='#gifts']]:hidden",

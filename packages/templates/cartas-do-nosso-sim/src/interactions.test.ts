@@ -126,6 +126,7 @@ describe("template reveal lifecycle", () => {
       reduced?: boolean;
       failObserve?: boolean;
       noObserver?: boolean;
+      innerWidth?: number;
     } = {},
   ) {
     const media = createMediaQuery(options.reduced ?? false);
@@ -163,6 +164,7 @@ describe("template reveal lifecycle", () => {
       {
         matchMedia: () => media,
         innerHeight: 1000,
+        innerWidth: options.innerWidth,
         IntersectionObserver: options.noObserver ? undefined : FakeObserver,
       } as unknown as Window,
     );
@@ -186,6 +188,14 @@ describe("template reveal lifecycle", () => {
         ),
     };
   }
+
+  it("starts reveals before sections enter the viewport on narrow screens", () => {
+    const state = setup({ innerWidth: 390 });
+    expect(state.getOptions()).toEqual({
+      threshold: [0, 0.15],
+      rootMargin: "0px 0px 200px 0px",
+    });
+  });
 
   it("requires fifteen percent visibility inside the viewport inset and reveals once", () => {
     const state = setup();
