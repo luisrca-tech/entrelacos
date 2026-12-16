@@ -2250,3 +2250,77 @@ body:has(.consent-notice:not([hidden])) {
   flex: none;
   color: var(--wine);
 }
+/* Tutorial videos: rendered only when their clip is published. */
+.tutorial-video {
+  --tutorial-video-text: var(--ink);
+  --tutorial-video-surface: var(--paper);
+  --tutorial-video-border: var(--line);
+  --tutorial-video-accent: var(--wine);
+  --tutorial-video-accent-subtle: #ead9dc;
+  --tutorial-video-accent-text: var(--wine);
+  --tutorial-video-focus: #a84c65;
+  --tutorial-video-radius: 6px;
+  --tutorial-video-stage: #241d1a;
+  --tutorial-video-overlay-font: var(--serif);
+  --tutorial-video-overlay-size: 1.05rem;
+  display: block;
+  min-width: 0;
+  font-family: var(--sans);
+}
+/* Poster shown before the element upgrades and without JavaScript. */
+.tutorial-video > img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #241d1a;
+}
+.tutorial-video[mode="narrated"]:not(:defined) {
+  padding-bottom: calc(44px + 0.75rem);
+}
+.walkthrough {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
+  gap: 5rem;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.walkthrough h2 {
+  font-size: clamp(2.7rem, 4.8vw, 5.5rem);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+}
+.walkthrough h2 em {
+  color: var(--wine);
+}
+.walkthrough-copy > p {
+  margin-top: 1.5rem;
+  max-width: 24rem;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+.model-loop {
+  max-width: 46rem;
+  margin: 3.5rem auto 0;
+}
+.gift-loop {
+  max-width: 30rem;
+  margin-top: 1.5rem;
+}
+@media (max-width: 1100px) {
+  .walkthrough {
+    gap: 3rem;
+  }
+}
+@media (max-width: 760px) {
+  .walkthrough {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+  .walkthrough h2 {
+    font-size: clamp(2.7rem, 8.5vw, 4rem);
+  }
+  .model-loop {
+    margin-top: 2.5rem;
+  }
+}

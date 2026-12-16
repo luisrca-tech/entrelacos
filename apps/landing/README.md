@@ -76,6 +76,16 @@ focus remain available. No lead submission, payment initiation or embedded
 remote demo runs on this page. Optional, consent-gated measurement is described
 below.
 
+## Tutorial videos
+
+`PUBLIC_TUTORIAL_VIDEO_BASE_URL` (optional) is the public folder of the tutorial
+clips. With a published `landing-how-it-works` clip the page gains a "Veja como
+funciona" section after the introduction; the `landing-loop-*` clips add a muted
+loop to the models and gifts sections. Unpublished clips render nothing, so the
+page stays as it was. Placements and overlay copy live in
+`src/landingTutorials.ts`; the clip catalog lives in
+`@entrelacos/ui/tutorial-video`. Production builds ignore a loopback base URL.
+
 ## Medição de anúncios (Meta Pixel e GA4)
 
 A landing (e só ela: nunca os sites dos casais, os demos ou o admin) pode

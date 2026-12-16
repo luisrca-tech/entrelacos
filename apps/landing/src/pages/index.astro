@@ -3,14 +3,18 @@ import PublicHeader from "../components/PublicHeader.astro";
 import PaymentSeal from "../components/PaymentSeal.astro";
 import PublicFooter from "../components/PublicFooter.astro";
 import LandingTracking from "../components/LandingTracking.astro";
+import TutorialVideo from "../components/TutorialVideo.astro";
 import "../styles/landing.css";
 import "../styles/cinematic.css";
 import "lenis/dist/lenis.css";
 import { landingConfig } from "../landingConfig";
+import { landingTutorials } from "../landingTutorials";
+import { formatTutorialDuration } from "@entrelacos/ui/tutorial-video";
 import { GIFT_PLATFORM_TARIFFS } from "../../../../packages/contracts/src/giftTariffs";
 import { faqPricingExampleNominalCents, faqPricingExamples, formatBrl } from "../faqPricingExample";
 import { exclusiveDeliveryLabel, formatPlanPrice, SITE_PLANS, siteDeliveryLabel, siteOnlineLabel } from "../landingOffer";
 const config = landingConfig(import.meta.env, import.meta.env.PROD);
+const tutorials = landingTutorials(import.meta.env, import.meta.env.PROD);
 const contactLabel = new URL(config.contactUrl).hostname === "wa.me"
   ? "Falar no WhatsApp"
   : "Solicitar proposta";
@@ -104,6 +108,13 @@ const questions = [
 
       </section>
 
+      {tutorials.howItWorks && (
+        <section id="como-funciona" class="walkthrough chapter" aria-labelledby="walkthrough-title">
+          <div class="walkthrough-copy reveal"><h2 id="walkthrough-title">Veja como<br /><em>funciona.</em></h2><p>Um passeio de {formatTutorialDuration(tutorials.howItWorks.clip.durationSeconds)} pelo site que os convidados recebem e pelo painel onde vocês acompanham tudo. Com narração e legendas.</p></div>
+          <TutorialVideo tutorial={tutorials.howItWorks} class="walkthrough-video reveal" />
+        </section>
+      )}
+
       <section id="modelos" class="models chapter" aria-labelledby="models-title">
         <div class="section-heading reveal"><div><h2 id="models-title">Escolham o modelo<br /><em>de vocês.</em></h2></div><p>Dois estilos, com as mesmas ferramentas para organizar o casamento. Personalizamos fotos, cores e textos com vocês.</p></div>
         <div class="model-grid">
@@ -124,6 +135,7 @@ const questions = [
             <div class="model-meta reveal"><div><h3>Cartas do Nosso Sim</h3><p>Uma carta do casal, fotografias e tons de vinho sobre papel claro.</p><a href={config.lettersUrl} target="_blank" rel="noopener noreferrer" class="text-link">Ver demonstração <span class="sr-only">(abre em nova aba)</span><span aria-hidden="true">↗</span></a></div><div class="swatches" aria-label="Paleta vinho e papel"><i></i><i></i></div></div>
           </article>
         </div>
+        {tutorials.site && <TutorialVideo tutorial={tutorials.site} class="section-loop model-loop reveal" />}
         <p class="section-note">As demonstrações apresentam um casamento fictício e abrem em uma nova aba.</p>
       </section>
 
@@ -144,7 +156,7 @@ const questions = [
           ["105px", "-105px", "120deg"],
           ["-45px", "-205px", "-110deg"],
         ].map(([x, y, turn]) => <i class="gift-spark" style={`--spark-x: ${x}; --spark-y: ${y}; --spark-turn: ${turn}`}></i>)}<span class="gift-wish wish-affection">com carinho <i>♡</i></span><span class="gift-wish wish-plans">novos planos <i>∞</i></span></div><div class="gift-front"></div><div class="gift-side"></div><span class="gift-tag">para a vida<br /><i>a dois.</i></span></div><span class="gift-shadow"></span></div>
-        <div class="gift-copy reveal"><h2 id="gifts-title">Presentes para<br /><em>os planos do casal.</em></h2><p>Montem uma lista para a lua de mel, a casa ou outros planos de vocês. Os convidados escolhem um item e contribuem no Pix ou no cartão em até {GIFT_PLATFORM_TARIFFS.maxInstallments}x.</p><p class="gift-promise"><strong>Vocês recebem 100% do valor de cada presente.</strong> As taxas ficam com o convidado e aparecem antes de ele pagar: num presente de {exampleGift}, o convidado paga {examplePix} no Pix e {exampleGift} entram no saldo de vocês.</p><p>No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. Vocês sacam para a conta bancária que escolherem, com tarifa de {withdrawalFee} por saque.</p><p class="fine-print">Para receber, um de vocês cadastra CPF e conta bancária no painel. A conferência é automática: não pedimos selfie nem envio de documentos. Os presentes são contribuições, sem entrega física. <a class="inline-link" href="/duvidas#taxas">Ver a simulação de taxas</a></p><PaymentSeal /></div>
+        <div class="gift-copy reveal"><h2 id="gifts-title">Presentes para<br /><em>os planos do casal.</em></h2><p>Montem uma lista para a lua de mel, a casa ou outros planos de vocês. Os convidados escolhem um item e contribuem no Pix ou no cartão em até {GIFT_PLATFORM_TARIFFS.maxInstallments}x.</p>{tutorials.gifts && <TutorialVideo tutorial={tutorials.gifts} class="section-loop gift-loop" />}<p class="gift-promise"><strong>Vocês recebem 100% do valor de cada presente.</strong> As taxas ficam com o convidado e aparecem antes de ele pagar: num presente de {exampleGift}, o convidado paga {examplePix} no Pix e {exampleGift} entram no saldo de vocês.</p><p>No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. Vocês sacam para a conta bancária que escolherem, com tarifa de {withdrawalFee} por saque.</p>{tutorials.payouts && <TutorialVideo tutorial={tutorials.payouts} class="section-loop gift-loop" />}<p class="fine-print">Para receber, um de vocês cadastra CPF e conta bancária no painel. A conferência é automática: não pedimos selfie nem envio de documentos. Os presentes são contribuições, sem entrega física. <a class="inline-link" href="/duvidas#taxas">Ver a simulação de taxas</a></p><PaymentSeal /></div>
       </section>
 
       <section id="planos" class="plans chapter" aria-labelledby="plans-title">
