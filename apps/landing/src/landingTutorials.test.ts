@@ -3,7 +3,7 @@ import {
   tutorialClipCatalog,
 } from "@entrelacos/ui/tutorial-video";
 import { describe, expect, it } from "vitest";
-import { landingTutorials } from "./landingTutorials";
+import { landingTutorialClip, landingTutorials } from "./landingTutorials";
 
 const base = "https://videos.example.com/";
 
@@ -14,6 +14,8 @@ function enabledCatalog(): TutorialClipCatalog {
     "landing-loop-site",
     "landing-loop-gifts",
     "landing-loop-payouts",
+    "payouts-fees-withdrawal",
+    "data-privacy",
   ] as const)
     catalog[id] = {
       ...catalog[id],
@@ -45,7 +47,23 @@ describe("landing tutorial placements", () => {
     });
   });
 
-  it("places the narrated walkthrough and one loop per section", () => {
+  it("resolves the FAQ clips only when they are published", () => {
+    const env = { PUBLIC_TUTORIAL_VIDEO_BASE_URL: base };
+    expect(landingTutorialClip(env, true, "data-privacy")).toBeNull();
+    expect(
+      landingTutorialClip({}, true, "data-privacy", enabledCatalog()),
+    ).toBeNull();
+    expect(
+      landingTutorialClip(
+        env,
+        true,
+        "payouts-fees-withdrawal",
+        enabledCatalog(),
+      )?.videoUrl,
+    ).toBe(`${base}payouts-fees-withdrawal.mp4`);
+  });
+
+  it("places the narrated hero clip and one loop per section", () => {
     const placements = landingTutorials(
       { PUBLIC_TUTORIAL_VIDEO_BASE_URL: base },
       true,

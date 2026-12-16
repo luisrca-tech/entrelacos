@@ -29,6 +29,18 @@ type Placement = keyof typeof placements;
  * the page renders exactly as before. PUBLIC_TUTORIAL_VIDEO_BASE_URL selects
  * the hosting folder; a production build never points at a local server.
  */
+/** A catalog clip shown on the landing outside the fixed placements (FAQ). */
+export function landingTutorialClip(
+  env: Environment,
+  production: boolean,
+  id: TutorialClipId,
+  catalog: TutorialClipCatalog = tutorialClipCatalog,
+): ResolvedTutorialClip | null {
+  return resolveTutorialClip(id, env.PUBLIC_TUTORIAL_VIDEO_BASE_URL, catalog, {
+    allowLoopback: !production,
+  });
+}
+
 export function landingTutorials(
   env: Environment,
   production: boolean,
