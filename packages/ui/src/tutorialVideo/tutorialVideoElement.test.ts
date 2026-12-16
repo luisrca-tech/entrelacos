@@ -12,6 +12,7 @@ const observers: {
   callback: ObserverCallback;
   observe: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
+  live: boolean;
 }[] = [];
 
 function installIntersectionObserver() {
@@ -21,11 +22,16 @@ function installIntersectionObserver() {
       observe = vi.fn();
       disconnect = vi.fn();
       constructor(callback: ObserverCallback) {
-        observers.push({
+        const entry = {
           callback,
           observe: this.observe,
           disconnect: this.disconnect,
+          live: true,
+        };
+        this.disconnect.mockImplementation(() => {
+          entry.live = false;
         });
+        observers.push(entry);
       }
     },
   );
@@ -45,7 +51,7 @@ function reduceMotion(reduce: boolean) {
 
 function intersect() {
   for (const observer of observers)
-    observer.callback([{ isIntersecting: true }]);
+    if (observer.live) observer.callback([{ isIntersecting: true }]);
 }
 
 function mount(attributes: Record<string, string>) {
@@ -229,6 +235,26 @@ describe("tutorial video element", () => {
     const { root } = mount({ ...narrated, captions: "" });
     expect(root.querySelector("track")).toBeNull();
     expect(root.querySelector("button[data-captions]")).toBeNull();
+  });
+
+  it("syncs a speed chosen in the browser's own menu", () => {
+    const { root, video } = mount(narrated);
+    video.playbackRate = 1.25;
+    video.dispatchEvent(new Event("ratechange"));
+    expect(
+      root
+        .querySelector('button[data-speed="1.25"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(localStorage.getItem(playbackSpeedStorageKey)).toBe("1.25");
+  });
+
+  it("resumes waiting for the viewport after being moved", () => {
+    const { element, video } = mount(narrated);
+    element.remove();
+    document.body.append(element);
+    intersect();
+    expect(video.getAttribute("src")).toBe(narrated.src);
   });
 
   it("pauses when asked and when it leaves the document", () => {

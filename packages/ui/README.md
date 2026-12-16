@@ -28,5 +28,6 @@ To publish a clip, upload its files to the R2 folder, set the app's base URL
 the landing), then fill in the entry's file names and real `durationSeconds`.
 
 Narrated players request the video with `crossorigin="anonymous"`, because a
-captions file from another origin loads only through CORS: the R2 bucket must
-allow `GET`/`HEAD` from the panel and landing origins.
+captions file from another origin loads only through CORS. The video request
+then uses CORS too, so the R2 bucket must allow `GET`/`HEAD` from the panel
+and landing origins for every clip file, or narrated clips will not play.

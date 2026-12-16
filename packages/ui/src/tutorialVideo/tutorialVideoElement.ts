@@ -43,10 +43,14 @@ const styles = `
 }
 .stage {
   position: relative;
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: var(--tutorial-video-radius, 12px);
   background: var(--tutorial-video-stage, #1c1a18);
+}
+video::cue {
+  font-size: clamp(15px, 3.4cqi, 26px);
 }
 video {
   display: block;
@@ -62,8 +66,9 @@ video {
   inset: auto 0 0;
   margin: 0;
   padding: 2.5rem 1rem 0.9rem;
-  background: linear-gradient(transparent, rgb(0 0 0 / 62%));
+  background: linear-gradient(transparent, rgb(0 0 0 / 80%));
   color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 70%);
   font-family: var(--tutorial-video-overlay-font, inherit);
   font-size: var(--tutorial-video-overlay-size, 0.95rem);
   font-weight: 600;
@@ -96,6 +101,9 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
+button[data-captions] {
+  margin-left: auto;
+}
 button[aria-pressed="true"] {
   border-color: var(--tutorial-video-accent, #a84d39);
   background: var(--tutorial-video-accent-subtle, #f3e1d9);
@@ -116,19 +124,21 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
     #captionsOn = true;
     #speed = 1;
     #onMotionChange = () => {
-      if (this.#motion?.matches) this.pause();
+      if (this.#loop && this.#motion?.matches) this.pause();
     };
 
     connectedCallback() {
-      if (this.#video) return;
-      this.#speed = readPreferredSpeed(safeLocalStorage(globalThis.window));
-      this.#motion =
-        typeof globalThis.matchMedia === "function"
-          ? globalThis.matchMedia(reducedMotionQuery)
-          : null;
+      if (!this.#video) {
+        this.#speed = readPreferredSpeed(safeLocalStorage(globalThis.window));
+        this.#motion =
+          typeof globalThis.matchMedia === "function"
+            ? globalThis.matchMedia(reducedMotionQuery)
+            : null;
+        this.#render();
+      }
       this.#motion?.addEventListener?.("change", this.#onMotionChange);
-      this.#render();
-      this.#observe();
+      // A moved element reconnects: keep waiting for the viewport if needed.
+      if (!this.#video?.getAttribute("src")) this.#observe();
     }
 
     disconnectedCallback() {
@@ -169,6 +179,12 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
         if (!this.#loop) applyPlaybackSpeed(video, this.#speed);
         this.#syncCaptions();
       });
+      // Keep the buttons and the saved speed in step with the browser's own
+      // speed menu (native controls).
+      video.addEventListener("ratechange", () => {
+        if (!this.#loop && video.playbackRate !== this.#speed)
+          this.#rememberSpeed(video.playbackRate);
+      });
       stage.append(video);
       this.#video = video;
       root.replaceChildren(style, stage);
@@ -193,7 +209,8 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
       const captions = this.getAttribute("captions");
       if (captions) {
         // A captions file from another origin (the clip host) loads only from
-        // a CORS request, so the host must allow the page origins.
+        // a CORS request. This makes the video request CORS too, so the host
+        // must allow the page origins for every clip file.
         video.crossOrigin = "anonymous";
         const track = document.createElement("track");
         track.kind = "captions";
@@ -244,8 +261,13 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
     }
 
     #chooseSpeed(speed: number) {
-      this.#speed = speed;
       if (this.#video) applyPlaybackSpeed(this.#video, speed);
+      this.#rememberSpeed(speed);
+    }
+
+    #rememberSpeed(speed: number) {
+      if (!tutorialPlaybackSpeeds.some(({ value }) => value === speed)) return;
+      this.#speed = speed;
       storePreferredSpeed(safeLocalStorage(globalThis.window), speed);
       for (const button of this.shadowRoot?.querySelectorAll<HTMLButtonElement>(
         "button[data-speed]",

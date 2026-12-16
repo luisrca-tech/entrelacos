@@ -147,9 +147,18 @@ const safeFileName = /^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 
 /**
  * The base folder URL, or null when it cannot host clips: HTTPS only, plain
- * HTTP only for a loopback preview server, never with credentials.
+ * HTTP only for a loopback preview server (when allowed), never with
+ * credentials.
  */
-export function tutorialBaseUrl(value: string | null | undefined): URL | null {
+export type TutorialBaseUrlOptions = {
+  /** Allow plain HTTP on a loopback preview server. Off for production builds. */
+  allowLoopback?: boolean;
+};
+
+export function tutorialBaseUrl(
+  value: string | null | undefined,
+  { allowLoopback = true }: TutorialBaseUrlOptions = {},
+): URL | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
   let url: URL;
@@ -158,9 +167,10 @@ export function tutorialBaseUrl(value: string | null | undefined): URL | null {
   } catch {
     return null;
   }
+  const loopback = loopbackHosts.has(url.hostname);
+  if (loopback && !allowLoopback) return null;
   const secure =
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && loopbackHosts.has(url.hostname));
+    url.protocol === "https:" || (url.protocol === "http:" && loopback);
   if (!secure || url.username || url.password) return null;
   url.search = "";
   url.hash = "";
@@ -178,8 +188,9 @@ export function resolveTutorialClip(
   id: TutorialClipId,
   baseUrl: string | null | undefined,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
+  options?: TutorialBaseUrlOptions,
 ): ResolvedTutorialClip | null {
-  const base = tutorialBaseUrl(baseUrl);
+  const base = tutorialBaseUrl(baseUrl, options);
   const entry = catalog[id];
   if (!base || !entry) return null;
   const videoUrl = fileUrl(base, entry.video);
@@ -204,8 +215,11 @@ export function resolveTutorialClips(
   ids: readonly TutorialClipId[],
   baseUrl: string | null | undefined,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
+  options?: TutorialBaseUrlOptions,
 ): ResolvedTutorialClip[] {
-  return ids.flatMap((id) => resolveTutorialClip(id, baseUrl, catalog) ?? []);
+  return ids.flatMap(
+    (id) => resolveTutorialClip(id, baseUrl, catalog, options) ?? [],
+  );
 }
 
 /** "45 s", "1 min", "1 min 10 s". */

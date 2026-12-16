@@ -111,6 +111,22 @@ describe("tutorial clip resolution", () => {
     );
   });
 
+  it("refuses a local preview server when loopback is not allowed", () => {
+    expect(
+      resolveTutorialClip(
+        "panel-overview",
+        "http://localhost:4400/clips/",
+        catalogWith(enabled),
+        { allowLoopback: false },
+      ),
+    ).toBeNull();
+    expect(
+      resolveTutorialClip("panel-overview", base, catalogWith(enabled), {
+        allowLoopback: false,
+      }),
+    ).not.toBeNull();
+  });
+
   it.each([
     { video: null },
     { video: "" },

@@ -12,6 +12,7 @@ export {
   type ResolvedTutorialClip,
   resolveTutorialClip,
   resolveTutorialClips,
+  type TutorialBaseUrlOptions,
   type TutorialClipCatalog,
   type TutorialClipEntry,
   type TutorialClipId,
