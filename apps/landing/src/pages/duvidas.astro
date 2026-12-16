@@ -4,11 +4,21 @@ import PricingExample from "../components/PricingExample.astro";
 import PublicHeader from "../components/PublicHeader.astro";
 import PublicFooter from "../components/PublicFooter.astro";
 import LandingTracking from "../components/LandingTracking.astro";
+import TutorialDialog from "../components/TutorialDialog.astro";
+import TutorialLink from "../components/TutorialLink.astro";
 import { faqTopics } from "../faqContent";
 import { landingConfig } from "../landingConfig";
+import { landingTutorialClip } from "../landingTutorials";
 import "../styles/landing.css";
 import "../styles/faq.css";
 const config = landingConfig(import.meta.env, import.meta.env.PROD);
+const tutorialFor = (item: (typeof faqTopics)[number]["questions"][number]) =>
+  item.tutorial
+    ? landingTutorialClip(import.meta.env, import.meta.env.PROD, item.tutorial)
+    : null;
+const hasTutorial = faqTopics.some((topic) =>
+  topic.questions.some((item) => tutorialFor(item)),
+);
 const canonical = new URL("/duvidas", config.siteUrl).href;
 const description = "Tire suas dúvidas sobre personalização do site de casamento, presentes, taxas, parcelamento no cartão, recebimentos pela Pagar.me e saques no Entrelaços.";
 ---
@@ -68,7 +78,7 @@ const description = "Tire suas dúvidas sobre personalização do site de casame
                 {topic.questions.map((item) => (
                   <details name="public-faq" data-faq-accordion data-faq-reveal>
                     <summary>{item.question}<span aria-hidden="true">+</span></summary>
-                    <div class="faq-answer"><p>{item.answer}{item.reference && <><br /><a class="faq-reference" href={item.reference.href} target="_blank" rel="noopener noreferrer">{item.reference.label}<span class="faq-sr-only"> (abre em nova aba)</span></a></>}</p></div>
+                    <div class="faq-answer"><p>{item.answer}{item.reference && <><br /><a class="faq-reference" href={item.reference.href} target="_blank" rel="noopener noreferrer">{item.reference.label}<span class="faq-sr-only"> (abre em nova aba)</span></a></>}</p>{item.tutorial && <TutorialLink clip={tutorialFor(item)} class="faq-tutorial" />}</div>
                   </details>
                 ))}
               </div>
@@ -84,6 +94,7 @@ const description = "Tire suas dúvidas sobre personalização do site de casame
         </div>
       </div>
     </main>
+    {hasTutorial && <TutorialDialog />}
     <PublicFooter config={config} />
     <script>
       import { mountFaqMotion } from "../faqMotion";

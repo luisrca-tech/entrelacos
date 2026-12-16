@@ -10,6 +10,7 @@ import { Link } from "@tanstack/react-router";
 import {
   BookOpen,
   CircleHelp,
+  CirclePlay,
   Gift,
   House,
   Mail,
@@ -474,6 +475,7 @@ function navigationIcon(area: SiteArea) {
     "receiving-guide": BookOpen,
     team: Users,
     settings: Settings2,
+    help: CirclePlay,
   };
   const Icon = icons[area];
   return <Icon aria-hidden="true" className="size-[18px]" />;

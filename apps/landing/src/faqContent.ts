@@ -1,3 +1,4 @@
+import type { TutorialClipId } from "@entrelacos/ui/tutorial-video";
 import { GIFT_PLATFORM_TARIFFS } from "../../../packages/contracts/src/giftTariffs";
 import { faqPricingExampleNominalCents, formatBrl } from "./faqPricingExample";
 import {
@@ -22,6 +23,8 @@ export type FaqQuestion = {
   question: string;
   answer: string;
   reference?: { label: string; href: string };
+  /** Catalog clip linked from the answer once it is published. */
+  tutorial?: TutorialClipId;
 };
 
 export type FaqTopic = {
@@ -62,6 +65,7 @@ export const faqTopics: FaqTopic[] = [
         question: "Como vocês usam os nossos dados e os dos convidados?",
         answer:
           "Só para fazer o site e o painel funcionarem. O CPF, o endereço e os dados bancários do titular servem para criar a conta de recebimentos na Pagar.me e enviar os saques para a conta que vocês escolherem. Os dados dos convidados servem para confirmar presença, publicar recados e processar presentes. Não vendemos dados. Os detalhes estão na política de privacidade, no rodapé do site.",
+        tutorial: "data-privacy",
       },
       {
         question: "Podemos usar o painel pelo celular e compartilhar o acesso?",
@@ -192,6 +196,7 @@ export const faqTopics: FaqTopic[] = [
       {
         question: "Quanto custa sacar?",
         answer: `Cada saque custa ${withdrawalFee}, descontado do saldo. A tarifa aparece antes da confirmação. Como ela é cobrada por saque, juntar presentes em menos saques reduz o custo.`,
+        tutorial: "payouts-fees-withdrawal",
       },
       {
         question: "Como solicitamos e acompanhamos um saque?",

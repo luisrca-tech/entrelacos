@@ -42,6 +42,56 @@ describe("admin shell navigation", () => {
     ]);
   });
 
+  it("adds the help area only when a tutorial clip is published", () => {
+    expect(
+      getSiteNavigation("SITE_ADMIN", "site-1", true, false).map(
+        (item) => item.area,
+      ),
+    ).not.toContain("help");
+    expect(
+      getSiteNavigation("SITE_ASSISTANT", "site-1", true, true).at(-1),
+    ).toEqual({ area: "help", label: "Ajuda", href: "/sites/site-1/help" });
+  });
+
+  it("keeps messages in the mobile dock when help joins the menu", () => {
+    const items = getSiteNavigation("SITE_ADMIN", "site-1", false, true);
+    expect(items.map((item) => item.area)).toEqual([
+      "home",
+      "invitations",
+      "messages",
+      "gifts",
+      "team",
+      "help",
+    ]);
+    const { primary, more } = getMobileNavigation(items);
+    expect(primary.map((item) => item.area)).toEqual([
+      "home",
+      "invitations",
+      "messages",
+      "gifts",
+    ]);
+    expect(more.map((item) => item.area)).toEqual(["team", "help"]);
+    // With receiving available the dock keeps its previous four areas.
+    const withReceiving = getMobileNavigation(
+      getSiteNavigation("OWNER", "site-1", true, true),
+    );
+    expect(withReceiving.primary.map((item) => item.area)).toEqual([
+      "home",
+      "invitations",
+      "gifts",
+      "receiving",
+    ]);
+  });
+
+  it("sends the help route home while no clip is published", () => {
+    expect(resolveSiteArea("SITE_ADMIN", "help", "available", false)).toBe(
+      "home",
+    );
+    expect(resolveSiteArea("SITE_ASSISTANT", "help", "available", true)).toBe(
+      "help",
+    );
+  });
+
   it("keeps the gifts route accessible before receiving setup", () => {
     expect(resolveSiteArea("SITE_ADMIN", "gifts")).toBe("gifts");
     expect(getSiteNavigation("SITE_ADMIN", "site/one")).toContainEqual({
