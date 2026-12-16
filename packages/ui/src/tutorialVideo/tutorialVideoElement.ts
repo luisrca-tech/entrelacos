@@ -182,8 +182,14 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
       // Keep the buttons and the saved speed in step with the browser's own
       // speed menu (native controls).
       video.addEventListener("ratechange", () => {
-        if (!this.#loop && video.playbackRate !== this.#speed)
+        if (this.#loop) return;
+        if (
+          tutorialPlaybackSpeeds.some(
+            ({ value }) => value === video.playbackRate,
+          )
+        )
           this.#rememberSpeed(video.playbackRate);
+        else this.#markSpeed(null);
       });
       stage.append(video);
       this.#video = video;
@@ -269,6 +275,10 @@ function createTutorialVideoClass(Base: typeof HTMLElement) {
       if (!tutorialPlaybackSpeeds.some(({ value }) => value === speed)) return;
       this.#speed = speed;
       storePreferredSpeed(safeLocalStorage(globalThis.window), speed);
+      this.#markSpeed(speed);
+    }
+
+    #markSpeed(speed: number | null) {
       for (const button of this.shadowRoot?.querySelectorAll<HTMLButtonElement>(
         "button[data-speed]",
       ) ?? [])

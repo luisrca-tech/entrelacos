@@ -20,8 +20,7 @@ export function TutorialVideoLink({
       trigger={
         <button
           type="button"
-          title={clip.title}
-          className={`inline-flex min-h-9 w-fit items-center gap-1.5 rounded-md bg-transparent px-1 text-sm font-semibold whitespace-nowrap text-admin-accent-hover underline-offset-4 hover:underline ${className}`.trim()}
+          className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md bg-transparent px-1 text-sm font-semibold whitespace-nowrap text-admin-accent-hover underline-offset-4 hover:underline ${className}`.trim()}
         />
       }
     >

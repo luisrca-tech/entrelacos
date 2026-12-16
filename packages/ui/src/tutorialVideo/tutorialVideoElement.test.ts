@@ -249,6 +249,17 @@ describe("tutorial video element", () => {
     expect(localStorage.getItem(playbackSpeedStorageKey)).toBe("1.25");
   });
 
+  it("marks no speed when the browser plays at an unoffered one", () => {
+    const { root, video } = mount(narrated);
+    video.playbackRate = 0.75;
+    video.dispatchEvent(new Event("ratechange"));
+    expect(
+      [...root.querySelectorAll("button[data-speed]")].map((button) =>
+        button.getAttribute("aria-pressed"),
+      ),
+    ).toEqual(["false", "false", "false", "false"]);
+  });
+
   it("resumes waiting for the viewport after being moved", () => {
     const { element, video } = mount(narrated);
     element.remove();

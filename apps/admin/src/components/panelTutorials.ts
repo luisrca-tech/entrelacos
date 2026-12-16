@@ -49,7 +49,8 @@ export function tutorialClipIdsForScreen(
       case "messages":
         return ["messages-and-site"];
       case "gifts":
-        return ["gifts-create-edit", "gifts-guest-checkout"];
+        // The guest checkout clip sits beside the site visibility notice.
+        return ["gifts-create-edit"];
       case "receiving":
       case "receiving-guide": {
         const id = receivingPageClips[receivingPage];
@@ -119,11 +120,12 @@ function publishedPanelClips(catalog: TutorialClipCatalog) {
   );
 }
 
-/** Whether the help area has anything to show (drives its menu item). */
+/** Whether the help area has anything to show (drives its menu and route). */
 export function helpAvailable(
+  paymentsOpen: boolean,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
 ): boolean {
-  return publishedPanelClips(catalog).length > 0;
+  return helpTutorialClips(paymentsOpen, catalog).length > 0;
 }
 
 /** Every published panel clip, in catalog order. */

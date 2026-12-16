@@ -36,7 +36,8 @@ describe("tutorial links per panel screen header", () => {
     ["home", "overview", ["panel-overview"]],
     ["invitations", "overview", ["invitations-rsvp"]],
     ["messages", "overview", ["messages-and-site"]],
-    ["gifts", "overview", ["gifts-create-edit", "gifts-guest-checkout"]],
+    // The guest checkout clip sits beside the site visibility notice.
+    ["gifts", "overview", ["gifts-create-edit"]],
     // The receiving overview places its links beside each part instead.
     ["receiving", "overview", []],
     ["receiving", "holder", []],
@@ -54,9 +55,6 @@ describe("tutorial links per panel screen header", () => {
   });
 
   it("drops the payment clips while money gifts are closed", () => {
-    expect(tutorialClipIdsForScreen("gifts", "overview", false)).toEqual([
-      "gifts-create-edit",
-    ]);
     expect(tutorialClipIdsForScreen("receiving", "payments", false)).toEqual(
       [],
     );
@@ -89,19 +87,29 @@ describe("tutorial link label", () => {
 describe("help area", () => {
   it("is unavailable while no panel clip has a URL", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
-    expect(helpAvailable()).toBe(false);
+    expect(helpAvailable(true)).toBe(false);
     expect(helpTutorialClips(true)).toEqual([]);
     // Landing clips never count for the panel help.
     expect(
-      helpAvailable(catalogWith(["landing-how-it-works", "landing-loop-site"])),
+      helpAvailable(
+        true,
+        catalogWith(["landing-how-it-works", "landing-loop-site"]),
+      ),
     ).toBe(false);
+  });
+
+  it("is unavailable when only payment clips are published and money gifts are closed", () => {
+    vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
+    const paymentOnly = catalogWith(["data-privacy", "gifts-guest-checkout"]);
+    expect(helpAvailable(false, paymentOnly)).toBe(false);
+    expect(helpAvailable(true, paymentOnly)).toBe(true);
   });
 
   it("is available with at least one panel clip", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", base);
-    expect(helpAvailable(catalogWith(["messages-and-site"]))).toBe(true);
+    expect(helpAvailable(false, catalogWith(["messages-and-site"]))).toBe(true);
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "");
-    expect(helpAvailable(catalogWith(["messages-and-site"]))).toBe(false);
+    expect(helpAvailable(true, catalogWith(["messages-and-site"]))).toBe(false);
   });
 
   it("lists every panel clip, without payment clips while money gifts are closed", () => {

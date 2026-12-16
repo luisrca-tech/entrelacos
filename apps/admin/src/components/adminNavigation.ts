@@ -53,7 +53,7 @@ export function getSiteNavigation(
   role: AdminRole,
   siteId: string,
   paymentsOpen: boolean = paymentsAreaOpen(),
-  helpOpen: boolean = helpAvailable(),
+  helpOpen: boolean = helpAvailable(paymentsOpen),
 ): SiteNavigationItem[] {
   const encodedSiteId = encodeURIComponent(siteId);
   const areas: SiteArea[] = ["home", "invitations", "messages", "gifts"];
@@ -74,7 +74,10 @@ export function resolveSiteArea(
   role: AdminRole,
   requestedArea: string | undefined,
   payments: PaymentsAvailability = paymentsAvailabilityStore.get(),
-  helpOpen: boolean = helpAvailable(),
+  // While the API has not answered, keep a deep link that payment clips may fill.
+  helpOpen: boolean = helpAvailable(
+    paymentsAreaOpen(payments) || paymentsAreaPending(payments),
+  ),
 ): SiteArea {
   if (!requestedArea || !siteAreas.includes(requestedArea as SiteArea)) {
     return "home";
@@ -93,12 +96,19 @@ export function resolveSiteArea(
 
 export function getMobileNavigation(items: SiteNavigationItem[]) {
   if (items.length <= 5) return { primary: items, more: [] };
-  const primaryAreas = new Set<SiteArea>([
+  // The first four present areas, by priority, stay in the dock.
+  const priority: SiteArea[] = [
     "home",
     "invitations",
     "gifts",
     "receiving",
-  ]);
+    "messages",
+  ];
+  const primaryAreas = new Set(
+    priority
+      .filter((area) => items.some((item) => item.area === area))
+      .slice(0, 4),
+  );
   return {
     primary: items.filter((item) => primaryAreas.has(item.area)),
     more: items.filter((item) => !primaryAreas.has(item.area)),

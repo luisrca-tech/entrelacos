@@ -76,6 +76,8 @@ describe("tutorial video link", () => {
     expect(link.querySelector(".sr-only")?.textContent).toContain(
       "Visão geral do painel",
     );
+    // The name already carries the title; a tooltip would repeat it.
+    expect(link.hasAttribute("title")).toBe(false);
   });
 
   it("opens the player in a responsive dialog", async () => {

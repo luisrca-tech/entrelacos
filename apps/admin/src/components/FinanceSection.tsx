@@ -293,18 +293,12 @@ export function FinanceSection({
                 onAnticipationPending={setAnticipationCount}
               />
             </div>
-            <div className="grid min-w-0 content-start gap-1">
-              <TutorialVideoLink
-                className="justify-self-end"
-                clip={receivingTutorialClip("withdrawals")}
-              />
-              <RecentWithdrawals
-                siteId={siteId}
-                access={access}
-                result={historyResult}
-                viewAll={links?.("withdrawals", "Ver todos")}
-              />
-            </div>
+            <RecentWithdrawals
+              siteId={siteId}
+              access={access}
+              result={historyResult}
+              viewAll={links?.("withdrawals", "Ver todos")}
+            />
           </div>
         )}
       </div>
