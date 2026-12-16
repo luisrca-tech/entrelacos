@@ -9,6 +9,11 @@ Copy `.dev.vars.example` to the ignored `.dev.vars` for local Vite execution.
 browser origin. Both values are server-only. The API must be running with the
 same admin origin and a verified database target. No database code runs here.
 
+`VITE_TUTORIAL_VIDEO_BASE_URL` (optional, public) is the folder that hosts the
+tutorial clips. Screens show a "Ver como faz" button only for clips that resolve
+from that folder and the shared catalog in `@entrelacos/ui/tutorial-video`; the
+screen-to-clip map lives in `src/components/panelTutorials.ts`.
+
 ## Routes and commands
 
 Routes: `/`, `/login`, `/activate`, `/recover`, `/sites/:siteId`, `/handoff`,

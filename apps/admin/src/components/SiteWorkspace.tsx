@@ -34,6 +34,7 @@ import { Link } from "@tanstack/react-router";
 import {
   type FormEvent,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -58,7 +59,9 @@ import {
   PageHeaderActionsSlot,
 } from "./PageHeaderActions";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
+import { panelTutorialClips } from "./panelTutorials";
 import { ReceivingSection } from "./ReceivingSection";
+import { ReceivingPageContext } from "./receivingNavigation";
 import { SiteHome } from "./SiteHome";
 import {
   type GeneratedCoupleAccess,
@@ -73,6 +76,7 @@ import {
 } from "./siteLifecyclePresentation";
 import { publicSiteHandoffUrl, subscribeToPanelOrigin } from "./sitePublicUrl";
 import { getWorkspaceHeading } from "./siteWorkspaceHeading";
+import { TutorialVideoButton } from "./TutorialVideoButton";
 
 export type { SiteArea } from "./adminNavigation";
 
@@ -189,6 +193,7 @@ export function SiteWorkspace({
 }) {
   const payments = usePaymentsAvailability();
   const paymentsOpen = paymentsAreaOpen(payments);
+  const receivingPage = useContext(ReceivingPageContext);
   const [site, setSite] = useState<SiteView | null>(null);
   const [admins, setAdmins] = useState<Admin[]>([]);
   const [domains, setDomains] = useState<Domain[]>([]);
@@ -443,12 +448,25 @@ export function SiteWorkspace({
   const confirmation = lifecycleAction
     ? lifecycleConfirmation[lifecycleAction]
     : null;
+  const receivingArea = area === "receiving" || area === "receiving-guide";
+  const tutorialClips =
+    receivingArea && !paymentsOpen
+      ? []
+      : panelTutorialClips(area, receivingPage);
+  const tutorialButton = tutorialClips.length > 0 && (
+    <TutorialVideoButton
+      key={`${area}:${receivingPage}`}
+      clips={tutorialClips}
+    />
+  );
 
   return (
     <SupportSiteProvider site={site}>
       <PageHeaderActionsProvider>
         {heading.ownPageHeader ? (
-          (heading.showBackLink || heading.showLifecycleBadge) && (
+          (heading.showBackLink ||
+            heading.showLifecycleBadge ||
+            tutorialButton) && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               {heading.showBackLink && (
                 <Link
@@ -467,6 +485,7 @@ export function SiteWorkspace({
                   {labels[site.lifecycle]}
                 </Badge>
               )}
+              {tutorialButton}
             </div>
           )
         ) : (
@@ -519,6 +538,7 @@ export function SiteWorkspace({
                     {labels[site.lifecycle]}
                   </Badge>
                 )}
+                {tutorialButton}
                 <PageHeaderActionsSlot className="flex flex-wrap items-center gap-2.5" />
               </div>
             </div>

@@ -20,7 +20,9 @@
         "PUBLIC_GIFT_PAYMENTS_ENABLED",
         "PUBLIC_ADMIN_ORIGIN",
         "PUBLIC_SITE_INACTIVE",
-        "VITE_API_URL"
+        "PUBLIC_TUTORIAL_VIDEO_BASE_URL",
+        "VITE_API_URL",
+        "VITE_TUTORIAL_VIDEO_BASE_URL"
       ]
     },
     "typecheck": {
