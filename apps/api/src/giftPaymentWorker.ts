@@ -3,12 +3,17 @@ import {
   type GiftCheckoutOrderBinding,
 } from "./giftCheckoutLifecycle";
 import type { GiftCheckoutIdentity } from "./giftCheckouts";
+import {
+  findGiftExtraCharges,
+  type GiftExtraChargeFinding,
+} from "./giftExtraChargeCheck";
 import type { GiftPaymentInboxClaim } from "./giftPaymentInboxRepository";
 import type { GiftPaymentPostingRepository } from "./giftPaymentPostingRepository";
 import { GIFT_PAYMENT_RECONCILE_AFTER_MS } from "./giftPaymentReconciliation";
 import { logObservabilityEvent } from "./observability";
 import { PagarmeRejectedError } from "./pagarmeHttpClient";
 import type {
+  PagarmeChargeObservation,
   PagarmeOrderClient,
   PagarmeOrderObservation,
 } from "./pagarmeOrderClient";
@@ -65,6 +70,21 @@ export interface GiftPaymentWorkerOptions {
   };
   orders: Pick<PagarmeOrderClient, "getOrder" | "findOrderByCode">;
   posting: GiftPaymentPostingRepository;
+  /**
+   * On ORDER_RECONCILE re-reads, lists the charges under the checkout code so
+   * a charge outside the known order (or a second paid one) reaches an
+   * operator. Its failures are logged and never change the event outcome.
+   */
+  chargeAudit?: {
+    findChargesByCode(
+      code: string,
+    ): Promise<readonly PagarmeChargeObservation[]>;
+    /** Opens the checkout's alert; false when it was already written. */
+    openAlert(
+      binding: GiftCheckoutOrderBinding,
+      finding: GiftExtraChargeFinding,
+    ): Promise<boolean>;
+  };
   /** Re-reads the recipient (GET /recipients/{id}) and stores its state. */
   refreshReceiving?(siteId: string): Promise<void>;
   /**
@@ -77,17 +97,37 @@ export interface GiftPaymentWorkerOptions {
     environment: "sandbox" | "live";
   }): Promise<void>;
   /** Receives PII-free operational events; defaults to the structured log. */
-  observe?(event: {
-    level: "warn";
-    event: "anticipation_check_schedule_failed";
-    operation: "scheduleAnticipationCheck";
-    siteId: string;
-    errorCode: "ANTICIPATION_CHECK_UNAVAILABLE";
-  }): void;
+  observe?(event: GiftPaymentWorkerEvent): void;
   now(): Date;
 }
 
 export type { GiftCheckoutIdentity };
+
+export type GiftPaymentWorkerEvent =
+  | {
+      level: "warn";
+      event: "anticipation_check_schedule_failed";
+      operation: "scheduleAnticipationCheck";
+      siteId: string;
+      errorCode: "ANTICIPATION_CHECK_UNAVAILABLE";
+    }
+  | {
+      level: "warn";
+      event: "gift_extra_charge_check_failed";
+      operation: "findChargesByCode" | "openExtraChargeAlert";
+      siteId: string;
+      errorCode:
+        | "CHARGE_LOOKUP_UNAVAILABLE"
+        | "CHARGE_LOOKUP_REJECTED"
+        | "EXTRA_CHARGE_ALERT_UNAVAILABLE";
+    }
+  | {
+      level: "error";
+      event: "gift_extra_charge_detected";
+      operation: "findChargesByCode";
+      siteId: string;
+      errorCode: GiftExtraChargeFinding["cause"];
+    };
 
 /** Postgres `undefined_table` (SQLSTATE 42P01), possibly wrapped by Drizzle. */
 function isUndefinedTable(error: unknown): boolean {
@@ -115,6 +155,65 @@ class Deferred extends Error {
 export function createGiftPaymentWorker(
   options: GiftPaymentWorkerOptions,
 ): GiftPaymentWorker {
+  function observe(event: GiftPaymentWorkerEvent) {
+    try {
+      (options.observe ?? logObservabilityEvent)(event);
+    } catch {
+      /* Logging never changes the event outcome. */
+    }
+  }
+
+  /**
+   * Reads the charges by checkout code and opens the checkout's alert when
+   * one is extra. Never throws: a failed lookup or alert write is logged and
+   * the next reconcile cycle reads again. `order` is undefined when the order
+   * read failed and null when no order exists with the code.
+   */
+  async function auditCharges(
+    claim: GiftPaymentInboxClaim,
+    binding: GiftCheckoutOrderBinding,
+    order: PagarmeOrderObservation | null | undefined,
+  ) {
+    const audit = options.chargeAudit;
+    if (!audit || claim.eventType !== "ORDER_RECONCILE") return;
+    let charges: readonly PagarmeChargeObservation[];
+    try {
+      charges = await audit.findChargesByCode(binding.attemptId);
+    } catch (error) {
+      observe({
+        level: "warn",
+        event: "gift_extra_charge_check_failed",
+        operation: "findChargesByCode",
+        siteId: binding.siteId,
+        errorCode:
+          error instanceof PagarmeRejectedError
+            ? "CHARGE_LOOKUP_REJECTED"
+            : "CHARGE_LOOKUP_UNAVAILABLE",
+      });
+      return;
+    }
+    const finding = findGiftExtraCharges(order, charges);
+    if (!finding) return;
+    try {
+      if (await audit.openAlert(binding, finding))
+        observe({
+          level: "error",
+          event: "gift_extra_charge_detected",
+          operation: "findChargesByCode",
+          siteId: binding.siteId,
+          errorCode: finding.cause,
+        });
+    } catch {
+      observe({
+        level: "warn",
+        event: "gift_extra_charge_check_failed",
+        operation: "openExtraChargeAlert",
+        siteId: binding.siteId,
+        errorCode: "EXTRA_CHARGE_ALERT_UNAVAILABLE",
+      });
+    }
+  }
+
   async function processOrder(claim: GiftPaymentInboxClaim) {
     const attemptId = claim.payload.externalReference;
     if (!attemptId) throw new Deferred("PAYMENT_CORRELATION_INVALID");
@@ -131,6 +230,9 @@ export function createGiftPaymentWorker(
         ? await options.orders.getOrder(orderId)
         : await options.orders.findOrderByCode(binding.attemptId);
     } catch (error) {
+      // A duplicate order can make the order read itself fail: the charges
+      // still show a second paid charge.
+      await auditCharges(claim, binding, undefined);
       throw new Deferred(
         error instanceof PagarmeRejectedError
           ? "PROVIDER_READ_REJECTED"
@@ -143,6 +245,7 @@ export function createGiftPaymentWorker(
       const created = Date.parse(binding.quoteExpiresAt);
       if (now.getTime() < created + GIFT_PAYMENT_RECONCILE_AFTER_MS)
         throw new Deferred("ORDER_NOT_FOUND_YET");
+      await auditCharges(claim, binding, null);
       await options.checkouts.closeMissingOrder(binding, now.toISOString());
       return null;
     }
@@ -155,6 +258,7 @@ export function createGiftPaymentWorker(
         now.toISOString(),
       );
     }
+    await auditCharges(claim, binding, order);
     const transition = decideGiftOrderTransition(binding, order, now);
     const result = await options.posting.applyOrderTransition({
       binding,
@@ -198,17 +302,13 @@ export function createGiftPaymentWorker(
           } catch (error) {
             if (!isUndefinedTable(error))
               throw new Deferred("ANTICIPATION_CHECK_UNAVAILABLE");
-            try {
-              (options.observe ?? logObservabilityEvent)({
-                level: "warn",
-                event: "anticipation_check_schedule_failed",
-                operation: "scheduleAnticipationCheck",
-                siteId: claim.siteId,
-                errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
-              });
-            } catch {
-              /* Logging never changes the event outcome. */
-            }
+            observe({
+              level: "warn",
+              event: "anticipation_check_schedule_failed",
+              operation: "scheduleAnticipationCheck",
+              siteId: claim.siteId,
+              errorCode: "ANTICIPATION_CHECK_UNAVAILABLE",
+            });
           }
         }
         await options.inbox.complete(claim, null);

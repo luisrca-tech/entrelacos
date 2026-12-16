@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CARD_RECEIVABLE_SHORTFALL_ALERT_PREFIX,
+  EXTRA_PROVIDER_CHARGE_ALERT_PREFIX,
   LEDGER_BALANCE_GAP_ALERT_PREFIX,
   ledgerBalanceGapAlert,
   listedOperatorAlertKind,
@@ -43,6 +44,15 @@ describe("listedOperatorAlertKind", () => {
         `${WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX}withdrawal-1`,
       ),
     ).toBe("WITHDRAWAL_NOT_RECEIVED");
+    expect(
+      listedOperatorAlertKind(
+        "ORDER_MISMATCH",
+        `${EXTRA_PROVIDER_CHARGE_ALERT_PREFIX}checkout-1`,
+      ),
+    ).toBe("EXTRA_PROVIDER_CHARGE");
+    expect(listedOperatorAlertKind("ORDER_MISMATCH", "or_abc")).toBe(
+      "ORDER_MISMATCH",
+    );
     expect(WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX).toBe(
       "withdrawal-not-received:",
     );
