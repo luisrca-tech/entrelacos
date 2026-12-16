@@ -13,4 +13,11 @@ describe("WeddingLayout root background", () => {
       /const letterDocumentClass = "[^"]*\bbg-template-ink\b/,
     );
   });
+
+  it("paints the body with the footer color and keeps the page surface on main", () => {
+    expect(source).toMatch(/<body[^>]*class="[^"]*\bbg-template-ink\b/);
+    expect(source).toContain(
+      'const letterRevealClass = "min-h-[70vh] bg-template-ivory',
+    );
+  });
 });
