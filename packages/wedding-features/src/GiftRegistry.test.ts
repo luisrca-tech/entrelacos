@@ -213,20 +213,106 @@ describe("mounted server catalog runtime", () => {
       await flush();
     });
   }
-  it("pages the catalog without a guest search field", async () => {
+  it("pages the catalog and offers an empty search field", async () => {
     const fetcher = vi.fn<typeof fetch>(async (url) => {
       const q = query(url);
       return reply(page(q.siteId, q.page, q.q));
     });
     const { surface } = await mount(fetcher);
     expect(surface.hidden).toBe(false);
-    expect(surface.querySelector('input[type="search"]')).toBeNull();
-    expect(surface.textContent).not.toContain("Buscar presentes");
+    expect(
+      surface.querySelector<HTMLInputElement>('input[type="search"]')?.value,
+    ).toBe("");
+    expect(
+      surface.querySelector('button[aria-label="Apagar busca"]'),
+    ).toBeNull();
     await click(surface, "Próxima página");
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(query(fetcher.mock.calls[1][0])).toMatchObject({ page: 2, q: "" });
     expect(surface.textContent).toContain("Página 2 de 2");
     expect(surface.textContent).toContain("Dinner 20");
+  });
+  it("filters the whole catalog while typing, from page one, with a debounce", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (url) => {
+      const q = query(url);
+      return reply(page(q.siteId, q.page, q.q));
+    });
+    const { surface } = await mount(fetcher);
+    await click(surface, "Próxima página");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const input = surface.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    );
+    expect(input).not.toBeNull();
+    if (!input) throw new Error("Missing search field");
+    const type = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )?.set?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+      });
+    };
+    await type("j");
+    await type("  jantar  ");
+    await act(async () => {
+      vi.advanceTimersByTime(299);
+      await flush();
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await flush();
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(query(fetcher.mock.calls[2][0])).toMatchObject({
+      page: 1,
+      q: "jantar",
+    });
+    expect(surface.textContent).toContain("Nenhum presente encontrado");
+    expect(input.value).toBe("  jantar  ");
+    // The X erases the field and refreshes at once, without waiting.
+    const erase = surface.querySelector<HTMLButtonElement>(
+      'button[aria-label="Apagar busca"]',
+    );
+    expect(erase).not.toBeNull();
+    await act(async () => {
+      erase?.click();
+      await flush();
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(query(fetcher.mock.calls[3][0])).toMatchObject({ page: 1, q: "" });
+    expect(input.value).toBe("");
+    expect(surface.textContent).toContain("Página 1 de 2");
+  });
+  it("clears the field when the empty result offers to clear the search", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (url) => {
+      const q = query(url);
+      return reply(page(q.siteId, q.page, q.q));
+    });
+    const { surface } = await mount(fetcher);
+    const input = surface.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    );
+    if (!input) throw new Error("Missing search field");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, "xyz");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      vi.advanceTimersByTime(300);
+      await flush();
+    });
+    expect(surface.textContent).toContain("Nenhum presente encontrado");
+    await click(surface, "Limpar busca");
+    expect(query(fetcher.mock.calls.at(-1)?.[0] as RequestInfo)).toMatchObject({
+      page: 1,
+      q: "",
+    });
+    expect(input.value).toBe("");
   });
   it("keeps the rendered cards during a slow or failed refresh on focus", async () => {
     let resolve!: (response: Response) => void;
