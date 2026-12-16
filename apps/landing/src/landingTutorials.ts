@@ -24,8 +24,6 @@ const placements = {
 
 type Placement = keyof typeof placements;
 
-const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 /**
  * The landing's tutorial videos, each null while its clip is unpublished, so
  * the page renders exactly as before. PUBLIC_TUTORIAL_VIDEO_BASE_URL selects
@@ -36,11 +34,12 @@ export function landingTutorials(
   production: boolean,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
 ): Record<Placement, LandingTutorial | null> {
-  const base = tutorialBaseUrl(env.PUBLIC_TUTORIAL_VIDEO_BASE_URL);
-  const usable = base && !(production && loopbackHosts.has(base.hostname));
+  const base = tutorialBaseUrl(env.PUBLIC_TUTORIAL_VIDEO_BASE_URL, {
+    allowLoopback: !production,
+  });
   const resolve = (placement: Placement) => {
     const { id, overlay } = placements[placement];
-    const clip = usable ? resolveTutorialClip(id, base.href, catalog) : null;
+    const clip = base ? resolveTutorialClip(id, base.href, catalog) : null;
     return clip ? { clip, overlay } : null;
   };
   return {

@@ -2301,11 +2301,21 @@ body:has(.consent-notice:not([hidden])) {
 }
 .model-loop {
   max-width: 46rem;
-  margin: 3.5rem auto 0;
+  margin: 2.5rem auto 0;
 }
 .gift-loop {
   max-width: 30rem;
-  margin-top: 1.5rem;
+  margin: 1.75rem 0 2.25rem;
+}
+@media (min-width: 761px) {
+  /* Two loops lengthen the copy: keep the gift art beside what is read. */
+  .gifts:has(.gift-loop) {
+    align-items: start;
+  }
+  .gifts:has(.gift-loop) .gift-object {
+    position: sticky;
+    top: calc(var(--masthead-height) + 3rem);
+  }
 }
 @media (max-width: 1100px) {
   .walkthrough {
@@ -2321,6 +2331,6 @@ body:has(.consent-notice:not([hidden])) {
     font-size: clamp(2.7rem, 8.5vw, 4rem);
   }
   .model-loop {
-    margin-top: 2.5rem;
+    margin-top: 2rem;
   }
 }
