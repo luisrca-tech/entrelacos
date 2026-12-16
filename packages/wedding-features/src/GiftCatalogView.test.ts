@@ -76,13 +76,9 @@ describe("gift catalog view", () => {
     expect(html).not.toContain('type="search"');
     expect(html).not.toContain("Buscar presentes");
     expect(html).toContain("Paginação dos presentes");
-    expect(html).toContain("grid w-full grid-cols-[1fr_auto_1fr]");
-    expect(html.indexOf("Página anterior")).toBeLessThan(
-      html.indexOf("Página 2 de 1"),
-    );
-    expect(html.indexOf("Página 2 de 1")).toBeLessThan(
-      html.indexOf("Próxima página"),
-    );
+    expect(html).toContain("Página 2 de 1");
+    expect(html).toContain("Página anterior");
+    expect(html).toContain("Próxima página");
     expect(html).toContain("Nenhum presente");
     expect(html).not.toContain("Valor:");
   });
@@ -286,5 +282,147 @@ describe("gift image alt text", () => {
       "Imagem do presente 21 na lista",
       "Imagem do presente 22 na lista",
     ]);
+  });
+});
+
+const pagingBase = {
+  page: 2,
+  total: 100,
+  totalPages: 5,
+  loading: false,
+  error: false,
+  onPage: vi.fn(),
+  query: "",
+  onSearch: vi.fn(),
+};
+const gifts = [gift, { ...gift, id: "gift-2", title: "Passeio de barco" }];
+
+describe("gift catalog desktop layout", () => {
+  const html = renderToStaticMarkup(
+    createElement(GiftCatalogView, {
+      gifts,
+      mode: "live",
+      busy: false,
+      compact: false,
+      onSelect: vi.fn(),
+      paging: pagingBase,
+    }),
+  );
+  it("keeps the cards and puts a live search field at the top right", () => {
+    expect(html).toContain("Escolher presente");
+    expect(html).toContain("data-gift-toolbar");
+    expect(html).toMatch(/data-gift-toolbar[\s\S]*type="search"/);
+    expect(html).toContain('aria-label="Buscar presentes"');
+    expect(html.indexOf('type="search"')).toBeLessThan(
+      html.indexOf("<article"),
+    );
+    expect(html).not.toContain("<dialog");
+    expect(html).not.toContain("Apagar busca");
+  });
+  it("shows the status line and a fixed numbered navigation", () => {
+    expect(html).toContain("Página 2 de 5 · 100 presentes");
+    expect(html).toContain("data-gift-paging-bar");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("Página anterior");
+    expect(html).toContain("Próxima página");
+    expect(html.indexOf("<article")).toBeLessThan(
+      html.indexOf("data-gift-paging-bar"),
+    );
+  });
+  it("offers no search without a search handler", () => {
+    const withoutSearch = renderToStaticMarkup(
+      createElement(GiftCatalogView, {
+        gifts,
+        mode: "live",
+        busy: false,
+        compact: false,
+        onSelect: vi.fn(),
+        paging: { ...pagingBase, onSearch: undefined },
+      }),
+    );
+    expect(withoutSearch).not.toContain('type="search"');
+  });
+  it("fills the field with the active search and offers an X to erase it", () => {
+    const searched = renderToStaticMarkup(
+      createElement(GiftCatalogView, {
+        gifts,
+        mode: "live",
+        busy: false,
+        compact: false,
+        onSelect: vi.fn(),
+        paging: {
+          ...pagingBase,
+          page: 1,
+          total: 2,
+          totalPages: 1,
+          query: "jantar",
+        },
+      }),
+    );
+    expect(searched).toContain('value="jantar"');
+    expect(searched).toContain('aria-label="Apagar busca"');
+  });
+  it("says when a search finds nothing and offers to clear it", () => {
+    const none = renderToStaticMarkup(
+      createElement(GiftCatalogView, {
+        gifts: [],
+        mode: "live",
+        busy: false,
+        compact: false,
+        onSelect: vi.fn(),
+        paging: {
+          ...pagingBase,
+          page: 1,
+          total: 0,
+          totalPages: 1,
+          query: "xyz",
+        },
+      }),
+    );
+    expect(none).toContain("Nenhum presente encontrado");
+    expect(none).toContain("Limpar busca");
+  });
+});
+
+describe("gift catalog compact layout", () => {
+  const html = renderToStaticMarkup(
+    createElement(GiftCatalogView, {
+      gifts,
+      mode: "live",
+      busy: false,
+      compact: true,
+      onSelect: vi.fn(),
+      paging: pagingBase,
+    }),
+  );
+  it("lists each gift as a short row that opens its details", () => {
+    expect(html.match(/data-gift-row/g)).toHaveLength(2);
+    expect(html).toContain("Jantar especial");
+    expect(html).toContain("Passeio de barco");
+    expect(html).not.toContain("<article");
+    expect(html).not.toContain("Escolher presente");
+  });
+  it("puts the search field above the rows and a shortcut in the fixed bar", () => {
+    expect(html).not.toContain("data-gift-toolbar");
+    expect(html.indexOf('type="search"')).toBeLessThan(
+      html.indexOf("data-gift-row"),
+    );
+    expect(html).toContain('aria-label="Ir para a busca"');
+    expect(html).not.toContain("<dialog");
+    expect(html).toContain("Página 2 de 5");
+    expect(html).toContain("21–40 de 100");
+  });
+  it("marks the search button when a search is active", () => {
+    const searched = renderToStaticMarkup(
+      createElement(GiftCatalogView, {
+        gifts,
+        mode: "live",
+        busy: false,
+        compact: true,
+        onSelect: vi.fn(),
+        paging: { ...pagingBase, query: "spa" },
+      }),
+    );
+    expect(searched).toContain("data-search-active");
   });
 });
