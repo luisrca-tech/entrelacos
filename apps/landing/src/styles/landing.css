@@ -26,6 +26,8 @@
 }
 body {
   margin: 0;
+  /* Own background, so a dimmed root (tutorial dialog) only shows in the gutter. */
+  background: var(--paper);
 }
 a {
   color: inherit;
@@ -2249,4 +2251,162 @@ body:has(.consent-notice:not([hidden])) {
 .payment-seal svg {
   flex: none;
   color: var(--wine);
+}
+/* Tutorial videos: rendered only when their clip is published. */
+.tutorial-video {
+  --tutorial-video-text: var(--ink);
+  --tutorial-video-surface: var(--paper);
+  --tutorial-video-border: var(--line);
+  --tutorial-video-accent: var(--wine);
+  --tutorial-video-accent-subtle: #ead9dc;
+  --tutorial-video-accent-text: var(--wine);
+  --tutorial-video-focus: #a84c65;
+  --tutorial-video-radius: 6px;
+  --tutorial-video-stage: #241d1a;
+  --tutorial-video-overlay-font: var(--serif);
+  --tutorial-video-overlay-size: 1.05rem;
+  display: block;
+  min-width: 0;
+  font-family: var(--sans);
+}
+/* Poster shown before the element upgrades and without JavaScript. */
+.tutorial-video > img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #241d1a;
+}
+.model-loop {
+  max-width: 46rem;
+  margin: 2.5rem auto 0;
+}
+.gift-loop {
+  max-width: 30rem;
+  margin: 1.75rem 0 2.25rem;
+}
+@media (min-width: 761px) {
+  /* Two loops lengthen the copy: keep the gift art beside what is read. */
+  .gifts:has(.gift-loop) {
+    align-items: start;
+  }
+  .gifts:has(.gift-loop) .gift-object {
+    position: sticky;
+    top: calc(var(--masthead-height) + 3rem);
+  }
+}
+@media (max-width: 760px) {
+  .model-loop {
+    margin-top: 2rem;
+  }
+}
+/* "▶ Ver como funciona" links and the dialog they open. */
+.tutorial-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wine);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tutorial-link > span[aria-hidden] {
+  font-size: 0.7em;
+}
+.tutorial-link-label {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+}
+.tutorial-link:focus-visible {
+  outline: 3px solid #a84c65;
+  outline-offset: 4px;
+}
+.tutorial-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Sits under the answer, inside its bottom padding. */
+.faq-tutorial {
+  margin: -1.25rem 0 0.75rem;
+}
+/* /duvidas clips answers (overflow: hidden): leave room for the focus ring. */
+.faq-answer:has(> .faq-tutorial) {
+  margin-inline-start: -0.5rem;
+  padding-inline-start: 0.5rem;
+}
+html:has(.tutorial-dialog[open]) {
+  overflow: hidden;
+}
+@media (min-width: 761px) {
+  /* The reserved scrollbar gutter shows the root background: dim it like the
+     backdrop. Phones get a full-screen paper sheet, so it stays paper there. */
+  html:has(.tutorial-dialog[open]) {
+    background: color-mix(in srgb, rgb(36 29 26) 60%, var(--paper));
+  }
+}
+.tutorial-dialog {
+  width: min(760px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 25%);
+}
+.tutorial-dialog::backdrop {
+  background: rgb(36 29 26 / 60%);
+}
+.tutorial-dialog-frame {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+.tutorial-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.tutorial-dialog-head h2 {
+  margin: 0;
+  font: 400 1.6rem / 1.2 var(--serif);
+}
+.tutorial-dialog-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .tutorial-dialog {
+    /* Fills the viewport; phones use overlay scrollbars, so no gutter. */
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+  /* Fill the screen so a tap below the player is not a backdrop click. */
+  .tutorial-dialog-frame {
+    min-height: 100%;
+    align-content: center;
+    padding: max(1rem, env(safe-area-inset-top)) 0.75rem 1.5rem;
+  }
 }

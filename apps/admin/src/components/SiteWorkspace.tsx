@@ -34,6 +34,7 @@ import { Link } from "@tanstack/react-router";
 import {
   type FormEvent,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -51,6 +52,7 @@ import { AdminButton } from "./AdminButton";
 import { AdminAlertDialogContent, AdminDialogContent } from "./AdminDialog";
 import type { SiteArea } from "./adminNavigation";
 import { GiftsSection } from "./GiftsSection";
+import { HelpPage } from "./HelpPage";
 import { InvitationsSection } from "./InvitationsSection";
 import { MessagesSection } from "./MessagesSection";
 import {
@@ -58,7 +60,9 @@ import {
   PageHeaderActionsSlot,
 } from "./PageHeaderActions";
 import { isCurrentPanelSessionEpoch, panelActorOwner } from "./panelActor";
+import { helpTutorialClips, panelTutorialClips } from "./panelTutorials";
 import { ReceivingSection } from "./ReceivingSection";
+import { ReceivingPageContext } from "./receivingNavigation";
 import { SiteHome } from "./SiteHome";
 import {
   type GeneratedCoupleAccess,
@@ -73,6 +77,7 @@ import {
 } from "./siteLifecyclePresentation";
 import { publicSiteHandoffUrl, subscribeToPanelOrigin } from "./sitePublicUrl";
 import { getWorkspaceHeading } from "./siteWorkspaceHeading";
+import { TutorialVideoLink } from "./TutorialVideoLink";
 
 export type { SiteArea } from "./adminNavigation";
 
@@ -189,6 +194,7 @@ export function SiteWorkspace({
 }) {
   const payments = usePaymentsAvailability();
   const paymentsOpen = paymentsAreaOpen(payments);
+  const receivingPage = useContext(ReceivingPageContext);
   const [site, setSite] = useState<SiteView | null>(null);
   const [admins, setAdmins] = useState<Admin[]>([]);
   const [domains, setDomains] = useState<Domain[]>([]);
@@ -443,12 +449,22 @@ export function SiteWorkspace({
   const confirmation = lifecycleAction
     ? lifecycleConfirmation[lifecycleAction]
     : null;
+  const tutorialClips = panelTutorialClips(area, receivingPage, paymentsOpen);
+  const tutorialButton = tutorialClips.length > 0 && (
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {tutorialClips.map((clip) => (
+        <TutorialVideoLink key={clip.id} clip={clip} />
+      ))}
+    </span>
+  );
 
   return (
     <SupportSiteProvider site={site}>
       <PageHeaderActionsProvider>
         {heading.ownPageHeader ? (
-          (heading.showBackLink || heading.showLifecycleBadge) && (
+          (heading.showBackLink ||
+            heading.showLifecycleBadge ||
+            tutorialButton) && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               {heading.showBackLink && (
                 <Link
@@ -467,6 +483,7 @@ export function SiteWorkspace({
                   {labels[site.lifecycle]}
                 </Badge>
               )}
+              {tutorialButton}
             </div>
           )
         ) : (
@@ -495,12 +512,14 @@ export function SiteWorkspace({
                         ? "Leia os recados recebidos e cuide do mural do casal."
                         : area === "team"
                           ? "Gerencie quem ajuda a cuidar do casamento."
-                          : (heading.subtitle ?? site.displayName)}
+                          : area === "help"
+                            ? "Vídeos curtos que mostram como usar cada parte do painel."
+                            : (heading.subtitle ?? site.displayName)}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 [&:not(:has(>:not(:empty)))]:hidden [@media(min-width:761px)]:self-center [@media(max-width:760px)]:w-full [@media(max-width:760px)]:justify-start">
                 {site.publicUrl &&
-                  !["home", "invitations", "messages", "team"].includes(
+                  !["home", "invitations", "messages", "team", "help"].includes(
                     area,
                   ) && (
                     <a
@@ -519,6 +538,7 @@ export function SiteWorkspace({
                     {labels[site.lifecycle]}
                   </Badge>
                 )}
+                {tutorialButton}
                 <PageHeaderActionsSlot className="flex flex-wrap items-center gap-2.5" />
               </div>
             </div>
@@ -596,6 +616,9 @@ export function SiteWorkspace({
               </p>
             )
           ))}
+        {area === "help" && (
+          <HelpPage clips={helpTutorialClips(paymentsOpen)} />
+        )}
         {area === "team" && (
           <SiteTeamSection
             key={site.id}

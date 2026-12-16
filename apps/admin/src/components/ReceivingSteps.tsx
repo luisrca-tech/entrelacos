@@ -54,6 +54,7 @@ import {
 } from "./GiftPricingSettings";
 import { GiftCatalogClient } from "./giftCatalogClient";
 import { isCurrentPanelSessionEpoch } from "./panelActor";
+import { receivingTutorialClip } from "./panelTutorials";
 import type {
   ReceivingSetupPorts,
   ReceivingSetupScope,
@@ -94,6 +95,7 @@ import {
   StepIndicator,
 } from "./receivingUi";
 import { SupportLink } from "./SupportLink";
+import { TutorialVideoLink } from "./TutorialVideoLink";
 
 export type ReceivingStepsContext = {
   scope: ReceivingSetupScope;
@@ -441,6 +443,9 @@ export function ReceivingOverviewTrack({
                         )}
                       </h3>
                       <StatusBadge status={step.status} />
+                      <TutorialVideoLink
+                        clip={receivingTutorialClip(step.id)}
+                      />
                     </div>
                     <p className="m-0 text-sm leading-[1.5] text-admin-text-secondary">
                       {step.summary}

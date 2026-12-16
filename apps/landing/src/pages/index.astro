@@ -3,14 +3,21 @@ import PublicHeader from "../components/PublicHeader.astro";
 import PaymentSeal from "../components/PaymentSeal.astro";
 import PublicFooter from "../components/PublicFooter.astro";
 import LandingTracking from "../components/LandingTracking.astro";
+import TutorialDialog from "../components/TutorialDialog.astro";
+import TutorialLink from "../components/TutorialLink.astro";
+import TutorialVideo from "../components/TutorialVideo.astro";
 import "../styles/landing.css";
 import "../styles/cinematic.css";
 import "lenis/dist/lenis.css";
 import { landingConfig } from "../landingConfig";
+import { landingTutorialClip, landingTutorials } from "../landingTutorials";
 import { GIFT_PLATFORM_TARIFFS } from "../../../../packages/contracts/src/giftTariffs";
 import { faqPricingExampleNominalCents, faqPricingExamples, formatBrl } from "../faqPricingExample";
 import { exclusiveDeliveryLabel, formatPlanPrice, SITE_PLANS, siteDeliveryLabel, siteOnlineLabel } from "../landingOffer";
 const config = landingConfig(import.meta.env, import.meta.env.PROD);
+const tutorials = landingTutorials(import.meta.env, import.meta.env.PROD);
+const faqTutorial = (id: "payouts-fees-withdrawal" | "data-privacy") =>
+  landingTutorialClip(import.meta.env, import.meta.env.PROD, id);
 const contactLabel = new URL(config.contactUrl).hostname === "wa.me"
   ? "Falar no WhatsApp"
   : "Solicitar proposta";
@@ -25,13 +32,13 @@ const steps = [
   ["Montagem e aprovação", `Em ${siteDeliveryLabel}, montamos o site, ajustamos os detalhes com vocês e entregamos a versão aprovada.`],
   ["Publicação e suporte", `Publicamos o site, entregamos o painel e seguimos disponíveis para suporte. O site fica no ar ${siteOnlineLabel}.`],
 ];
-const questions = [
+const questions: [question: string, answer: string, tutorial?: "payouts-fees-withdrawal" | "data-privacy"][] = [
   ["Podemos personalizar o site?", "Sim. Alinhamos cores, tipografia, fotos e textos à identidade visual de vocês. Também podemos adaptar a estrutura de algumas seções, conforme o que for combinado. O Entrelaços cuida da montagem e da publicação."],
   ["O que podemos gerenciar pelo painel?", "Vocês podem cadastrar famílias e convidados, acompanhar confirmações, moderar o mural e gerenciar a lista de presentes. Os recebimentos ficam disponíveis conforme a configuração da conta do casamento."],
-  ["Como funcionam os presentes em dinheiro?", `Os itens da lista representam contribuições para o casal, sem entrega de produtos físicos. O convidado escolhe o presente e paga por Pix ou cartão de crédito, em até ${GIFT_PLATFORM_TARIFFS.maxInstallments}x conforme o valor do presente, com o total e o valor de cada parcela antes de confirmar. A Pagar.me processa o pagamento.`],
+  ["Como funcionam os presentes em dinheiro?", `Os itens da lista representam contribuições para o casal, sem entrega de produtos físicos. O convidado escolhe o presente e paga por Pix ou cartão de crédito, em até ${GIFT_PLATFORM_TARIFFS.maxInstallments}x conforme o valor do presente, com o total e o valor de cada parcela antes de confirmar. A Pagar.me processa o pagamento.`, "payouts-fees-withdrawal"],
   ["Os convidados precisam criar uma conta?", "Não. Para confirmar presença, a família usa o telefone de contato cadastrado e o PIN recebido com o convite. As informações do evento ficam disponíveis no site."],
   ["Podemos usar no celular?", "Sim. Os sites e o painel têm versões que se adaptam ao celular. O convidado pode consultar as informações, confirmar presença e deixar sua mensagem pelo próprio aparelho."],
-  ["Como vocês usam os nossos dados?", "Só para o site e o painel funcionarem. O CPF, o endereço e os dados bancários do titular servem para criar a conta de recebimentos na Pagar.me e enviar os saques para a conta que vocês escolherem. Não vendemos dados. Os detalhes estão na política de privacidade, no rodapé."],
+  ["Como vocês usam os nossos dados?", "Só para o site e o painel funcionarem. O CPF, o endereço e os dados bancários do titular servem para criar a conta de recebimentos na Pagar.me e enviar os saques para a conta que vocês escolherem. Não vendemos dados. Os detalhes estão na política de privacidade, no rodapé.", "data-privacy"],
 ];
 ---
 <!doctype html>
@@ -86,6 +93,7 @@ const questions = [
           <div class="hero-actions entrance" data-track-position="inicio">
             <a class="button button-wine" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a>
             <a class="button button-outline" href="#modelos">Explorar modelos <span aria-hidden="true">↗</span></a>
+            <TutorialLink clip={tutorials.howItWorks?.clip} />
           </div>
 
         </div>
@@ -125,6 +133,7 @@ const questions = [
           </article>
         </div>
         <p class="section-note">As demonstrações apresentam um casamento fictício e abrem em uma nova aba.</p>
+        {tutorials.site && <TutorialVideo tutorial={tutorials.site} class="model-loop reveal" />}
       </section>
 
 
@@ -144,7 +153,7 @@ const questions = [
           ["105px", "-105px", "120deg"],
           ["-45px", "-205px", "-110deg"],
         ].map(([x, y, turn]) => <i class="gift-spark" style={`--spark-x: ${x}; --spark-y: ${y}; --spark-turn: ${turn}`}></i>)}<span class="gift-wish wish-affection">com carinho <i>♡</i></span><span class="gift-wish wish-plans">novos planos <i>∞</i></span></div><div class="gift-front"></div><div class="gift-side"></div><span class="gift-tag">para a vida<br /><i>a dois.</i></span></div><span class="gift-shadow"></span></div>
-        <div class="gift-copy reveal"><h2 id="gifts-title">Presentes para<br /><em>os planos do casal.</em></h2><p>Montem uma lista para a lua de mel, a casa ou outros planos de vocês. Os convidados escolhem um item e contribuem no Pix ou no cartão em até {GIFT_PLATFORM_TARIFFS.maxInstallments}x.</p><p class="gift-promise"><strong>Vocês recebem 100% do valor de cada presente.</strong> As taxas ficam com o convidado e aparecem antes de ele pagar: num presente de {exampleGift}, o convidado paga {examplePix} no Pix e {exampleGift} entram no saldo de vocês.</p><p>No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. Vocês sacam para a conta bancária que escolherem, com tarifa de {withdrawalFee} por saque.</p><p class="fine-print">Para receber, um de vocês cadastra CPF e conta bancária no painel. A conferência é automática: não pedimos selfie nem envio de documentos. Os presentes são contribuições, sem entrega física. <a class="inline-link" href="/duvidas#taxas">Ver a simulação de taxas</a></p><PaymentSeal /></div>
+        <div class="gift-copy reveal"><h2 id="gifts-title">Presentes para<br /><em>os planos do casal.</em></h2><p>Montem uma lista para a lua de mel, a casa ou outros planos de vocês. Os convidados escolhem um item e contribuem no Pix ou no cartão em até {GIFT_PLATFORM_TARIFFS.maxInstallments}x.</p><p class="gift-promise"><strong>Vocês recebem 100% do valor de cada presente.</strong> As taxas ficam com o convidado e aparecem antes de ele pagar: num presente de {exampleGift}, o convidado paga {examplePix} no Pix e {exampleGift} entram no saldo de vocês.</p>{tutorials.gifts && <TutorialVideo tutorial={tutorials.gifts} class="gift-loop" />}<p>No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. Vocês sacam para a conta bancária que escolherem, com tarifa de {withdrawalFee} por saque.</p>{tutorials.payouts && <TutorialVideo tutorial={tutorials.payouts} class="gift-loop" />}<p class="fine-print">Para receber, um de vocês cadastra CPF e conta bancária no painel. A conferência é automática: não pedimos selfie nem envio de documentos. Os presentes são contribuições, sem entrega física. <a class="inline-link" href="/duvidas#taxas">Ver a simulação de taxas</a></p><PaymentSeal /></div>
       </section>
 
       <section id="planos" class="plans chapter" aria-labelledby="plans-title">
@@ -168,13 +177,14 @@ const questions = [
         <ol class="process-list reveal">{steps.map(([title, text]) => <li><div><h3>{title}</h3><p>{text}</p></div></li>)}</ol>
       </section>
 
-      <section id="detalhes" class="faq chapter" aria-labelledby="faq-title"><div class="faq-intro"><h2 id="faq-title">Dúvidas frequentes</h2><a class="faq-more" href="/duvidas">Ver todas as dúvidas <span aria-hidden="true">↗</span></a></div><div class="faq-list">{questions.map(([question, answer]) => <details><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div></section>
+      <section id="detalhes" class="faq chapter" aria-labelledby="faq-title"><div class="faq-intro"><h2 id="faq-title">Dúvidas frequentes</h2><a class="faq-more" href="/duvidas">Ver todas as dúvidas <span aria-hidden="true">↗</span></a></div><div class="faq-list">{questions.map(([question, answer, tutorial]) => <details><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p>{tutorial && <TutorialLink clip={faqTutorial(tutorial)} class="faq-tutorial" />}</details>)}</div></section>
 
       <section id="comecar" class="closing" aria-labelledby="closing-title"><h2 id="closing-title" class="reveal">Vamos preparar<br /><em>o site de vocês?</em></h2><div class="closing-actions reveal" data-track-position="fechamento"><a class="button button-ivory" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a><p>Contem a data do casamento e o modelo que vocês gostaram.</p></div></section>
     </main>
     <div class="sticky-contact" data-track-position="fixo">
       <a class="button button-wine" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a>
     </div>
+    {[tutorials.howItWorks?.clip, faqTutorial("payouts-fees-withdrawal"), faqTutorial("data-privacy")].some(Boolean) && <TutorialDialog />}
     <PublicFooter config={config} home />
     <script>
       import Lenis from "lenis";

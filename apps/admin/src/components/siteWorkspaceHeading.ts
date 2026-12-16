@@ -10,6 +10,7 @@ const areaTitle: Record<SiteArea, string> = {
   "receiving-guide": "Guia do recebedor",
   team: "Equipe",
   settings: "Configurações",
+  help: "Ajuda",
 };
 
 export function getWorkspaceHeading({
