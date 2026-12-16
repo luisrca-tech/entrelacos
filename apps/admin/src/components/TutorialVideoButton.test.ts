@@ -83,6 +83,15 @@ describe("tutorial video button", () => {
     expect(pause).toHaveBeenCalled();
   });
 
+  it("keeps the same player when the parent re-renders with equal clips", async () => {
+    await render([clip("panel-overview", "Visão geral do painel", 45)]);
+    await act(async () => buttonNamed("Ver como faz (45 s)").click());
+    const before = player().element;
+    await render([clip("panel-overview", "Visão geral do painel", 45)]);
+    expect(player().element).toBe(before);
+    expect(pause).not.toHaveBeenCalled();
+  });
+
   it("lists several clips and switches the player to the chosen one", async () => {
     await render([
       clip("gifts-create-edit", "Criar e editar presentes", 60),

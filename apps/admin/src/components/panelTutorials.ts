@@ -20,6 +20,7 @@ const receivingClips: TutorialClipId[] = [
 export function tutorialClipIdsForScreen(
   area: SiteArea,
   receivingPage: ReceivingPage,
+  paymentsOpen: boolean,
 ): TutorialClipId[] {
   switch (area) {
     case "home":
@@ -29,9 +30,13 @@ export function tutorialClipIdsForScreen(
     case "messages":
       return ["messages-and-site"];
     case "gifts":
-      return ["gifts-create-edit", "gifts-guest-checkout"];
+      // Guests can only pay while money gifts are open.
+      return paymentsOpen
+        ? ["gifts-create-edit", "gifts-guest-checkout"]
+        : ["gifts-create-edit"];
     case "receiving":
     case "receiving-guide":
+      if (!paymentsOpen) return [];
       return receivingPage === "payments"
         ? ["payments-history"]
         : receivingClips;
@@ -44,12 +49,15 @@ export function tutorialClipIdsForScreen(
 export function panelTutorialClips(
   area: SiteArea,
   receivingPage: ReceivingPage,
+  paymentsOpen: boolean,
   catalog: TutorialClipCatalog = tutorialClipCatalog,
 ): ResolvedTutorialClip[] {
   return resolveTutorialClips(
-    tutorialClipIdsForScreen(area, receivingPage),
+    tutorialClipIdsForScreen(area, receivingPage, paymentsOpen),
     import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL,
     catalog,
+    // A production build never points people at a local preview server.
+    { allowLoopback: !import.meta.env.PROD },
   );
 }
 

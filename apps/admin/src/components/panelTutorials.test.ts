@@ -28,12 +28,24 @@ describe("tutorial clips per panel screen", () => {
     ["team", "overview", []],
     ["settings", "overview", []],
   ] as const)("maps %s (%s) to %j", (area, page, ids) => {
-    expect(tutorialClipIdsForScreen(area, page)).toEqual(ids);
+    expect(tutorialClipIdsForScreen(area, page, true)).toEqual(ids);
+  });
+
+  it("drops the payment clips while money gifts are closed", () => {
+    expect(tutorialClipIdsForScreen("gifts", "overview", false)).toEqual([
+      "gifts-create-edit",
+    ]);
+    expect(tutorialClipIdsForScreen("receiving", "overview", false)).toEqual(
+      [],
+    );
+    expect(tutorialClipIdsForScreen("receiving", "payments", false)).toEqual(
+      [],
+    );
   });
 
   it("shows nothing while the catalog ships without files", () => {
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "https://videos.example.com/");
-    expect(panelTutorialClips("home", "overview")).toEqual([]);
+    expect(panelTutorialClips("home", "overview", true)).toEqual([]);
   });
 
   it("shows nothing without a base URL even when the files are named", () => {
@@ -45,10 +57,12 @@ describe("tutorial clips per panel screen", () => {
       poster: "a.jpg",
       captions: "a.vtt",
     };
-    expect(panelTutorialClips("home", "overview", catalog)).toEqual([]);
+    expect(panelTutorialClips("home", "overview", true, catalog)).toEqual([]);
     vi.stubEnv("VITE_TUTORIAL_VIDEO_BASE_URL", "https://videos.example.com/");
     expect(
-      panelTutorialClips("home", "overview", catalog).map((clip) => clip.id),
+      panelTutorialClips("home", "overview", true, catalog).map(
+        (clip) => clip.id,
+      ),
     ).toEqual(["panel-overview"]);
   });
 });

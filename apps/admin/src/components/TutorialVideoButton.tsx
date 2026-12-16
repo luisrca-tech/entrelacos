@@ -47,11 +47,11 @@ export function TutorialVideoButton({
         <DialogTitle className="font-admin-display text-2xl font-normal">
           {several ? "Vídeos desta tela" : selected.title}
         </DialogTitle>
-        <DialogDescription className="m-0 text-admin-text-secondary">
-          {several
-            ? "Escolha um vídeo curto. As legendas começam ligadas."
-            : `Vídeo de ${formatTutorialDuration(selected.durationSeconds)}, com legendas.`}
-        </DialogDescription>
+        {several && (
+          <DialogDescription className="m-0 text-admin-text-secondary">
+            Escolha um vídeo.
+          </DialogDescription>
+        )}
         {several && (
           <ul className="m-0 grid list-none gap-2 p-0">
             {clips.map((clip) => (

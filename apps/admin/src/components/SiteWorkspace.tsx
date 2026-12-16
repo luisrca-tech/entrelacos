@@ -448,11 +448,7 @@ export function SiteWorkspace({
   const confirmation = lifecycleAction
     ? lifecycleConfirmation[lifecycleAction]
     : null;
-  const receivingArea = area === "receiving" || area === "receiving-guide";
-  const tutorialClips =
-    receivingArea && !paymentsOpen
-      ? []
-      : panelTutorialClips(area, receivingPage);
+  const tutorialClips = panelTutorialClips(area, receivingPage, paymentsOpen);
   const tutorialButton = tutorialClips.length > 0 && (
     <TutorialVideoButton
       key={`${area}:${receivingPage}`}
