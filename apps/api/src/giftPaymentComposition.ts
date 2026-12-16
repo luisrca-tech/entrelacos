@@ -15,8 +15,10 @@ import {
   realignCardSettlementChecks,
   sweepMissingCardSettlements,
 } from "./cardSettlementRepository";
+import { insertFinancialOperatorAlert } from "./financialOperatorAlertRepository";
 import { createGiftCheckoutRepository } from "./giftCheckoutRepository";
 import { createGiftCheckoutService } from "./giftCheckouts";
+import { giftExtraChargeAlert } from "./giftExtraChargeCheck";
 import { platformTariffPolicy, quoteGiftPurchaseAmounts } from "./giftMoney";
 import type { GiftPaymentConfig } from "./giftPaymentConfig";
 import {
@@ -302,6 +304,14 @@ export function createGiftPaymentComposition(
     checkouts: checkoutRepository,
     orders,
     posting,
+    chargeAudit: {
+      findChargesByCode: (code) => orders.findChargesByCode(code),
+      openAlert: (binding, finding) =>
+        insertFinancialOperatorAlert(
+          db,
+          giftExtraChargeAlert(binding, finding),
+        ),
+    },
     ...(options.refreshReceiving
       ? { refreshReceiving: options.refreshReceiving }
       : {}),

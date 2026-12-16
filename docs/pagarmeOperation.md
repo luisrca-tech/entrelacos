@@ -112,6 +112,21 @@ Refused before dispatch: expired quote (`409 QUOTE_EXPIRED`), quote from another
 
 Every checkout still unresolved 10 minutes after creation (pending order, unknown creation outcome or lost dispatch lease) gets an `ORDER_RECONCILE` inbox event, at most once every 10 minutes for 7 days. Every paid order not yet reversed is re-read once a day for 120 days, so a refund or chargeback whose webhook was lost still posts its debit and alert. The worker re-reads `GET /orders/{id}`, or `GET /orders?code=<checkoutId>` when the order id is unknown, and applies the table above. An attempt with no order 10 minutes after its quote expired is closed as `FAILED` (`ORDER_NOT_FOUND`).
 
+#### Extra charges under the checkout code
+
+The order lookup can miss money: two `POST /orders` with the same `Idempotency-Key` created two paid charges in the sandbox (2026-11-25, below), and `GET /orders?code=` may list only one order. So every `ORDER_RECONCILE` re-read (the 10-minute sweep and the daily re-read of paid orders) also reads `GET /charges?code=<checkoutId>` (`findChargesByCode`, same strict parsing as the order client: at most 100 charges, exact code match, and a page whose `paging` says more charges exist is unreadable). Webhook events do not run it.
+
+| Re-read | Judged against | Alert when |
+|---|---|---|
+| Order read | Charge ids of that order | A charge with the code is not one of them (any status), or more than one charge was paid |
+| No order with the code, about to close the attempt as `FAILED` | Nothing | Any charge with the code |
+| Order read failed (the event retries) | Paid count only | More than one charge was paid |
+
+A charge counts as paid when its status is `paid` or it reports a `paid_amount` (a later refund keeps it counted). Nothing extra is credited: the ledger still posts only the known order's single charge. The alert is critical and written once per checkout: no other re-read reopens it, not even after an operator resolves it. The kind check has no extra-charge kind, and a migration applied after the code would make every insert fail, so it is stored as `ORDER_MISMATCH` with `payment_reference = extra-charge:<checkoutId>` and `details = { reason: "EXTRA_PROVIDER_CHARGE", cause: "FOREIGN_CHARGE" | "MULTIPLE_PAID_CHARGES", providerOrderId, chargeCount, foreignChargeCount, paidChargeCount, amountCents, foreignChargeIds }` (`amountCents` is what was paid beyond the one expected charge; at most 8 ids, comma-separated). The owner finance panel lists it as "Cobrança extra no Pagar.me" (`EXTRA_PROVIDER_CHARGE`). The operator refunds the extra charge (`cancelCharge`, see Refunds) and resolves the alert with a note.
+
+A failed or unreadable charge lookup, or a failed alert write, never changes the order reconciliation and never resolves anything: it logs `gift_extra_charge_check_failed` (`CHARGE_LOOKUP_UNAVAILABLE`, `CHARGE_LOOKUP_REJECTED` or `EXTRA_CHARGE_ALERT_UNAVAILABLE`) and the next cycle reads again. A new alert also logs `gift_extra_charge_detected` (level error, with the cause). Known gap: an attempt closed as `FAILED` (`ORDER_NOT_FOUND`) or a reversed payment leaves the sweep, so a lookup that fails on that last re-read is not retried. Open alerts:
+`SELECT * FROM financial_operator_alert WHERE payment_reference LIKE 'extra-charge:%' ORDER BY created_at;`
+
 A card decided in the creating call (paid or declined) is applied before the create response, so the guest sees the decision right away.
 
 ## Identity
@@ -247,7 +262,7 @@ Confirmed in the sandbox (2026-11-25):
 - Recipient `birthdate` as `DD/MM/YYYY` is accepted and echoed as sent.
 - `transfer_settings.transfer_interval` is not case-sensitive: `daily`, `weekly`, `Weekly` and `MONTHLY` were accepted and echoed normalized (`Daily`, `Weekly`, `Monthly`).
 - `POST /recipients` honours `Idempotency-Key`: a repeat with the same key and body returned the same recipient (tested with a body without custom anticipation, see the limits below).
-- `POST /orders` did not honour `Idempotency-Key` while the orders service answered 500: two POSTs with the same key each answered 500 and each created a separate paid charge. The app posts an order once per checkout attempt and reconciles an unknown outcome with `GET /orders?code=`; never re-POST an order to resolve an unknown outcome.
+- `POST /orders` did not honour `Idempotency-Key` while the orders service answered 500: two POSTs with the same key each answered 500 and each created a separate paid charge. The app posts an order once per checkout attempt and reconciles an unknown outcome with `GET /orders?code=`; never re-POST an order to resolve an unknown outcome. Reconciliation also reads `GET /charges?code=` to catch such a second charge (see "Extra charges under the checkout code").
 - Real charge bodies (card paid, Pix) match the webhook and worker fixtures under `apps/api/src/__fixtures__/pagarme/` field path for field path.
 
 Confirmed in the sandbox (2026-11-28):

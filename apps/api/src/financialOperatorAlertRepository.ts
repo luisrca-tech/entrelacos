@@ -37,6 +37,13 @@ export const LEDGER_BALANCE_GAP_ALERT_PREFIX = "ledger-gap:";
  * withdrawal, and resolved when the provider settles it.
  */
 export const WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX = "withdrawal-not-received:";
+/**
+ * A reconciliation re-read found a Pagar.me charge with the checkout code
+ * outside the known order, or more than one paid charge for the checkout.
+ * Stored as ORDER_MISMATCH (same reason as above), keyed by the checkout,
+ * and opened at most once per checkout.
+ */
+export const EXTRA_PROVIDER_CHARGE_ALERT_PREFIX = "extra-charge:";
 
 const listedByPrefix: readonly [
   FinancialOperatorAlertKind,
@@ -46,6 +53,7 @@ const listedByPrefix: readonly [
     | "CARD_RECEIVABLE_SHORTFALL"
     | "LEDGER_BALANCE_GAP"
     | "WITHDRAWAL_NOT_RECEIVED"
+    | "EXTRA_PROVIDER_CHARGE"
   ),
 ][] = [
   [
@@ -67,6 +75,11 @@ const listedByPrefix: readonly [
     "WITHDRAWAL_UNRESOLVED",
     WITHDRAWAL_NOT_RECEIVED_ALERT_PREFIX,
     "WITHDRAWAL_NOT_RECEIVED",
+  ],
+  [
+    "ORDER_MISMATCH",
+    EXTRA_PROVIDER_CHARGE_ALERT_PREFIX,
+    "EXTRA_PROVIDER_CHARGE",
   ],
 ];
 
@@ -90,6 +103,11 @@ export interface FinancialOperatorAlertInput {
   accountId?: string | null;
   checkoutAttemptId?: string | null;
   details?: Record<string, string | number | boolean | null>;
+  /**
+   * OPEN (default): one open alert per key; a resolved one may reopen.
+   * EVER: never again once any alert with the key exists, open or resolved.
+   */
+  dedupe?: "OPEN" | "EVER";
 }
 
 type AlertExecutor = Pick<DatabaseConnection["db"], "execute">;
@@ -111,7 +129,7 @@ function optional(value: string | null | undefined): string | null {
 
 /**
  * Opens an operator alert unless the same (environment, kind, payment) alert is
- * already open. Runs on the caller's executor so it commits with the effect
+ * already open (or, with `dedupe: "EVER"`, was ever written). Runs on the caller's executor so it commits with the effect
  * that observed it. Returns true only when a new alert row was written.
  */
 export async function insertFinancialOperatorAlert(
@@ -123,15 +141,26 @@ export async function insertFinancialOperatorAlert(
     !reference(input.paymentReference) ||
     !reference(id) ||
     (input.environment !== "sandbox" && input.environment !== "live") ||
-    (input.severity !== "warning" && input.severity !== "critical")
+    (input.severity !== "warning" && input.severity !== "critical") ||
+    (input.dedupe !== undefined &&
+      input.dedupe !== "OPEN" &&
+      input.dedupe !== "EVER")
   )
     throw new Error("Invalid operator alert");
   const details = JSON.stringify(input.details ?? {});
+  // The open-alert unique index still guards concurrent writers.
+  const unlessEverWritten =
+    input.dedupe === "EVER"
+      ? sql`WHERE NOT EXISTS (SELECT 1 FROM ${financialOperatorAlert} e
+          WHERE e.environment = ${input.environment} AND e.kind = ${input.kind}
+            AND e.payment_reference = ${input.paymentReference})`
+      : sql``;
   const result =
     await executor.execute(sql`INSERT INTO ${financialOperatorAlert} (id, kind, severity, environment, site_id, account_id,
     payment_reference, checkout_attempt_id, details)
-    VALUES (${id}, ${input.kind}, ${input.severity}, ${input.environment}, ${optional(input.siteId)}, ${optional(input.accountId)},
-      ${input.paymentReference}, ${optional(input.checkoutAttemptId)}, ${details}::jsonb)
+    SELECT ${id}, ${input.kind}, ${input.severity}, ${input.environment}, ${optional(input.siteId)}, ${optional(input.accountId)},
+      ${input.paymentReference}, ${optional(input.checkoutAttemptId)}, ${details}::jsonb
+    ${unlessEverWritten}
     ON CONFLICT (environment, kind, payment_reference) WHERE resolved_at IS NULL DO NOTHING RETURNING id`);
   return result.rows.length === 1;
 }

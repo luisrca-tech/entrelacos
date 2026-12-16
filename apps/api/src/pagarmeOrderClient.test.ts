@@ -230,3 +230,107 @@ describe("Pagar.me order client", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("Pagar.me charge lookup by code", () => {
+  /** The paid card charge of order-card-paid, with another id. */
+  function chargeBody(id: string, code = "checkout-fixture-2") {
+    const order = JSON.parse(JSON.stringify(fixture("order-card-paid")));
+    return { ...order.charges[0], id, code };
+  }
+
+  it("lists the charges of a checkout with GET /charges?code=", async () => {
+    const fetch = respond(200, {
+      data: [
+        chargeBody("ch_fixtureCharge002"),
+        chargeBody("ch_fixtureExtra0002"),
+      ],
+      paging: { total: 2 },
+    });
+    const charges = await createPagarmeOrderClient({
+      secretKey,
+      fetch,
+    }).findChargesByCode("checkout-fixture-2");
+    expect(fetch.mock.calls[0][0]).toBe(
+      "https://api.pagar.me/core/v5/charges?code=checkout-fixture-2",
+    );
+    expect(fetch.mock.calls[0][1]?.method).toBe("GET");
+    expect(charges.map((charge) => charge.id)).toEqual([
+      "ch_fixtureCharge002",
+      "ch_fixtureExtra0002",
+    ]);
+    expect(charges[1]).toMatchObject({
+      status: "paid",
+      paidAmountCents: 11890,
+      code: "checkout-fixture-2",
+    });
+  });
+
+  it("keeps only charges whose code matches exactly and reads an empty list", async () => {
+    const charges = await createPagarmeOrderClient({
+      secretKey,
+      fetch: respond(200, {
+        data: [
+          chargeBody("ch_fixtureCharge002"),
+          chargeBody("ch_fixtureOther0001", "checkout-fixture-20"),
+        ],
+      }),
+    }).findChargesByCode("checkout-fixture-2");
+    expect(charges.map((charge) => charge.id)).toEqual(["ch_fixtureCharge002"]);
+    expect(
+      await createPagarmeOrderClient({
+        secretKey,
+        fetch: respond(200, { data: [] }),
+      }).findChargesByCode("checkout-fixture-9"),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["a body without a data list", { charges: [] }],
+    ["a list that is not an object", []],
+    ["a malformed charge", { data: [{ id: "not-a-charge" }] }],
+    [
+      "more charges than one page may hold",
+      {
+        data: Array.from({ length: 101 }, (_, index) =>
+          chargeBody(`ch_fixtureMany${String(index).padStart(4, "0")}`),
+        ),
+      },
+    ],
+    [
+      "a page that says more charges exist than it lists",
+      { data: [chargeBody("ch_fixtureCharge002")], paging: { total: 2 } },
+    ],
+  ])("treats %s as an unreadable lookup", async (_label, body) => {
+    await expect(
+      createPagarmeOrderClient({
+        secretKey,
+        fetch: respond(200, body),
+      }).findChargesByCode("checkout-fixture-2"),
+    ).rejects.toBeInstanceOf(PagarmeUnknownOutcomeError);
+  });
+
+  it("keeps 4xx as a rejection and 5xx as an unknown outcome", async () => {
+    await expect(
+      createPagarmeOrderClient({
+        secretKey,
+        fetch: respond(401, fixture("error-401-unauthorized")),
+      }).findChargesByCode("checkout-fixture-2"),
+    ).rejects.toBeInstanceOf(PagarmeRejectedError);
+    await expect(
+      createPagarmeOrderClient({
+        secretKey,
+        fetch: respond(500, fixture("error-500")),
+      }).findChargesByCode("checkout-fixture-2"),
+    ).rejects.toBeInstanceOf(PagarmeUnknownOutcomeError);
+  });
+
+  it("refuses an unsafe code before calling the API", async () => {
+    const fetch = respond(200, { data: [] });
+    await expect(
+      createPagarmeOrderClient({ secretKey, fetch }).findChargesByCode(
+        "x&status=paid",
+      ),
+    ).rejects.toThrow(TypeError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

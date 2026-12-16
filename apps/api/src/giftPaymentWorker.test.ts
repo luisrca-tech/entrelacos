@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { GiftCheckoutOrderBinding } from "./giftCheckoutLifecycle";
 import type { GiftPaymentInboxClaim } from "./giftPaymentInboxRepository";
 import { createGiftPaymentWorker } from "./giftPaymentWorker";
-import { PagarmeUnknownOutcomeError } from "./pagarmeHttpClient";
+import {
+  PagarmeRejectedError,
+  PagarmeUnknownOutcomeError,
+} from "./pagarmeHttpClient";
 import { readPagarmeOrder } from "./pagarmeOrderClient";
 
 function order(name: string) {
@@ -78,6 +81,12 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
     bindRecoveredOrder: vi.fn(async () => {}),
     closeMissingOrder: vi.fn(async () => {}),
   };
+  const chargeAudit = {
+    findChargesByCode: vi.fn(
+      async (_code: string) => order("order-pix-paid").charges,
+    ),
+    openAlert: vi.fn(async () => true),
+  };
   const refreshReceiving = vi.fn(async () => {});
   const scheduleAnticipationCheck = vi.fn(async () => {});
   const observe = vi.fn();
@@ -86,6 +95,7 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
     checkouts,
     orders,
     posting,
+    chargeAudit,
     refreshReceiving,
     scheduleAnticipationCheck,
     observe,
@@ -97,6 +107,7 @@ function harness(next: GiftPaymentInboxClaim | null = claim()) {
     orders,
     posting,
     checkouts,
+    chargeAudit,
     refreshReceiving,
     scheduleAnticipationCheck,
     observe,
@@ -295,5 +306,221 @@ describe("gift payment worker", () => {
     expect(await harness(null).worker.processNextReceivedPayment()).toEqual({
       kind: "IDLE",
     });
+  });
+});
+
+describe("gift payment worker charge audit", () => {
+  const reconcile = () =>
+    claim({
+      eventType: "ORDER_RECONCILE",
+      payload: { externalReference: "checkout-fixture-1" },
+    });
+  const knownCharge = order("order-pix-paid").charges[0];
+  const extraPaid = { ...knownCharge, id: "ch_fixtureExtra0001" };
+  const knownTransition = {
+    kind: "PAID",
+    chargeId: "ch_fixtureCharge001",
+    paidCents: 10369,
+    coupleSplitCents: 10000,
+  };
+
+  it("reads the charges by checkout code on a reconcile and accepts the order's own charge", async () => {
+    const values = harness(reconcile());
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "POSTED",
+    });
+    expect(
+      values.chargeAudit.findChargesByCode,
+    ).toHaveBeenCalledExactlyOnceWith("checkout-fixture-1");
+    expect(values.chargeAudit.openAlert).not.toHaveBeenCalled();
+    expect(values.observe).not.toHaveBeenCalled();
+  });
+
+  it("does not read charges for webhook events", async () => {
+    const values = harness();
+    await values.worker.processNextReceivedPayment();
+    expect(values.chargeAudit.findChargesByCode).not.toHaveBeenCalled();
+  });
+
+  it("alerts on an extra paid charge from another order and credits only the known order", async () => {
+    const values = harness(reconcile());
+    values.chargeAudit.findChargesByCode.mockResolvedValue([
+      knownCharge,
+      extraPaid,
+    ]);
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "POSTED",
+    });
+    expect(values.chargeAudit.openAlert).toHaveBeenCalledExactlyOnceWith(
+      binding,
+      expect.objectContaining({
+        cause: "MULTIPLE_PAID_CHARGES",
+        foreignChargeIds: ["ch_fixtureExtra0001"],
+        extraPaidCents: 10369,
+      }),
+    );
+    expect(values.posting.applyOrderTransition).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        providerOrderId: "or_fixtureOrder0001",
+        transition: knownTransition,
+      }),
+    );
+    expect(values.observe).toHaveBeenCalledExactlyOnceWith({
+      level: "error",
+      event: "gift_extra_charge_detected",
+      operation: "findChargesByCode",
+      siteId: "site-1",
+      errorCode: "MULTIPLE_PAID_CHARGES",
+    });
+  });
+
+  it("alerts on an unpaid extra charge with the same code", async () => {
+    const values = harness(reconcile());
+    values.chargeAudit.findChargesByCode.mockResolvedValue([
+      knownCharge,
+      { ...extraPaid, status: "failed", paidAmountCents: null },
+    ]);
+    await values.worker.processNextReceivedPayment();
+    expect(values.chargeAudit.openAlert).toHaveBeenCalledExactlyOnceWith(
+      binding,
+      expect.objectContaining({ cause: "FOREIGN_CHARGE" }),
+    );
+  });
+
+  it("logs nothing new when the checkout's alert already exists", async () => {
+    const values = harness(reconcile());
+    values.chargeAudit.findChargesByCode.mockResolvedValue([
+      knownCharge,
+      extraPaid,
+    ]);
+    values.chargeAudit.openAlert.mockResolvedValue(false);
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "POSTED",
+    });
+    expect(values.chargeAudit.openAlert).toHaveBeenCalledOnce();
+    expect(values.observe).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "an unknown outcome",
+      new PagarmeUnknownOutcomeError("server", 500),
+      "CHARGE_LOOKUP_UNAVAILABLE",
+    ],
+    [
+      "an unreadable body",
+      new PagarmeUnknownOutcomeError("invalid_response"),
+      "CHARGE_LOOKUP_UNAVAILABLE",
+    ],
+    [
+      "a rejection",
+      new PagarmeRejectedError(401, null, null),
+      "CHARGE_LOOKUP_REJECTED",
+    ],
+  ])(
+    "logs a failed charge lookup (%s) and still reconciles the order",
+    async (_label, error, errorCode) => {
+      const values = harness(reconcile());
+      values.chargeAudit.findChargesByCode.mockRejectedValue(error);
+      expect(await values.worker.processNextReceivedPayment()).toEqual({
+        kind: "POSTED",
+      });
+      expect(values.posting.applyOrderTransition).toHaveBeenCalledOnce();
+      expect(values.inbox.complete).toHaveBeenCalledOnce();
+      expect(values.inbox.defer).not.toHaveBeenCalled();
+      expect(values.chargeAudit.openAlert).not.toHaveBeenCalled();
+      expect(values.observe).toHaveBeenCalledExactlyOnceWith({
+        level: "warn",
+        event: "gift_extra_charge_check_failed",
+        operation: "findChargesByCode",
+        siteId: "site-1",
+        errorCode,
+      });
+    },
+  );
+
+  it("logs a failed alert write and still reconciles the order", async () => {
+    const values = harness(reconcile());
+    values.chargeAudit.findChargesByCode.mockResolvedValue([
+      knownCharge,
+      extraPaid,
+    ]);
+    values.chargeAudit.openAlert.mockRejectedValue(new Error("db down"));
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "POSTED",
+    });
+    expect(values.observe).toHaveBeenCalledExactlyOnceWith({
+      level: "warn",
+      event: "gift_extra_charge_check_failed",
+      operation: "openExtraChargeAlert",
+      siteId: "site-1",
+      errorCode: "EXTRA_CHARGE_ALERT_UNAVAILABLE",
+    });
+  });
+
+  it("still alerts on two paid charges when the order itself cannot be read, and retries the order", async () => {
+    const values = harness(reconcile());
+    values.orders.getOrder.mockRejectedValue(
+      new PagarmeUnknownOutcomeError("invalid_response"),
+    );
+    values.chargeAudit.findChargesByCode.mockResolvedValue([
+      knownCharge,
+      extraPaid,
+    ]);
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "RETRY",
+    });
+    expect(values.chargeAudit.openAlert).toHaveBeenCalledExactlyOnceWith(
+      binding,
+      expect.objectContaining({
+        cause: "MULTIPLE_PAID_CHARGES",
+        providerOrderId: null,
+      }),
+    );
+    expect(values.posting.applyOrderTransition).not.toHaveBeenCalled();
+    expect(values.inbox.defer).toHaveBeenCalledWith(
+      expect.anything(),
+      "PROVIDER_READ_UNAVAILABLE",
+    );
+  });
+
+  it("does not alert on the order's own charge when the order cannot be read", async () => {
+    const values = harness(reconcile());
+    values.orders.getOrder.mockRejectedValue(
+      new PagarmeUnknownOutcomeError("server", 500),
+    );
+    await values.worker.processNextReceivedPayment();
+    expect(values.chargeAudit.findChargesByCode).toHaveBeenCalledOnce();
+    expect(values.chargeAudit.openAlert).not.toHaveBeenCalled();
+  });
+
+  it("alerts on a charge left behind before closing an attempt with no order", async () => {
+    const values = harness(reconcile());
+    values.checkouts.loadBinding.mockResolvedValue({
+      ...binding,
+      providerOrderId: null,
+      quoteExpiresAt: "2026-11-18T11:00:00.000Z",
+    });
+    values.orders.findOrderByCode.mockResolvedValue(null as never);
+    values.chargeAudit.findChargesByCode.mockResolvedValue([extraPaid]);
+    await values.worker.processNextReceivedPayment();
+    expect(values.chargeAudit.openAlert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ providerOrderId: null }),
+      expect.objectContaining({ cause: "FOREIGN_CHARGE" }),
+    );
+    expect(values.checkouts.closeMissingOrder).toHaveBeenCalledOnce();
+  });
+
+  it("does not read charges while an order may still appear by code", async () => {
+    const values = harness(reconcile());
+    values.checkouts.loadBinding.mockResolvedValue({
+      ...binding,
+      providerOrderId: null,
+    });
+    values.orders.findOrderByCode.mockResolvedValue(null as never);
+    expect(await values.worker.processNextReceivedPayment()).toEqual({
+      kind: "RETRY",
+    });
+    expect(values.chargeAudit.findChargesByCode).not.toHaveBeenCalled();
   });
 });

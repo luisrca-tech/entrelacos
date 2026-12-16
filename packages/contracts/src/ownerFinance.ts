@@ -23,6 +23,8 @@ export const ownerFinanceAlertKinds = [
   "LEDGER_BALANCE_GAP",
   // Stored as WITHDRAWAL_UNRESOLVED; told apart by its reference prefix.
   "WITHDRAWAL_NOT_RECEIVED",
+  // Stored as ORDER_MISMATCH; told apart by its reference prefix.
+  "EXTRA_PROVIDER_CHARGE",
 ] as const;
 
 /**
