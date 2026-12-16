@@ -95,7 +95,8 @@ export function resolveSiteArea(
 }
 
 export function getMobileNavigation(items: SiteNavigationItem[]) {
-  if (items.length <= 5) return { primary: items, more: [] };
+  // The dock always ends with "Mais", so four destinations fill it.
+  if (items.length <= 4) return { primary: items, more: [] };
   // The first four present areas, by priority, stay in the dock.
   const priority: SiteArea[] = [
     "home",

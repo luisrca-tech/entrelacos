@@ -8,6 +8,7 @@ import {
   type TutorialClipTopic,
   tutorialClipCatalog,
   tutorialClipIds,
+  tutorialVideoBaseUrlOrDefault,
   tutorialVideoCopy,
 } from "@entrelacos/ui/tutorial-video";
 import type { SiteArea } from "./adminNavigation";
@@ -75,7 +76,7 @@ export function panelTutorialClip(
 ): ResolvedTutorialClip | null {
   return resolveTutorialClip(
     id,
-    import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL,
+    tutorialVideoBaseUrlOrDefault(import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL),
     catalog,
     baseUrlOptions(),
   );
@@ -99,7 +100,7 @@ export function panelTutorialClips(
 ): ResolvedTutorialClip[] {
   return resolveTutorialClips(
     tutorialClipIdsForScreen(area, receivingPage, paymentsOpen),
-    import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL,
+    tutorialVideoBaseUrlOrDefault(import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL),
     catalog,
     baseUrlOptions(),
   );
@@ -114,7 +115,7 @@ export function tutorialLinkLabel(
 function publishedPanelClips(catalog: TutorialClipCatalog) {
   return resolveTutorialClips(
     tutorialClipIds.filter((id) => catalog[id].topic !== "landing"),
-    import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL,
+    tutorialVideoBaseUrlOrDefault(import.meta.env.VITE_TUTORIAL_VIDEO_BASE_URL),
     catalog,
     baseUrlOptions(),
   );

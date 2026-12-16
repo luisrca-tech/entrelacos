@@ -29,6 +29,8 @@ describe("admin shell navigation", () => {
       "receiving",
       "team",
       "settings",
+      // The tutorial clips are published, so the help area is listed.
+      "help",
     ]);
     expect(
       getSiteNavigation("SITE_ADMIN", "site-1").map((item) => item.area),
@@ -39,6 +41,7 @@ describe("admin shell navigation", () => {
       "gifts",
       "receiving",
       "team",
+      "help",
     ]);
   });
 
@@ -104,7 +107,7 @@ describe("admin shell navigation", () => {
   it("keeps assistant navigation operational and denies owner settings", () => {
     expect(
       getSiteNavigation("SITE_ASSISTANT", "wedding-a").map((item) => item.area),
-    ).toEqual(["home", "invitations", "messages", "gifts"]);
+    ).toEqual(["home", "invitations", "messages", "gifts", "help"]);
     expect(resolveSiteArea("SITE_ASSISTANT", "settings")).toBe("home");
     expect(resolveSiteArea("SITE_ASSISTANT", "team")).toBe("home");
     expect(resolveSiteArea("SITE_ASSISTANT", "receiving")).toBe("home");
@@ -148,7 +151,13 @@ describe("admin shell navigation", () => {
       getMobileNavigation(
         getSiteNavigation("SITE_ADMIN", "wedding-a"),
       ).more.map((x) => x.area),
-    ).toEqual(["messages", "team"]);
+    ).toEqual(["messages", "team", "help"]);
+    // Assistants keep four destinations beside "Mais".
+    expect(
+      getMobileNavigation(
+        getSiteNavigation("SITE_ASSISTANT", "wedding-a"),
+      ).primary.map((x) => x.area),
+    ).toEqual(["home", "invitations", "messages", "gifts"]);
   });
 });
 

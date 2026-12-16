@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTutorialDuration,
+  productionTutorialVideoBaseUrl,
   resolveTutorialClip,
   resolveTutorialClips,
   type TutorialClipCatalog,
   tutorialClipCatalog,
   tutorialClipIds,
+  tutorialVideoBaseUrlOrDefault,
 } from "./tutorialClips";
 
 const base = "https://videos.example.com/tutorials/";
@@ -76,8 +78,68 @@ describe("tutorial clip catalog", () => {
     });
   });
 
-  it("ships with no clip enabled, so every clip stays hidden", () => {
-    expect(resolveTutorialClips(tutorialClipIds, base)).toEqual([]);
+  it("publishes every clip from the production folder", () => {
+    const production = "https://media.entrelacosbr.site/tutorials/v1/";
+    expect(productionTutorialVideoBaseUrl).toBe(production);
+    for (const id of tutorialClipIds) {
+      const clip = resolveTutorialClip(
+        id,
+        productionTutorialVideoBaseUrl,
+        undefined,
+        {
+          allowLoopback: false,
+        },
+      );
+      const folder = `${production}${id.startsWith("landing-") ? "landing" : "panel"}/${id}/${id}`;
+      expect(clip, id).toMatchObject({
+        videoUrl: `${folder}.mp4`,
+        posterUrl: `${folder}.jpg`,
+        // Narrated clips need their pt-BR captions; loops have none.
+        captionsUrl: clip?.kind === "narrated" ? `${folder}.vtt` : null,
+      });
+    }
+  });
+
+  it("uses the real clip lengths, rounded to the second", () => {
+    expect(
+      Object.fromEntries(
+        tutorialClipIds.map((id) => [
+          id,
+          tutorialClipCatalog[id].durationSeconds,
+        ]),
+      ),
+    ).toEqual({
+      "panel-overview": 51,
+      "invitations-rsvp": 63,
+      "messages-and-site": 39,
+      "payouts-activation": 75,
+      "payouts-fees-withdrawal": 75,
+      "data-privacy": 58,
+      "gifts-create-edit": 70,
+      "gifts-guest-checkout": 53,
+      "payments-history": 30,
+      "landing-how-it-works": 59,
+      "landing-loop-site": 12,
+      "landing-loop-gifts": 12,
+      "landing-loop-payouts": 12,
+    });
+  });
+});
+
+describe("tutorial base URL setting", () => {
+  it.each([undefined, null, "", "   "])(
+    "falls back to the production folder when unset (%j)",
+    (value) => {
+      expect(tutorialVideoBaseUrlOrDefault(value)).toBe(
+        productionTutorialVideoBaseUrl,
+      );
+    },
+  );
+
+  it("keeps an explicitly configured folder", () => {
+    expect(tutorialVideoBaseUrlOrDefault(" https://cdn.example.com/v2/ ")).toBe(
+      "https://cdn.example.com/v2/",
+    );
   });
 });
 
@@ -195,10 +257,9 @@ describe("tutorial clip resolution", () => {
 
   it("keeps the requested order and drops the hidden clips", () => {
     const catalog = structuredClone(tutorialClipCatalog);
-    catalog["data-privacy"] = { ...catalog["data-privacy"], ...enabled };
-    catalog["payouts-activation"] = {
-      ...catalog["payouts-activation"],
-      ...enabled,
+    catalog["payouts-fees-withdrawal"] = {
+      ...catalog["payouts-fees-withdrawal"],
+      video: null,
     };
     expect(
       resolveTutorialClips(

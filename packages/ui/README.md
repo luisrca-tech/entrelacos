@@ -11,8 +11,9 @@ Shared React primitives for the central admin surface and functional islands. It
 Framework-free, so the Astro landing can import it without React:
 
 - `tutorialClipCatalog` is the single list of tutorial clips (title, duration,
-  kind, and the `video`, `poster` and `captions` file names). Every entry ships
-  with `null` file names, so every clip is hidden.
+  kind, topic, and the `video`, `poster` and `captions` file names). All 13
+  clips are published under `<panel|landing>/<id>/<id>.{mp4,jpg,vtt}`; setting
+  an entry's file names to `null` hides that clip everywhere.
 - `resolveTutorialClip(s)` composes the file URLs from a public base URL. A clip
   stays hidden (null) without a usable base URL (HTTPS, or HTTP on a loopback
   preview server) or without its file names; narrated clips also need captions.
@@ -23,9 +24,14 @@ Framework-free, so the Astro landing can import it without React:
   `overlay` text, and keeps the still poster under reduced motion. Theme it with
   the `--tutorial-video-*` custom properties.
 
-To publish a clip, upload its files to the R2 folder, set the app's base URL
-(`VITE_TUTORIAL_VIDEO_BASE_URL` in the panel, `PUBLIC_TUTORIAL_VIDEO_BASE_URL` on
-the landing), then fill in the entry's file names and real `durationSeconds`.
+The clips are served from the production R2 folder
+`productionTutorialVideoBaseUrl` (`https://media.entrelacosbr.site/tutorials/v1/`).
+Both apps use it by default through `tutorialVideoBaseUrlOrDefault`, so
+production and development builds need no dashboard variable. A non-empty
+`VITE_TUTORIAL_VIDEO_BASE_URL` (panel) or `PUBLIC_TUTORIAL_VIDEO_BASE_URL`
+(landing) overrides it, for example to try a new clip version. To add or
+replace a clip, upload its files under the same layout, then update the entry's
+file names and real `durationSeconds`.
 
 Narrated players request the video with `crossorigin="anonymous"`, because a
 captions file from another origin loads only through CORS. The video request
