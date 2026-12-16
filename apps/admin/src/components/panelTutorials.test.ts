@@ -41,8 +41,9 @@ describe("tutorial links per panel screen header", () => {
     ["messages", "overview", ["messages-and-site"]],
     // The guest checkout clip sits beside the site visibility notice.
     ["gifts", "overview", ["gifts-create-edit"]],
-    // The receiving overview places its links beside each part instead.
-    ["receiving", "overview", []],
+    // The overview's payments history clip lives in the top bar too.
+    ["receiving", "overview", ["payments-history"]],
+    ["receiving-guide", "overview", []],
     ["receiving", "holder", []],
     ["receiving", "details", ["data-privacy"]],
     ["receiving", "activation", ["payouts-activation"]],

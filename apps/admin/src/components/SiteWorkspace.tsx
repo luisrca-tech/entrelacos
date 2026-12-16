@@ -459,44 +459,42 @@ export function SiteWorkspace({
     </span>
   );
 
+  // Every page opens with the same strip: back link on the left, then the
+  // tutorial link and the lifecycle badge on the right edge.
+  const topBar = (className?: string) => (
+    <WorkspaceTopBar
+      className={className}
+      backLink={
+        heading.showBackLink && (
+          <Link
+            className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
+            to="/"
+          >
+            ← Todos os casamentos
+          </Link>
+        )
+      }
+      tutorial={tutorialButton}
+      badge={
+        heading.showLifecycleBadge && (
+          <Badge
+            variant={site.lifecycle === "ACTIVE" ? "default" : "secondary"}
+          >
+            {labels[site.lifecycle]}
+          </Badge>
+        )
+      }
+    />
+  );
+
   return (
     <SupportSiteProvider site={site}>
       <PageHeaderActionsProvider>
         {heading.ownPageHeader ? (
-          <WorkspaceTopBar
-            backLink={
-              heading.showBackLink && (
-                <Link
-                  className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
-                  to="/"
-                >
-                  ← Todos os casamentos
-                </Link>
-              )
-            }
-            tutorial={tutorialButton}
-            badge={
-              heading.showLifecycleBadge && (
-                <Badge
-                  variant={
-                    site.lifecycle === "ACTIVE" ? "default" : "secondary"
-                  }
-                >
-                  {labels[site.lifecycle]}
-                </Badge>
-              )
-            }
-          />
+          topBar()
         ) : (
           <section className="mb-6 grid gap-2.5">
-            {heading.showBackLink && (
-              <Link
-                className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
-                to="/"
-              >
-                ← Todos os casamentos
-              </Link>
-            )}
+            {topBar("")}
             <div className="flex items-end justify-between gap-8 [@media(max-width:760px)]:flex-col [@media(max-width:760px)]:items-start [@media(max-width:760px)]:gap-4">
               <div>
                 <h1
@@ -519,7 +517,6 @@ export function SiteWorkspace({
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 [&:not(:has(>:not(:empty)))]:hidden [@media(min-width:761px)]:self-center [@media(max-width:760px)]:w-full [@media(max-width:760px)]:justify-start">
-                {tutorialButton}
                 {site.publicUrl &&
                   !["home", "invitations", "messages", "team", "help"].includes(
                     area,
@@ -531,15 +528,6 @@ export function SiteWorkspace({
                       Ir para o site
                     </a>
                   )}
-                {heading.showLifecycleBadge && (
-                  <Badge
-                    variant={
-                      site.lifecycle === "ACTIVE" ? "default" : "secondary"
-                    }
-                  >
-                    {labels[site.lifecycle]}
-                  </Badge>
-                )}
                 <PageHeaderActionsSlot className="flex flex-wrap items-center gap-2.5" />
               </div>
             </div>
