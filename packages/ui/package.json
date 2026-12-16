@@ -25,6 +25,7 @@
     "./input-masks": "./src/lib/inputMasks.ts",
     "./toaster": "./src/components/toaster.tsx",
     "./toast": "./src/lib/publishToast.ts",
+    "./tutorial-video": "./src/tutorialVideo/index.ts",
     "./utils": "./src/lib/utils.ts",
     "./styles.css": "./src/styles.css"
   },
