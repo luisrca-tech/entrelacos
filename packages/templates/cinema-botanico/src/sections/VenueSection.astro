@@ -14,9 +14,11 @@ const toneClasses = tone === "olive" ? "bg-template-olive text-template-ivory" :
 const descriptionClass = tone === "olive" ? "text-[rgba(244,240,232,0.7)]" : "text-template-muted";
 const mutedClass = tone === "olive" ? "text-[rgba(244,240,232,0.7)]" : "text-template-muted";
 const revealClasses = "template-reveal";
+const mapOrigin = new URL(content.mapEmbedUrl).origin;
 const buttonClass = `inline-flex min-h-11 items-center justify-center rounded-full border border-current bg-transparent px-[1.1rem] py-[0.7rem] text-[0.72rem] uppercase tracking-[0.08em] transition-[background-color,color,border-color] duration-[180ms] hover:border-template-ink hover:bg-template-ink hover:text-template-ivory focus-visible:border-template-ink focus-visible:bg-template-ink focus-visible:text-template-ivory focus-visible:outline-2 focus-visible:outline-offset-[3px] motion-reduce:transition-none ${tone === "olive" ? "focus-visible:outline-template-ivory" : "focus-visible:outline-template-ink"}`;
 ---
 
+<link rel="preconnect" href={mapOrigin} />
 <section
   id={id}
   class={`grid grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)] gap-[clamp(2.5rem,6vw,7rem)] px-[var(--template-page-inset)] pb-[clamp(2rem,3vw,3rem)] pt-[clamp(5rem,10vw,9rem)] ${toneClasses} [@media(max-width:960px)]:block`}
@@ -47,20 +49,32 @@ const buttonClass = `inline-flex min-h-11 items-center justify-center rounded-fu
     </div>
     <figure data-template-reveal-item style="--template-reveal-delay: 90ms" class="mt-8 rounded-[0.75rem] min-h-[clamp(24rem,34vw,28rem)] overflow-hidden bg-template-olive">
       <iframe
-        class="block h-full min-h-[clamp(24rem,34vw,28rem)] w-full border-0"
-        src={content.mapEmbedUrl}
+        class="block h-full min-h-[clamp(24rem,34vw,28rem)] w-full border-0 transition-opacity duration-500 data-[map-state=pending]:hidden data-[map-state=loading]:opacity-0 motion-reduce:transition-none"
+        data-map-state="pending"
+        data-map-src={content.mapEmbedUrl}
         title={content.labels.mapTitle}
-        loading="lazy"
         referrerpolicy="no-referrer-when-downgrade"
         allowfullscreen
       ></iframe>
+      <noscript>
+        <iframe
+          class="block h-full min-h-[clamp(24rem,34vw,28rem)] w-full border-0"
+          src={content.mapEmbedUrl}
+          title={content.labels.mapTitle}
+          loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade"
+          allowfullscreen
+        ></iframe>
+      </noscript>
     </figure>
   </div>
 </section>
 
 <script>
   import { publishToast } from "@entrelacos/ui/toast";
-  import { copyAddress } from "../venue";
+  import { copyAddress, setupMapEmbeds } from "../venue";
+
+  setupMapEmbeds(document, window);
 
   document.querySelectorAll<HTMLButtonElement>("[data-copy-address]").forEach((button) => {
     button.addEventListener("click", async () => {
