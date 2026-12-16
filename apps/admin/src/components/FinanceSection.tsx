@@ -281,7 +281,7 @@ export function FinanceSection({
           <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <div className="grid min-w-0 content-start gap-1">
               <TutorialVideoLink
-                className="justify-self-end"
+                className="justify-self-start"
                 clip={receivingTutorialClip("payments")}
               />
               <RecentGifts

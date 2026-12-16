@@ -187,6 +187,20 @@ describe("receiving guided track", () => {
     expect(html).not.toContain("ONBOARDING");
   });
 
+  it("puts each step's tutorial link to the left of its status badge", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReceivingOverviewTrack, { context: context() }),
+    );
+    const rows = html
+      .split("<li")
+      .filter((row) => row.includes("Ver como faz"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows)
+      expect(row.indexOf("Ver como faz")).toBeLessThan(
+        row.indexOf("rounded-full px-2.5"),
+      );
+  });
+
   it.each([
     ["registration", providers.registration],
     ["affiliation with KYC pending", providers.pending],
