@@ -1,0 +1,362 @@
+[
+  {
+    "id": "r01",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.35, 0.55, 0.05],
+      "relevance": [0, 0, 0, 0.4, 0.6],
+      "trust": [0, 0.15, 0.55, 0.3, 0],
+      "intent": [0, 0, 0.15, 0.7, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Parece um site de casamento pronto",
+      "relevance": "Meu casamento é em março, quero saber se dá tempo se eu contratar agora",
+      "trust": "me deixam desconfiada, parece que pode subir",
+      "intent": "Provavelmente eu chamaria no WhatsApp, sim"
+    }
+  },
+  {
+    "id": "r02",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.45, 0.5, 0],
+      "relevance": [0, 0.1, 0.35, 0.5, 0.05],
+      "trust": [0, 0.35, 0.5, 0.15, 0],
+      "intent": [0.05, 0.35, 0.45, 0.15, 0]
+    },
+    "quotes": {
+      "comprehension": "Faltou saber como o PIN chega pro convidado",
+      "relevance": "RSVP é exatamente a minha dor. Mas ainda não sei se serve pra mim ou só pra noiva",
+      "trust": "Se o convidado travar, sobra pra mim, e meu nome fica queimado",
+      "intent": "Eu mandaria pra uma noiva minha, talvez... Chamar pra mim, não"
+    }
+  },
+  {
+    "id": "r03",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0, 0, 0, 0.4, 0.6],
+      "trust": [0, 0.1, 0.5, 0.4, 0],
+      "intent": [0, 0, 0.05, 0.5, 0.45]
+    },
+    "quotes": {
+      "comprehension": "ainda não entendi se é um site que eu monto ou que alguém monta pra mim",
+      "relevance": "eu preciso mandar o save the date em 2 meses",
+      "trust": "O pé atrás: taxa escondida, que é o meu medo número um",
+      "intent": "Chamaria, sim, mas pra tirar dúvida... Eu mandaria o link pra uma amiga que casa em outubro com certeza"
+    }
+  },
+  {
+    "id": "r04",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0, 0, 0, 0.3, 0.7],
+      "trust": [0, 0.2, 0.55, 0.25, 0],
+      "intent": [0, 0, 0.1, 0.7, 0.2]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro quanto eu preciso fazer",
+      "relevance": "meu casamento é em março e tá tudo atrasado",
+      "trust": "O preço baixo demais me deixa meio desconfiada",
+      "intent": "Provavelmente chamo sim, no WhatsApp"
+    }
+  },
+  {
+    "id": "r05",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0, 0.2, 0.65, 0.15],
+      "relevance": [0, 0.15, 0.3, 0.5, 0.05],
+      "trust": [0, 0.5, 0.4, 0.1, 0],
+      "intent": [0.05, 0.45, 0.4, 0.1, 0]
+    },
+    "quotes": {
+      "comprehension": "Site de casamento, tipo \"faço o site do casal\"",
+      "relevance": "Pra mim e pra noiva, que só quer não se preocupar, falta confiança",
+      "trust": "falta confiança de que aguenta o rojão",
+      "intent": "Eu mesmo agora, provavelmente não chamaria. Talvez mandasse pra um amigo"
+    }
+  },
+  {
+    "id": "r06",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.5, 0.4, 0],
+      "relevance": [0, 0, 0.05, 0.45, 0.5],
+      "trust": [0, 0.35, 0.5, 0.15, 0],
+      "intent": [0, 0, 0.1, 0.55, 0.35]
+    },
+    "quotes": {
+      "comprehension": "Fiquei confuda com a taxa",
+      "relevance": "isso é a minha maior preocupação",
+      "trust": "Tenho medo de pagar e não receber",
+      "intent": "Chamaria no WhatsApp pra perguntar, sim, sem compromisso"
+    }
+  },
+  {
+    "id": "r07",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0, 0.15, 0.7, 0.15],
+      "relevance": [0, 0, 0, 0.4, 0.6],
+      "trust": [0, 0.05, 0.35, 0.55, 0.05],
+      "intent": [0, 0, 0.1, 0.6, 0.3]
+    },
+    "quotes": {
+      "comprehension": "Isso é exatamente o que eu queria saber antes de falar com alguém",
+      "relevance": "Por R$ 300 e 15 dias, me poupa o fim de semana que eu ia gastar montando",
+      "trust": "o preço estar na página já tirou metade do medo de vendedor",
+      "intent": "Provavelmente sim, chamaria"
+    }
+  },
+  {
+    "id": "r08",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.35, 0.55, 0.05],
+      "relevance": [0.35, 0.45, 0.15, 0.05, 0],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0.05, 0.35, 0.45, 0.15, 0]
+    },
+    "quotes": {
+      "comprehension": "Parece um site pronto de casamento, com fotos, confirmação de presença e lista de presentes em dinheiro",
+      "relevance": "Eu mesma não, já casei",
+      "trust": "Pagamento por empresa que eu nunca ouvi falar",
+      "intent": "Mandar pra minha irmã, talvez"
+    }
+  },
+  {
+    "id": "r09",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0, 0.15, 0.7, 0.15],
+      "relevance": [0, 0, 0, 0.4, 0.6],
+      "trust": [0, 0.05, 0.45, 0.5, 0],
+      "intent": [0, 0, 0.05, 0.65, 0.3]
+    },
+    "quotes": {
+      "comprehension": "o FAQ ainda explica o que entra nos R$ 300",
+      "relevance": "é exatamente o que eu não queria ter que fazer sozinho num fim de semana",
+      "trust": "Os dois donos aparecerem, noivos de verdade, me dá confiança",
+      "intent": "Provavelmente sim, mando mensagem"
+    }
+  },
+  {
+    "id": "r10",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.45, 0.5, 0],
+      "relevance": [0, 0.05, 0.35, 0.5, 0.1],
+      "trust": [0, 0.4, 0.5, 0.1, 0],
+      "intent": [0, 0.3, 0.45, 0.25, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi o que é o Site Exclusivo na prática",
+      "relevance": "tenho assessora e fotógrafo fechados, e o site é um detalhe",
+      "trust": "uma pessoa só, que eu pago e se sumir fico sem nada",
+      "intent": "Provavelmente não chamaria hoje, mas fico no talvez. Eu mandaria pra uma amiga"
+    }
+  },
+  {
+    "id": "r11",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.5, 0.35, 0],
+      "relevance": [0.2, 0.5, 0.25, 0.05, 0],
+      "trust": [0.15, 0.55, 0.3, 0, 0],
+      "intent": [0.15, 0.45, 0.35, 0.05, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem o que é o PIN e o painel",
+      "relevance": "isso é coisa dela, não minha",
+      "trust": "O principal é golpe",
+      "intent": "Eu mesmo não chamaria... Talvez eu encaminhasse pra minha filha"
+    }
+  },
+  {
+    "id": "r12",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.5, 0.35, 0],
+      "relevance": [0.05, 0.45, 0.35, 0.15, 0],
+      "trust": [0, 0.35, 0.5, 0.15, 0],
+      "intent": [0.2, 0.55, 0.2, 0.05, 0]
+    },
+    "quotes": {
+      "comprehension": "Fiquei confusa com o \"Site Modelo\" e o \"Site Exclusivo\"",
+      "relevance": "Eu até gostei, só não é pra mim agora",
+      "trust": "tenho medo de pagar e dar problema",
+      "intent": "Agora, não. Eu provavelmente não chamo"
+    }
+  },
+  {
+    "id": "r13",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.45, 0.45, 0],
+      "relevance": [0.25, 0.5, 0.2, 0.05, 0],
+      "trust": [0.2, 0.55, 0.25, 0, 0],
+      "intent": [0.3, 0.45, 0.2, 0.05, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem por que pagar R$ 300 se a gente já manda tudo no WhatsApp",
+      "relevance": "não é problema meu, minha filha que vê isso",
+      "trust": "Golpe, sempre",
+      "intent": "Eu não chamaria... Talvez eu encaminhasse o anúncio pra ela"
+    }
+  },
+  {
+    "id": "r14",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.5, 0.4, 0],
+      "relevance": [0, 0.05, 0.25, 0.55, 0.15],
+      "trust": [0, 0.25, 0.5, 0.25, 0],
+      "intent": [0, 0.05, 0.2, 0.55, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Não entendi se eu posso colocar os meus presentes",
+      "relevance": "tem \"lista de presentes em dinheiro\" e é isso que eu quero",
+      "trust": "Nunca ouvi falar da empresa",
+      "intent": "Chamar eu chamaria, só pra perguntar, sem compromisso"
+    }
+  },
+  {
+    "id": "r15",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0, 0.2, 0.65, 0.15],
+      "relevance": [0.05, 0.4, 0.35, 0.2, 0],
+      "trust": [0, 0.45, 0.45, 0.1, 0],
+      "intent": [0.05, 0.3, 0.45, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "Parece um serviço que monta site de casamento, com RSVP e lista de presentes em dinheiro",
+      "relevance": "Pra mim é \"legal, mas não é o que eu preciso\"",
+      "trust": "eu fico com medo de cair no dia do casamento",
+      "intent": "Eu mesmo, não... Mandaria pra um amigo com casamento mais simples"
+    }
+  },
+  {
+    "id": "r16",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.45, 0.5, 0],
+      "relevance": [0, 0.05, 0.35, 0.5, 0.1],
+      "trust": [0, 0.35, 0.5, 0.15, 0],
+      "intent": [0, 0.1, 0.35, 0.5, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Fiquei na dúvida do quanto de trabalho sobra pra mim e pra noiva",
+      "relevance": "\"confirmações de presença\" é exatamente a minha dor",
+      "trust": "R$ 300 é muito barato, desconfio um pouco",
+      "intent": "Chamaria no WhatsApp sim, mas pra perguntar de parceria, não pra pedir site pra mim"
+    }
+  },
+  {
+    "id": "r17",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.35, 0.55, 0.05],
+      "relevance": [0.4, 0.45, 0.15, 0, 0],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0.15, 0.5, 0.3, 0.05, 0]
+    },
+    "quotes": {
+      "comprehension": "deu pra entender o site na prática",
+      "relevance": "Eu não chamaria pra mim, já casei",
+      "trust": "\"Pagar.me, uma empresa Stone\" eu não conheço",
+      "intent": "Pra minha irmã eu talvez mandasse o link"
+    }
+  },
+  {
+    "id": "r18",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.45, 0.5, 0],
+      "relevance": [0, 0, 0.05, 0.5, 0.45],
+      "trust": [0, 0.3, 0.5, 0.2, 0],
+      "intent": [0, 0, 0.15, 0.6, 0.25]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem a diferença entre Modelo e Exclusivo na prática",
+      "relevance": "o \"montamos com vocês\" é exatamente o que eu quero",
+      "trust": "Se sumirem depois de eu pagar, fico sem site a 7 meses do casamento",
+      "intent": "Chamaria, sim, pra perguntar, mas não fecharia no primeiro papo"
+    }
+  },
+  {
+    "id": "r19",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "without-team",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.5, 0.4, 0],
+      "relevance": [0, 0, 0.05, 0.45, 0.5],
+      "trust": [0, 0.4, 0.5, 0.1, 0],
+      "intent": [0, 0.05, 0.3, 0.55, 0.1]
+    },
+    "quotes": {
+      "comprehension": "Fiquei confusa com a taxa",
+      "relevance": "R$ 300 em 3x de 100 dá pra encaixar",
+      "trust": "Pé atrás: a tia achar que é golpe",
+      "intent": "Provavelmente chamaria no WhatsApp só pra perguntar"
+    }
+  },
+  {
+    "id": "r20",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "with-team",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0, 0, 0.05, 0.45, 0.5],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0, 0.05, 0.45, 0.45, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Não ficou claro o que eu faço de diferente do iCasei além de \"eles montam\"",
+      "relevance": "eu preciso entregar o save the date em 2 meses",
+      "trust": "Pagar por WhatsApp com gente que não conheço também me deixa meio ressabiada",
+      "intent": "Chamaria, talvez"
+    }
+  }
+]

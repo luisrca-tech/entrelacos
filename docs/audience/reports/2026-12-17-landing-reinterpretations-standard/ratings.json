@@ -1,0 +1,722 @@
+[
+  {
+    "id": "r01",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0, 0.1, 0.35, 0.45, 0.1],
+      "trust": [0, 0.4, 0.5, 0.1, 0],
+      "intent": [0, 0.05, 0.3, 0.55, 0.1]
+    },
+    "quotes": {
+      "comprehension": "Fiquei sem saber se o Exclusivo é mesmo único",
+      "relevance": "Não sei se seria pra mim ou só pra indicar",
+      "trust": "Empresa pequena sumir depois de eu pagar",
+      "intent": "Eu chamaria no WhatsApp pra perguntar, sim, mas não fecharia na hora"
+    }
+  },
+  {
+    "id": "r02",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.6, 0.25, 0],
+      "relevance": [0, 0.05, 0.3, 0.55, 0.1],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.05, 0.2, 0.6, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Confundiu a diferença entre \"Site Modelo\" e \"Site Exclusivo\"",
+      "relevance": "R$ 300 pra um site inteiro cabe no meu bolso",
+      "trust": "aí fico meio com medo de ser golpe, não conheço a empresa",
+      "intent": "Eu chamaria no WhatsApp pra perguntar sim, porque é barato e é conversa"
+    }
+  },
+  {
+    "id": "r03",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.45, 0.45, 0.05],
+      "relevance": [0, 0.05, 0.3, 0.5, 0.15],
+      "trust": [0, 0.45, 0.5, 0.05, 0],
+      "intent": [0.1, 0.5, 0.35, 0.05, 0]
+    },
+    "quotes": {
+      "comprehension": "Faltou: o que o convidado realmente vê pra confirmar, passo a passo",
+      "relevance": "\"confirmação de presença\" é exatamente a minha dor",
+      "trust": "o dinheiro do presente de 25 casais por ano na mão de um site novo me dá medo",
+      "intent": "Eu não chamaria no WhatsApp pra pedir pra mim... mas não indico de cara"
+    }
+  },
+  {
+    "id": "r04",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.6, 0.25, 0],
+      "relevance": [0.1, 0.5, 0.35, 0.05, 0],
+      "trust": [0.15, 0.5, 0.3, 0.05, 0],
+      "intent": [0.05, 0.45, 0.4, 0.1, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem a história da taxa",
+      "relevance": "Mas quem cuida disso é ela",
+      "trust": "Golpe, sempre",
+      "intent": "Eu não chamaria... O que eu faria, talvez, é mandar o link pra ela"
+    }
+  },
+  {
+    "id": "r05",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0, 0.35, 0.55, 0.1],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0, 0.4, 0.5, 0.1, 0],
+      "intent": [0, 0.05, 0.3, 0.55, 0.1]
+    },
+    "quotes": {
+      "comprehension": "Faltou eu entender se a assessora entra no painel de verdade, com meu próprio login",
+      "relevance": "Isso é exatamente o que eu quero: a lista na minha mão sem depender da noiva",
+      "trust": "fico pensando onde está o truque",
+      "intent": "Mandar pra noiva eu mandaria, sim, mas depois de testar"
+    }
+  },
+  {
+    "id": "r06",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.6, 0.25, 0],
+      "relevance": [0.05, 0.45, 0.4, 0.1, 0],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0.05, 0.3, 0.45, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "Confundi na parte das taxas",
+      "relevance": "acho que é mais enfeite do que necessidade",
+      "trust": "Taxa no Pix, é meu maior medo",
+      "intent": "Provavelmente não agora... Mandar pra uma amiga que vai casar com festa maior eu mandaria sim"
+    }
+  },
+  {
+    "id": "r07",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0, 0.35, 0.6, 0.05],
+      "relevance": [0.05, 0.45, 0.4, 0.1, 0],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.15, 0.4, 0.4, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Não entendi se dá pra personalizar de verdade",
+      "relevance": "Pro meu casamento eu faria algo mais ousado, com meu designer",
+      "trust": "Empresa sem portfólio: foi exatamente meu medo",
+      "intent": "Eu mesmo não chamaria agora... Mas mandaria pra um amigo mais simples"
+    }
+  },
+  {
+    "id": "r08",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0, 0.3, 0.6, 0.1],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0, 0, 0.15, 0.6, 0.25]
+    },
+    "quotes": {
+      "comprehension": "Não vi nada sobre exportar a lista de convidados",
+      "relevance": "com casamento em 5 meses quero ter certeza",
+      "trust": "R$ 300 tudo incluso parece barato demais, fico desconfiando do que não está dito",
+      "intent": "Eu chamaria no WhatsApp, sim, mas pra tirar as dúvidas antes de fechar"
+    }
+  },
+  {
+    "id": "r09",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.2, 0.6, 0.2, 0],
+      "relevance": [0.05, 0.55, 0.35, 0.05, 0],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0.05, 0.35, 0.45, 0.15, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem se os R$ 300 é tudo ou se tem mensalidade",
+      "relevance": "Pra 40 pessoas eu mando no grupo da família com meu Pix e pronto",
+      "trust": "parece coisa pequena, um cara só. Se der problema, quem eu chamo?",
+      "intent": "agora eu mesma provavelmente não chamo... Eu até mandaria pra uma amiga"
+    }
+  },
+  {
+    "id": "r10",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.6, 0.25, 0],
+      "relevance": [0.05, 0.5, 0.4, 0.05, 0],
+      "trust": [0.05, 0.45, 0.45, 0.05, 0],
+      "intent": [0.05, 0.3, 0.45, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "Fiquei meio perdida com a conta das taxas",
+      "relevance": "Pra 40 pessoas eu mando no grupo da família e pronto",
+      "trust": "Não sei se é de confiança",
+      "intent": "Eu mesma, hoje, provavelmente não chamaria... Mandaria pra uma amiga"
+    }
+  },
+  {
+    "id": "r11",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0.2, 0.55, 0.2, 0.05, 0],
+      "trust": [0.05, 0.35, 0.5, 0.1, 0],
+      "intent": [0, 0.15, 0.5, 0.3, 0.05]
+    },
+    "quotes": {
+      "comprehension": "fiquei na dúvida se são R$ 300 uma vez só ou se tem mensalidade",
+      "relevance": "Eu mesma não, já casei",
+      "trust": "não achei ninguém que eu conheça usando",
+      "intent": "Pra minha irmã eu mando sim, talvez, se ela perguntar por site"
+    }
+  },
+  {
+    "id": "r12",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.55, 0.35, 0],
+      "relevance": [0, 0, 0.15, 0.6, 0.25],
+      "trust": [0, 0.35, 0.55, 0.1, 0],
+      "intent": [0, 0.05, 0.2, 0.6, 0.15]
+    },
+    "quotes": {
+      "comprehension": "não entendi o que dá pra fazer com o R$ 300 e o que é extra",
+      "relevance": "eu preciso do save the date em 2 meses, então até serve",
+      "trust": "ser pago e sem nenhuma prova de que já fizeram pra alguém",
+      "intent": "Chamar no WhatsApp eu chamaria sim, mas não essa noite, no dia seguinte"
+    }
+  },
+  {
+    "id": "r13",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0.05, 0.4, 0.45, 0.1, 0],
+      "trust": [0.05, 0.55, 0.35, 0.05, 0],
+      "intent": [0.05, 0.4, 0.45, 0.1, 0]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro o que é \"Cinema Botânico\" na prática",
+      "relevance": "Eu sou da área, tenho designer na agência",
+      "trust": "eu não ia colocar meu casamento na mão de quem não mostrou nada rodando",
+      "intent": "Chamar no WhatsApp pra pedir o site, hoje, provavelmente não"
+    }
+  },
+  {
+    "id": "r14",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.45, 0.45, 0.05],
+      "relevance": [0, 0, 0.15, 0.55, 0.3],
+      "trust": [0, 0.45, 0.5, 0.05, 0],
+      "intent": [0, 0.1, 0.4, 0.45, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Faltou eu entender o que a assessoria consegue fazer de fato",
+      "relevance": "isso já me pegou, porque é exatamente a minha dor",
+      "trust": "Eu queimaria meu nome",
+      "intent": "eu mandaria o link, sim, mas com cautela"
+    }
+  },
+  {
+    "id": "r15",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0.15, 0.55, 0.25, 0.05, 0],
+      "trust": [0, 0.4, 0.5, 0.1, 0],
+      "intent": [0.05, 0.3, 0.5, 0.15, 0]
+    },
+    "quotes": {
+      "comprehension": "a diferença entre Modelo e Exclusivo só aparece lá embaixo",
+      "relevance": "Eu mesma não chamaria, nem estou casando",
+      "trust": "no rodapé é uma pessoa física, desenvolvedor, o que me deixou meio assim",
+      "intent": "Pra minha irmã eu talvez mandasse o link... sem muita empolgação"
+    }
+  },
+  {
+    "id": "r16",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.55, 0.3, 0],
+      "relevance": [0.05, 0.45, 0.4, 0.1, 0],
+      "trust": [0.15, 0.55, 0.25, 0.05, 0],
+      "intent": [0, 0.05, 0.25, 0.55, 0.15]
+    },
+    "quotes": {
+      "comprehension": "fiquei na dúvida do que é esse \"painel\"",
+      "relevance": "Eu mesmo não chamaria, não sou eu que decido",
+      "trust": "Golpe, né",
+      "intent": "Mas eu mandaria o link pra minha filha, sim"
+    }
+  },
+  {
+    "id": "r17",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0, 0.35, 0.55, 0.1],
+      "relevance": [0, 0, 0.05, 0.5, 0.45],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0, 0, 0.1, 0.6, 0.3]
+    },
+    "quotes": {
+      "comprehension": "Não ficou claro se o domínio é meu ou um subdomínio do Entrelaços",
+      "relevance": "é exatamente o que eu queria saber antes de falar com alguém",
+      "trust": "Se ele some, o site de 110 convidados some junto",
+      "intent": "Chamaria sim, provavelmente"
+    }
+  },
+  {
+    "id": "r18",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0.05, 0.45, 0.4, 0.1, 0],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.15, 0.35, 0.45, 0.05]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro quanto o site me deixa personalizar de verdade",
+      "relevance": "Meu designer aqui da agência faz algo mais autoral",
+      "trust": "barato demais pra eu acreditar que é coisa séria",
+      "intent": "Eu mesmo não chamaria agora... Pra eles eu indicaria sem medo"
+    }
+  },
+  {
+    "id": "r19",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.55, 0.35, 0],
+      "relevance": [0, 0, 0.05, 0.45, 0.5],
+      "trust": [0, 0.35, 0.5, 0.15, 0],
+      "intent": [0, 0, 0.1, 0.55, 0.35]
+    },
+    "quotes": {
+      "comprehension": "Não ficou claro qual eu escolho nem se posso mudar depois",
+      "relevance": "Isso me prendeu na hora, porque meu casamento é em março e tá tudo atrasado",
+      "trust": "isso me deixa um pouco com o pé atrás, e se ele adoecer ou sumir?",
+      "intent": "Eu chamaria no WhatsApp, sim, provavelmente amanhã"
+    }
+  },
+  {
+    "id": "r20",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.55, 0.3, 0],
+      "relevance": [0, 0, 0.15, 0.55, 0.3],
+      "trust": [0, 0.45, 0.45, 0.1, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Também não entendi o que é \"material\"",
+      "relevance": "Prazo apertado é o meu problema",
+      "trust": "Não vi nenhum casal real, nenhum site de verdade, só demonstração fictícia",
+      "intent": "Provavelmente chamaria sim, pra perguntar sobre prazo e hospedagem"
+    }
+  },
+  {
+    "id": "r21",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.55, 0.3, 0],
+      "relevance": [0.1, 0.5, 0.35, 0.05, 0],
+      "trust": [0.15, 0.5, 0.3, 0.05, 0],
+      "intent": [0.05, 0.15, 0.45, 0.3, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Também não entendi bem o \"painel do casal\"",
+      "relevance": "não é pra mim, a festa é da minha filha",
+      "trust": "Golpe, sempre",
+      "intent": "Mas mando sim pra minha filha, de repente"
+    }
+  },
+  {
+    "id": "r22",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.2, 0.6, 0.2, 0],
+      "relevance": [0, 0.05, 0.2, 0.55, 0.2],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.05, 0.25, 0.55, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Não entendi o PIN e o telefone pra confirmar",
+      "relevance": "com 200 convidados eu me perco",
+      "trust": "Tia achar que é golpe: não tem depoimento de casal nenhum",
+      "intent": "Eu chamaria no WhatsApp sim, mas só pra perguntar"
+    }
+  },
+  {
+    "id": "r23",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0, 0.05, 0.2, 0.55, 0.2],
+      "trust": [0, 0.45, 0.5, 0.05, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Fiquei sem saber o quanto eu consigo mudar",
+      "relevance": "o painel e a lista de presentes resolvem uma dor real",
+      "trust": "Empresa pequena sumir depois de eu pagar",
+      "intent": "Chamaria, sim, mas só pra perguntar"
+    }
+  },
+  {
+    "id": "r24",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.55, 0.3, 0],
+      "relevance": [0, 0, 0.1, 0.5, 0.4],
+      "trust": [0, 0.45, 0.45, 0.1, 0],
+      "intent": [0, 0, 0.1, 0.6, 0.3]
+    },
+    "quotes": {
+      "comprehension": "não entendi direito a conta das taxas",
+      "relevance": "Esse \"montamos com vocês\" me pegou, porque eu não tenho tempo nem de respirar",
+      "trust": "eu quero saber que não vai sumir faltando um mês",
+      "intent": "Eu chamaria no WhatsApp, sim, pra perguntar"
+    }
+  },
+  {
+    "id": "r25",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.55, 0.35, 0],
+      "relevance": [0.2, 0.55, 0.2, 0.05, 0],
+      "trust": [0.05, 0.4, 0.5, 0.05, 0],
+      "intent": [0.05, 0.2, 0.5, 0.25, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem quem faz o quê",
+      "relevance": "Eu mesma não chamaria, já casei",
+      "trust": "se o cara some o site cai?",
+      "intent": "Mandar pra minha irmã eu mandaria sim, talvez, se ela perguntar de site"
+    }
+  },
+  {
+    "id": "r26",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0, 0.05, 0.25, 0.5, 0.2],
+      "trust": [0, 0.45, 0.5, 0.05, 0],
+      "intent": [0, 0.1, 0.4, 0.45, 0.05]
+    },
+    "quotes": {
+      "comprehension": "o PIN de 6 dígitos vai no convite, mas quem manda o convite?",
+      "relevance": "Isso é exatamente o que eu quero na mão, sem depender da noiva",
+      "trust": "Pra eu indicar pra cliente isso pesa, é uma pessoa só? E se sumir?",
+      "intent": "Mandar pra noiva eu mandaria, mas só depois de testar"
+    }
+  },
+  {
+    "id": "r27",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.5, 0.4, 0],
+      "relevance": [0, 0, 0.15, 0.6, 0.25],
+      "trust": [0, 0.35, 0.55, 0.1, 0],
+      "intent": [0, 0.1, 0.35, 0.45, 0.1]
+    },
+    "quotes": {
+      "comprehension": "Não entendi se o site é meu ou se está alugado",
+      "relevance": "eu preciso mandar save the date em 2 meses",
+      "trust": "Se some, o que acontece com o meu site e com o dinheiro dos presentes?",
+      "intent": "Provavelmente não chamaria hoje à noite... Mandar pra uma amiga noiva eu mandaria sim"
+    }
+  },
+  {
+    "id": "r28",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0, 0, 0.15, 0.6, 0.25],
+      "trust": [0, 0.25, 0.6, 0.15, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Faltou eu entender melhor o que é a diferença real pro iCasei",
+      "relevance": "Isso é exatamente a minha planilha",
+      "trust": "Pagar.me/Stone dá segurança, isso ajudou",
+      "intent": "Eu chamaria no WhatsApp, sim, mas só pra perguntar, sem compromisso"
+    }
+  },
+  {
+    "id": "r29",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.2, 0.55, 0.25, 0],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0.05, 0.45, 0.45, 0.05, 0],
+      "intent": [0, 0.05, 0.2, 0.6, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Fiquei confusa com \"presente simbólico, não há produto físico\"",
+      "relevance": "eu tô procurando exatamente isso",
+      "trust": "Pra eu pagar R$ 300 adiantado pra uma pessoa só... me deixa meio de pé atrás",
+      "intent": "Eu chamaria no WhatsApp sim, pra perguntar"
+    }
+  },
+  {
+    "id": "r30",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0.05, 0.3, 0.5, 0.15, 0],
+      "relevance": [0.1, 0.5, 0.35, 0.05, 0],
+      "trust": [0.25, 0.55, 0.15, 0.05, 0],
+      "intent": [0.1, 0.45, 0.35, 0.1, 0]
+    },
+    "quotes": {
+      "comprehension": "Os vídeos do site e do painel passam rápido e eu não peguei direito o que é cada coisa",
+      "relevance": "Não é pra mim, mas a curiosidade ficou",
+      "trust": "Golpe, sempre",
+      "intent": "Eu mesmo não chamaria... Mas só mandaria se tivesse mais segurança"
+    }
+  },
+  {
+    "id": "r31",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0.05, 0.45, 0.4, 0.1, 0],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.2, 0.45, 0.3, 0.05]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro até onde vai a personalização do vídeo e do movimento",
+      "relevance": "Eu não chamaria agora, não pro meu casamento",
+      "trust": "a prova social é praticamente zero",
+      "intent": "Se um amigo menos exigente me perguntasse, eu mandaria"
+    }
+  },
+  {
+    "id": "r32",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.55, 0.35, 0],
+      "relevance": [0.2, 0.55, 0.2, 0.05, 0],
+      "trust": [0.05, 0.45, 0.45, 0.05, 0],
+      "intent": [0.05, 0.25, 0.5, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "não entendi se os R$ 300 já incluem tudo",
+      "relevance": "Pra mim não serve, já casei",
+      "trust": "o rodapé é um CNPJ de uma pessoa só, desenvolvedor. Isso me deixou meio cismada",
+      "intent": "Mandar pra minha irmã, talvez"
+    }
+  },
+  {
+    "id": "r33",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.5, 0.05],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0, 0, 0.1, 0.6, 0.3]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro quanto da cara do site a noiva consegue mexer no Site Modelo",
+      "relevance": "o painel de confirmados, que é bem o que eu precisaria",
+      "trust": "Se ele sumir, e o meu site?",
+      "intent": "Eu chamaria no WhatsApp pra perguntar essas duas ou três coisas, sim"
+    }
+  },
+  {
+    "id": "r34",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0, 0.05, 0.2, 0.55, 0.2],
+      "trust": [0, 0.45, 0.5, 0.05, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Faltou me dizer quanto dá pra personalizar de verdade",
+      "relevance": "\"montamos com vocês\" é exatamente o que eu quero",
+      "trust": "Empresa pequena que cobra R$ 300 e some",
+      "intent": "Eu chamaria no WhatsApp pra perguntar, sim, sem compromisso"
+    }
+  },
+  {
+    "id": "r35",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "B-two-sides",
+    "ratings": {
+      "comprehension": [0, 0.2, 0.55, 0.25, 0],
+      "relevance": [0, 0.05, 0.25, 0.55, 0.15],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.05, 0.25, 0.55, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Não entendi direito o que é a taxa",
+      "relevance": "é exatamente a minha preocupação",
+      "trust": "Se minha tia ver isso no grupo ela vai falar que é golpe",
+      "intent": "Provavelmente mandaria mensagem no WhatsApp só pra perguntar, sim"
+    }
+  },
+  {
+    "id": "r36",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.55, 0.35, 0],
+      "relevance": [0, 0.05, 0.25, 0.5, 0.2],
+      "trust": [0, 0.5, 0.45, 0.05, 0],
+      "intent": [0, 0.05, 0.2, 0.6, 0.15]
+    },
+    "quotes": {
+      "comprehension": "não entendi o que muda de verdade do Modelo pro Exclusivo além do preço",
+      "relevance": "\"montamos com vocês\" é exatamente o que eu quero",
+      "trust": "eu tenho medo de empresa pequena sumir depois que eu pago",
+      "intent": "Chamaria no WhatsApp, sim, mas pra perguntar antes de decidir"
+    }
+  },
+  {
+    "id": "r37",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "C-tabletop",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0, 0, 0.15, 0.6, 0.25],
+      "trust": [0, 0.35, 0.55, 0.1, 0],
+      "intent": [0, 0, 0.15, 0.6, 0.25]
+    },
+    "quotes": {
+      "comprehension": "não entendi direito a diferença dos dois modelos",
+      "relevance": "R$ 300 eu pago, e o Diego só ia perguntar \"quanto custa?\"",
+      "trust": "dá aquele pé atrás se some",
+      "intent": "Chamaria sim, pra tirar dúvida, não pra fechar na hora"
+    }
+  },
+  {
+    "id": "r38",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.5, 0.4, 0],
+      "relevance": [0, 0, 0.05, 0.5, 0.45],
+      "trust": [0, 0.15, 0.55, 0.3, 0],
+      "intent": [0, 0, 0.1, 0.55, 0.35]
+    },
+    "quotes": {
+      "comprehension": "Não entendi direito o \"Site Modelo\" e o \"Exclusivo\", qual eu escolho",
+      "relevance": "Com casamento em março e tudo atrasado, isso me pegou",
+      "trust": "Não tive medo, mas queria mais prova",
+      "intent": "Eu chamaria no WhatsApp, sim, provavelmente no próximo intervalo do plantão"
+    }
+  },
+  {
+    "id": "r39",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "A-one-take",
+    "ratings": {
+      "comprehension": [0, 0.2, 0.55, 0.25, 0],
+      "relevance": [0.05, 0.45, 0.4, 0.1, 0],
+      "trust": [0.05, 0.5, 0.4, 0.05, 0],
+      "intent": [0, 0.2, 0.45, 0.3, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Não entendi se o dinheiro vai direto pra minha conta ou passa por alguém",
+      "relevance": "pra 40 pessoas eu mando no grupo e pronto, né?",
+      "trust": "fico com medo de dar problema",
+      "intent": "Eu chamaria no WhatsApp só pra perguntar o preço e as dúvidas, não pra fechar"
+    }
+  },
+  {
+    "id": "r40",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "0-control",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.5, 0.4, 0.05],
+      "relevance": [0, 0, 0.15, 0.6, 0.25],
+      "trust": [0, 0.3, 0.6, 0.1, 0],
+      "intent": [0, 0.05, 0.25, 0.6, 0.1]
+    },
+    "quotes": {
+      "comprehension": "Faltou saber o que exatamente os R$ 300 cobrem e o que vira extra",
+      "relevance": "R$ 300 é bem menos que um fim de semana meu mexendo em construtor",
+      "trust": "isso me deixou entre achar honesto e achar arriscado",
+      "intent": "Chamaria, mas com cautela"
+    }
+  }
+]
