@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import timelines from "../../public/product/timelines.json";
-import { sceneLength, shots, stepOf, steps } from "./one-take-timeline";
+import { sceneLength, stepOf, steps } from "./one-take-timeline";
 import { STAGE } from "./scrollScene";
 
 describe("one-take steps", () => {
@@ -9,7 +9,11 @@ describe("one-take steps", () => {
     for (const { shot, from, land, until } of steps) {
       expect(from).toBeLessThanOrEqual(land);
       expect(land).toBeLessThanOrEqual(until);
-      expect(until).toBeLessThanOrEqual(timelines[shot].duration);
+      if (shot in timelines)
+        expect(until).toBeLessThanOrEqual(
+          timelines[shot as keyof typeof timelines].duration,
+        );
+      else expect(until).toBe(Number.POSITIVE_INFINITY);
     }
   });
 
@@ -20,9 +24,9 @@ describe("one-take steps", () => {
     });
   });
 
-  it("never returns to a clip it has left", () => {
-    const order = steps.map(({ shot }) => shots.indexOf(shot));
-    expect(order).toEqual([...order].sort((a, b) => a - b));
+  it("tours the whole site on the steps that list sites", () => {
+    const tours = steps.filter(({ shot }) => shot.startsWith("page-"));
+    expect(tours.map(({ topic }) => topic)).toEqual(["models", "couple"]);
   });
 
   it("ends on the real couple and stays short", () => {

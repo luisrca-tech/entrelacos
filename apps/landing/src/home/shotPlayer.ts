@@ -13,7 +13,8 @@ type Goal = Pick<Step, "from" | "land" | "until">;
 /**
  * One clip of the scene. Going on to the next step plays it, at the pace it
  * was recorded; going back, or catching up, winds it to the new screen. Either
- * way it then plays up to the end of the step and waits there.
+ * way it then plays up to the end of the step and waits there. A clip without an
+ * end loops, and goes on from where it was when its step comes back.
  */
 export function createShotPlayer(video: HTMLVideoElement, win: Window) {
   let goal: Goal | undefined;
@@ -25,6 +26,10 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
     frame = 0;
   };
   const play = (until: number, land: number) => {
+    if (until === Number.POSITIVE_INFINITY) {
+      video.play().catch(() => {});
+      return;
+    }
     const watch = () => {
       if (video.currentTime >= until - 0.02 || video.ended) {
         video.pause();
@@ -83,7 +88,7 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
       goal = next;
       stop();
       if (video.readyState < 1) return;
-      video.currentTime = second;
+      if (next.until !== Number.POSITIVE_INFINITY) video.currentTime = second;
       play(next.until, next.land);
     },
     /** Travels to the step from whatever is on the screen. */

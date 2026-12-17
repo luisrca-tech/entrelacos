@@ -4,7 +4,7 @@ import LoopVideo from "./LoopVideo.astro";
 import Question from "./Question.astro";
 import SiteDeck from "./SiteDeck.astro";
 import { type homeContent, offer } from "../../home/content";
-import { narrowLift, PHONE, RING, ringAt, ringPaths } from "../../home/one-take-rings";
+import { PHONE, RING, ringAt, ringPaths } from "../../home/one-take-rings";
 import { STEP_SVH, sceneLength, shots, stepOf, steps, type TopicName } from "../../home/one-take-timeline";
 import { realCouples, weddingLine } from "../../home/realCouples";
 import "../../home/one-take.css";
@@ -35,14 +35,14 @@ const models = [
     text: "Uma carta do casal, fotografias e tons de vinho sobre papel claro.",
     url: config.lettersUrl,
     clip: "page-letters",
-    label: "O site Cartas do Nosso Sim no celular: capa, carta, programação e mapa",
+    label: "O site Cartas do Nosso Sim no celular: da capa ao rodapé",
   },
   {
     name: "Cinema Botânico",
     text: "Vídeo de abertura, galeria de fotos e tons de verde oliva.",
     url: config.botanicalUrl,
     clip: "page-botanical",
-    label: "O site Cinema Botânico no celular: vídeo de abertura e galeria",
+    label: "O site Cinema Botânico no celular: da capa ao rodapé",
   },
 ];
 const couples = realCouples.map((couple) => ({
@@ -50,7 +50,7 @@ const couples = realCouples.map((couple) => ({
   text: `${weddingLine(couple, now)} ${couple.note}`,
   url: couple.url,
   clip: couple.clip,
-  label: `O site de ${couple.names} no celular: capa, carta, foto e programação`,
+  label: `O site de ${couple.names} no celular: da capa ao rodapé`,
 }));
 const decks = [
   { step: stepOf("models"), mates: models.slice(1) },
@@ -75,10 +75,10 @@ const clips = {
   payout: { name: "panel-payout", width: 906, height: 624, label: "Painel do casal: Café da manhã a dois, compra de R$ 162,90, taxas pagas pelo convidado R$ 12,90, para vocês R$ 150,00" },
 };
 const labels: Partial<Record<(typeof shots)[number], string>> = {
-  "take-letters": models[0].label,
+  "page-letters": models[0].label,
   "take-rsvp": clips.rsvp.label,
   "take-gift": clips.gift.label,
-  "take-real": couples[0].label,
+  "page-real": couples[0].label,
 };
 ---
 <section id="inicio" class="take" data-scene data-hides-contact aria-labelledby="hero-title" style={`--length: ${sceneLength}; --step: ${STEP_SVH}svh`}>
@@ -156,7 +156,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
       </div>
     )))}
 
-    <div class="take-rig" data-rig style={`--ring-lift: ${narrowLift()}%`}>
+    <div class="take-rig" data-rig>
       <div class="take-rings take-rings-back" data-steps={`1-${last}`} aria-hidden="true">
         <svg class="take-ring-defs" viewBox={box}>
           <defs>
@@ -186,7 +186,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
       <div class="phone take-phone">
         {shots.map((shot, index) => (
           <div class="take-screen" data-screen data-on={index === 0 ? "" : undefined}>
-            <video data-shot={shot} data-src={`/product/${shot}.mp4`} poster={`/product/posters/${shot}-0.jpg`} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
+            <video data-shot={shot} data-src={`/product/${shot}.mp4`} loop={shot.startsWith("page-")} poster={shot.startsWith("page-") ? `/product/${shot}.jpg` : `/product/posters/${shot}-0.jpg`} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
           </div>
         ))}
       </div>

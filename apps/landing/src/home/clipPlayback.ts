@@ -1,6 +1,6 @@
 /**
- * Plays every `[data-loop]` video only while it is on screen, and lets people
- * pause it. Under reduced motion nothing starts by itself: the poster stays
+ * Plays every `[data-loop]` video while any of it is on screen, holds it where
+ * it was once it is gone, and lets people pause it. Under reduced motion nothing starts by itself: the poster stays
  * until the person presses play.
  */
 export function mountClipPlayback(
@@ -24,16 +24,13 @@ export function mountClipPlayback(
       ?.play()
       .catch(() => sync(clip));
 
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const { target, isIntersecting } of entries) {
-        const clip = target as HTMLElement;
-        if (!isIntersecting) videoOf(clip)?.pause();
-        else if (!held.has(clip)) start(clip);
-      }
-    },
-    { threshold: 0.25 },
-  );
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const clip = target as HTMLElement;
+      if (!isIntersecting) videoOf(clip)?.pause();
+      else if (!held.has(clip)) start(clip);
+    }
+  });
 
   for (const clip of clips) {
     const video = videoOf(clip);

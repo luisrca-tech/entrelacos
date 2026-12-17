@@ -81,11 +81,18 @@ On the stage the scroll only picks a step:
 - On the steps with a list of sites the phones fan out (`SiteDeck.astro`). Two
   sites show both links; from three on, only the front one is open.
 
-The `take-*` clips hold a keyframe per frame, for winding. `page-*` clips are
-light cuts of them. To record them again (Playwright, Pillow and ffmpeg):
-`python3 scripts/record_product_clips.py [clip ...]`, then
-`scripts/cut-page-clips.sh`. The sheets of the couple's panel come from the
-tutorial clips: `scripts/cut-panel-clips.sh`.
+`scripts/record_product_clips.py` records every phone clip (Playwright, Pillow
+and ffmpeg):
+
+- `take-*` follow the steps and hold a keyframe per frame, for winding.
+- `page-*` loop by themselves: they scroll, stop, and scroll on. The ones of the
+  sites go from the cover to the footer and serve both layouts.
+
+A clip waits where it was while it is out of sight. The sheets of the couple's
+panel come from the tutorial clips: `scripts/cut-panel-clips.sh`.
+
+On the page layout `src/home/ringReveal.ts` slides the rings down the phone of the
+headline with the scroll, and they uncover it. Without script it is simply whole.
 
 Entrances outside the scene follow `src/home/motion.css`: one duration, one
 curve, one gap. Lenis smooths wheel input with lerp 0.14 and wheel multiplier

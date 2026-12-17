@@ -81,10 +81,13 @@ export function mountScrollScene(
   let hold = 0;
   let idle = 0;
 
+  let away = false;
+
   const fan = () => {
     if (rig) delete rig.dataset.slot;
     for (const { step, phones, rows, front } of decks) {
       const open = step === shown && phones.length > 1;
+      const playing = open && !away;
       phones.forEach((phone, index) => {
         if (open)
           phone.dataset.slot = String(
@@ -93,10 +96,10 @@ export function mountScrollScene(
         else if (phone !== rig) delete phone.dataset.slot;
         if (phone === rig) return;
         const video = phone.querySelector("video");
-        if (open && video?.paused) {
+        if (playing && video?.paused) {
           video.src ||= video.dataset.src ?? "";
           video.play().catch(() => {});
-        } else if (!open) video?.pause();
+        } else if (!playing) video?.pause();
       });
       rows.forEach((row, index) => {
         row.toggleAttribute("data-front", index === front);
@@ -113,13 +116,8 @@ export function mountScrollScene(
       part.dataset.state = own === next ? "on" : own < next ? "past" : "next";
     for (const { part, range } of ranged)
       part.toggleAttribute("data-on", next >= range[0] && next <= range[1]);
-    const order = [...shots.keys()];
     for (const [key, { screen, player }] of shots) {
-      // Screens stack in order: the one on show covers those before it.
-      screen?.toggleAttribute(
-        "data-on",
-        order.indexOf(key) <= order.indexOf(step.shot),
-      );
+      screen?.toggleAttribute("data-on", key === step.shot);
       if (key !== step.shot) player.hold();
     }
     const player = shots.get(step.shot)?.player;
@@ -211,12 +209,26 @@ export function mountScrollScene(
   win.addEventListener("scroll", onScroll, { passive: true, signal });
   win.addEventListener("resize", onScroll, { signal });
   start();
+  // Out of sight everything waits, and goes on from there when it is back.
+  const sight =
+    typeof IntersectionObserver === "function"
+      ? new IntersectionObserver(([entry]) => {
+          const left = !entry.isIntersecting;
+          if (left === away) return;
+          away = left;
+          if (away) for (const { player } of shots.values()) player.hold();
+          else show(shown, true);
+          fan();
+        })
+      : undefined;
+  sight?.observe(view);
   // Transitions only from here on: the first state is simply there.
   const live = win.requestAnimationFrame(() => {
     scene.dataset.live = "";
   });
   return () => {
     listeners.abort();
+    sight?.disconnect();
     win.cancelAnimationFrame(frame);
     win.cancelAnimationFrame(live);
     win.clearTimeout(hold);

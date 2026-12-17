@@ -65,9 +65,11 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
       import { mountClipPlayback } from "../home/clipPlayback";
       import { steps, TAIL } from "../home/one-take-timeline";
       import { mountStage } from "../home/scrollScene";
+      import { mountRingReveal } from "../home/ringReveal";
       import { mountStickyContact } from "../stickyContact";
       const stillness = window.matchMedia("(prefers-reduced-motion: reduce)");
       mountStage(document, window, steps, TAIL);
+      mountRingReveal(document, window, stillness);
       mountClipPlayback(document, stillness.matches);
       mountStickyContact(document);
     </script>

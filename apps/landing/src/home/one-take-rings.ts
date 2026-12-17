@@ -105,14 +105,25 @@ function half(
   ].join("");
 }
 
-/** How far up the bands move on phones, in % of the phone's height. */
-export const narrowLift = () =>
-  Number(
-    (
-      ((ringAt(RING.gap).cy - ringAt(RING.narrowGap).cy) / PHONE.height) *
-      100
-    ).toFixed(3),
-  );
+/**
+ * The bands on the page layout: they start high on the phone and uncover it on
+ * their way down to its base. `share` is 0 at the start and 1 at the base.
+ */
+const BASE = 1100;
+export function revealAt(share: number) {
+  const start = ringAt(RING.narrowGap).cy;
+  const cy = start + (BASE - start) * share;
+  const percent = (units: number) =>
+    Number(((units / PHONE.height) * 100).toFixed(3));
+  return {
+    /** Distance of the bands from where they are drawn, in % of the height. */
+    shift: percent(cy - ringAt(RING.gap).cy),
+    /** Lowest part of the phone that shows, hidden behind the near band. */
+    edge: percent(cy + RING.radius * RING.depth + RING.band / 2),
+    /** How far that edge curves, the same arc as the band. */
+    depth: percent(RING.radius * RING.depth),
+  };
+}
 
 export function ringPaths({ cy, tilt }: Placement) {
   const { band, rim } = RING;

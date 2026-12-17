@@ -19,7 +19,7 @@ const isPanel = width > height;
     {who && <p class="ask-who">{who}</p>}
     <p class="answer">{answer}</p>
   </div>
-  <div class:list={["take-page", isPanel ? `take-panel take-panel-${topic}` : "take-crop"]}>
+  <div class:list={["take-page", isPanel ? `take-panel take-panel-${topic}` : undefined]}>
     <div class={isPanel ? "sheet" : "phone"}><LoopVideo {name} {label} {width} {height} /></div>
   </div>
 </div>

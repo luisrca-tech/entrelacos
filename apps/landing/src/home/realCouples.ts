@@ -14,7 +14,7 @@ export type RealCouple = {
   date: string;
   place: string;
   url: string;
-  /** Phone clip in public/product (see scripts/cut-page-clips.sh). */
+  /** Phone clip in public/product (see scripts/record_product_clips.py). */
   clip: string;
   /** What in the site came from them. */
   note: string;
@@ -23,9 +23,9 @@ export type RealCouple = {
 
 /**
  * Real client sites; the first one is also the last screen of the opening
- * scene. To add a couple: record their site, cut its page clip, append an entry
- * here, and add `feedback` as messages and audios arrive. With two or more the
- * phones fan out on a desktop and are swiped on a phone.
+ * scene. To add a couple: record a tour of their site, append an entry here, and
+ * add `feedback` as messages and audios arrive. With two or more the phones fan
+ * out on a desktop and are swiped on a phone.
  */
 export const realCouples: RealCouple[] = [
   {
