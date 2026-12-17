@@ -16,13 +16,18 @@ export interface TrackingIds {
 export interface ClickDestinations {
   botanicalUrl: string;
   lettersUrl: string;
+  /** Null while the exclusive model has no public destination. */
+  exclusiveUrl: string | null;
   contactUrl: string;
 }
 
 export type TrackingSettings = TrackingIds & ClickDestinations;
 
 export type TrackedClick =
-  | { kind: "demo"; contentName: "Cinema Botânico" | "Cartas do Nosso Sim" }
+  | {
+      kind: "demo";
+      contentName: "Cinema Botânico" | "Cartas do Nosso Sim" | "Rota do Sim";
+    }
   | { kind: "contact"; contentName: string };
 
 type Consent = "granted" | "denied";
@@ -81,6 +86,11 @@ export function classifyClick(
     return { kind: "demo", contentName: "Cinema Botânico" };
   if (address === pageAddress(destinations.lettersUrl))
     return { kind: "demo", contentName: "Cartas do Nosso Sim" };
+  if (
+    destinations.exclusiveUrl &&
+    address === pageAddress(destinations.exclusiveUrl)
+  )
+    return { kind: "demo", contentName: "Rota do Sim" };
   if (address === pageAddress(destinations.contactUrl))
     return { kind: "contact", contentName: position };
   return null;

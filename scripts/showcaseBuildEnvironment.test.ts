@@ -77,13 +77,40 @@ describe("reviewed showcase build environments", () => {
     },
   );
   it("never carries a Pagar.me secret key", () => {
-    for (const app of ["botanical", "letters", "landing"])
+    for (const app of ["botanical", "letters", "exclusive", "landing"])
       for (const environment of ["development", "production"])
         for (const value of Object.values(
           showcaseBuildEnvironment(app, environment),
         ))
           expect(value.startsWith("sk_")).toBe(false);
   });
+  it.each([
+    ["development", "demo-exclusivo-dev"],
+    ["production", "demo-exclusivo"],
+  ])(
+    "builds the exclusive %s showcase as a tenant-free preview on %s",
+    (environment, host) => {
+      const values = showcaseBuildEnvironment("exclusive", environment);
+      expect(values).toMatchObject({
+        APP_ENV: environment,
+        PUBLIC_SITE_URL: `https://${host}.entrelacosbr.site/`,
+        PUBLIC_EXCLUSIVE_DEMO_URL: `https://${host}.entrelacosbr.site/`,
+        PUBLIC_SITE_ID: "",
+        PUBLIC_LIVE_DEMO_SITE_ID: "",
+      });
+    },
+  );
+  it.each(["botanical", "letters", "landing"])(
+    "tells the %s build where the exclusive showcase lives",
+    (app) => {
+      expect(
+        showcaseBuildEnvironment(app, "production").PUBLIC_EXCLUSIVE_DEMO_URL,
+      ).toBe("https://demo-exclusivo.entrelacosbr.site/");
+      expect(
+        showcaseBuildEnvironment(app, "development").PUBLIC_EXCLUSIVE_DEMO_URL,
+      ).toBe("https://demo-exclusivo-dev.entrelacosbr.site/");
+    },
+  );
   it("rejects unknown targets rather than defaulting to production", () => {
     expect(() => showcaseBuildEnvironment("botanical", "prod")).toThrow();
     expect(() => showcaseBuildEnvironment("unknown", "production")).toThrow();

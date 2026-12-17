@@ -22,10 +22,12 @@ describe("landing workspace integration", () => {
       siteUrl: expect.stringContaining(".example.test/"),
       botanicalUrl: expect.stringContaining(".example.test/"),
       lettersUrl: expect.stringContaining(".example.test/"),
+      exclusiveUrl: expect.stringContaining(".example.test/"),
     });
   });
-  it("includes the marketing app in the public artifact gate", () => {
+  it("includes the marketing app and every demo in the public artifact gate", () => {
     expect(publicConsumerApps).toContain("landing");
+    expect(publicConsumerApps).toContain("wedding-demo-exclusivo");
   });
 
   it("tracks every landing build destination in Turbo's cache key", () => {
@@ -35,6 +37,7 @@ describe("landing workspace integration", () => {
         "PUBLIC_SITE_URL",
         "PUBLIC_BOTANICAL_DEMO_URL",
         "PUBLIC_LETTERS_DEMO_URL",
+        "PUBLIC_EXCLUSIVE_DEMO_URL",
         "PUBLIC_CONTACT_URL",
         "PUBLIC_META_PIXEL_ID",
         "PUBLIC_GA4_MEASUREMENT_ID",

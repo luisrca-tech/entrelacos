@@ -14,6 +14,8 @@ an RSVP, a message or a charge.
 
 Usage: record_product_clips.py [clip ...]   (needs Playwright, Pillow and ffmpeg)
 Set CHROMIUM to a browser binary to override Playwright's own.
+LETTERS_URL, BOTANICAL_URL, EXCLUSIVE_URL and REAL_URL record another copy of a
+site, such as a local server: EXCLUSIVE_URL=http://localhost:4325/ page-exclusive
 """
 import json
 import os
@@ -27,9 +29,10 @@ from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 OUT = Path(__file__).resolve().parent.parent / "public" / "product"
-LETTERS = "https://demo-cartas.entrelacosbr.site/"
-BOTANICAL = "https://demo-botanico.entrelacosbr.site/"
-REAL = "https://luis-e-isabelly.entrelacosbr.site/"
+LETTERS = os.environ.get("LETTERS_URL", "https://demo-cartas.entrelacosbr.site/")
+BOTANICAL = os.environ.get("BOTANICAL_URL", "https://demo-botanico.entrelacosbr.site/")
+EXCLUSIVE = os.environ.get("EXCLUSIVE_URL", "https://demo-exclusivo.entrelacosbr.site/")
+REAL = os.environ.get("REAL_URL", "https://luis-e-isabelly.entrelacosbr.site/")
 PHONE = {"width": 390, "height": 844}
 WIDTH = 540
 FPS = 25
@@ -118,6 +121,11 @@ CLIPS = {
         (heading("Programação", 110), 1.3), (heading("Casablanca Eventos", 110), 1.4),
         (heading("Lista de presentes", 110), 1.5), (heading("Confirme sua presença", 130), 1.2),
         (heading("Mural dos convidados", 110), 1.4))),
+    "page-exclusive": (EXCLUSIVE, tour(
+        (heading("Vem com a gente", 110), 1.6), (heading("Três dias", 110), 1.5),
+        (heading("O casamento", 150), 1.4), (heading("Na serra", 110), 1.4),
+        (heading("Tudo para chegar", 140), 1.5), (heading("Confirme sua presença", 130), 1.2),
+        (heading("Para a nossa", 110), 1.5), (heading("Mural dos convidados", 110), 1.4))),
     "page-real": (REAL, tour(
         (heading("Querida família", 110), 1.8), (heading("Programação", 470), 1.5),
         (heading("Programação", 110), 1.4), (heading("Local", 100), 1.6),

@@ -173,7 +173,7 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-section {
   width: min(100% - 2 * var(--route-inset), var(--route-max));
   margin-inline: auto;
-  padding-block: clamp(4rem, 10vw, 8rem);
+  padding-block: clamp(3.5rem, 8vw, 6rem);
 }
 
 .route-section + .route-section {
@@ -513,6 +513,7 @@ html[data-wedding-theme="route"] :focus-visible {
   font-family: var(--route-mono);
   font-size: clamp(0.82rem, 3.4vw, 1.05rem);
   font-weight: 500;
+  font-style: normal;
   letter-spacing: 0;
 }
 
@@ -525,6 +526,7 @@ html[data-wedding-theme="route"] :focus-visible {
   border-radius: 0.18em;
   background: linear-gradient(180deg, var(--route-navy-soft) 50%, #16233d 50%);
   color: var(--route-board-text);
+  font-style: normal;
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
 }
 
@@ -625,7 +627,7 @@ html[data-wedding-theme="route"] :focus-visible {
 @media (max-width: 959px) {
   .route-window {
     order: -1;
-    width: min(62vw, 16rem);
+    width: min(52vw, 13.5rem);
   }
 }
 
@@ -682,6 +684,18 @@ html[data-wedding-theme="route"] :focus-visible {
   line-height: 1;
 }
 
+@media (max-width: 899px) {
+  .route-postcard-text h2 {
+    max-width: none;
+    padding-right: 0;
+  }
+
+  .route-postmark {
+    color: var(--route-card);
+    opacity: 0.9;
+  }
+}
+
 .route-postcard-text p {
   margin: 0 0 1.1rem;
   background-image: linear-gradient(
@@ -702,24 +716,21 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-stamp {
   position: absolute;
-  top: clamp(1rem, 3vw, 1.75rem);
-  right: clamp(1rem, 3vw, 1.75rem);
+  z-index: 1;
+  top: clamp(1.4rem, 3vw, 2rem);
+  right: clamp(1.4rem, 3vw, 2rem);
   display: grid;
-  width: 5.2rem;
-  height: 6.2rem;
+  width: 5.4rem;
+  height: 6.4rem;
   place-content: center;
   gap: 0.2rem;
   padding: 0.4rem;
   background: var(--route-sun);
   color: #fff;
   text-align: center;
-  /* Perforated edge. */
-  -webkit-mask:
-    radial-gradient(circle at 0.3rem 0.3rem, transparent 0.18rem, #000 0.2rem)
-    -0.3rem -0.3rem / 0.6rem 0.6rem;
-  mask:
-    radial-gradient(circle at 0.3rem 0.3rem, transparent 0.18rem, #000 0.2rem)
-    -0.3rem -0.3rem / 0.6rem 0.6rem;
+  /* Perforated edge: paper-coloured dots over the stamp colour. */
+  border: 0.32rem dotted var(--route-card);
+  outline: 1px solid rgba(19, 35, 63, 0.08);
   --stamp-turn: 4deg;
   transform: rotate(var(--stamp-turn));
 }
@@ -740,8 +751,9 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-postmark {
   position: absolute;
-  top: clamp(4.5rem, 9vw, 5.5rem);
-  right: clamp(4rem, 9vw, 5.5rem);
+  z-index: 1;
+  top: clamp(4.6rem, 9vw, 5.8rem);
+  right: clamp(4.4rem, 9vw, 5.8rem);
   width: 6.5rem;
   height: 6.5rem;
   color: var(--route-cobalt);
@@ -951,6 +963,7 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-map {
   position: relative;
   min-height: 20rem;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   border-radius: 1rem;
   background: var(--route-paper-deep);
@@ -974,6 +987,10 @@ html[data-wedding-theme="route"] :focus-visible {
   padding: clamp(1.5rem, 5vw, 3.5rem);
   background: var(--route-navy);
   color: var(--route-board-text);
+}
+
+.route-teaser > .route-button {
+  justify-self: start;
 }
 
 .route-teaser .route-title {
@@ -1041,8 +1058,12 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-feature {
   width: min(100% - 2 * var(--route-inset), var(--route-max));
   margin-inline: auto;
-  padding-block: clamp(4rem, 9vw, 7rem);
+  padding-block: clamp(3.5rem, 8vw, 6rem);
   border-top: 1px solid var(--route-line);
+}
+
+.route-feature :is(h2, h3) {
+  letter-spacing: -0.01em !important;
 }
 
 .route-feature [data-slot="guest-access"],
@@ -1150,6 +1171,16 @@ html[data-wedding-theme="route"] :focus-visible {
   font-family: var(--route-serif);
   font-size: 30px;
   letter-spacing: 0;
+}
+
+@media (max-width: 700px) {
+  .route-route text {
+    font-size: 19px;
+  }
+
+  .route-route .route-route-code {
+    font-size: 44px;
+  }
 }
 
 .route-clocks {
@@ -1305,6 +1336,12 @@ html[data-wedding-theme="route"] :focus-visible {
   gap: 0.4rem;
   margin: 0;
   padding-left: 1.2rem;
+  list-style: decimal;
+}
+
+.route-option ol li::marker {
+  color: var(--route-sun);
+  font-family: var(--route-mono);
 }
 
 .route-duration {
@@ -1565,6 +1602,7 @@ html[data-wedding-theme="route"] :focus-visible {
   gap: 0.5rem;
   margin: 0;
   padding-left: 1.1rem;
+  list-style: "—  ";
 }
 
 @media (min-width: 820px) {

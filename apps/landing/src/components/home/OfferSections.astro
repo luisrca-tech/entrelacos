@@ -25,6 +25,7 @@ const films = { fees: feesFilm, privacy: privacyFilm };
       <p>Para quem quer mais personalização: seções e estrutura feitas sob medida.</p>
       <ul><li>Tudo o que o Site Modelo inclui</li><li>Estrutura e seções sob medida</li><li>Valor combinado antes de fechar</li></ul>
       <p class="plan-terms">Prazo de {offer.exclusiveDelivery}, contado do recebimento de todo o material.</p>
+      {config.exclusiveUrl && <a class="text-link plan-example" href={config.exclusiveUrl} target="_blank" rel="noopener noreferrer">Ver um exemplo: Rota do Sim<span class="sr-only"> (abre em nova aba)</span><span aria-hidden="true">↗</span></a>}
     </article>
   </div>
   <ol class="process-list">{steps.map(([title, text], index) => <li class="reveal" style={`--i: ${index}`}><div><h3>{title}</h3><p>{text}</p></div></li>)}</ol>

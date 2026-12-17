@@ -10,7 +10,7 @@ export function showcaseBuildEnvironment(
   environment: string,
 ): Record<string, string> {
   if (
-    !["botanical", "letters", "landing"].includes(app) ||
+    !["botanical", "letters", "exclusive", "landing"].includes(app) ||
     !["development", "production"].includes(environment)
   ) {
     throw new Error("An explicit supported app and environment are required");
@@ -18,11 +18,19 @@ export function showcaseBuildEnvironment(
   const suffix = environment === "development" ? "-dev" : "";
   const botanical = `https://demo-botanico${suffix}.entrelacosbr.site/`;
   const letters = `https://demo-cartas${suffix}.entrelacosbr.site/`;
+  const exclusive = `https://demo-exclusivo${suffix}.entrelacosbr.site/`;
   const landing =
     environment === "production"
       ? "https://entrelacosbr.site/"
       : "https://dev.entrelacosbr.site/";
-  const siteId = app === "letters" ? "demo-wedding-cartas" : "demo-wedding";
+  // The exclusive showcase has no tenant yet: its guest features run as an
+  // in-browser preview. Set demo-wedding-exclusivo here once it is provisioned.
+  const siteId =
+    app === "letters"
+      ? "demo-wedding-cartas"
+      : app === "exclusive"
+        ? ""
+        : "demo-wedding";
   return {
     APP_ENV: environment,
     PUBLIC_SITE_INACTIVE: "false",
@@ -32,7 +40,7 @@ export function showcaseBuildEnvironment(
     // Each production showcase opts in only its own tenant. The backend list in
     // PAGARME_LIVE_DEMO_SITE_ID, receiving readiness and checkout guards stay authoritative.
     PUBLIC_LIVE_DEMO_SITE_ID:
-      app !== "landing" && environment === "production" ? siteId : "",
+      app !== "landing" && siteId && environment === "production" ? siteId : "",
     // Only the couple sites bundle the card checkout; the landing never does.
     PUBLIC_PAGARME_PUBLIC_KEY:
       app === "landing"
@@ -40,8 +48,9 @@ export function showcaseBuildEnvironment(
         : PAGARME_PUBLIC_KEYS[environment as keyof typeof PAGARME_PUBLIC_KEYS],
     PUBLIC_LANDING_URL: landing,
     PUBLIC_SITE_URL:
-      app === "landing" ? landing : app === "letters" ? letters : botanical,
+      { landing, letters, exclusive, botanical }[app] ?? botanical,
     PUBLIC_BOTANICAL_DEMO_URL: botanical,
     PUBLIC_LETTERS_DEMO_URL: letters,
+    PUBLIC_EXCLUSIVE_DEMO_URL: exclusive,
   };
 }

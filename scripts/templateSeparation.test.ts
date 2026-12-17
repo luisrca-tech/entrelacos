@@ -17,7 +17,7 @@ function source(directory: string): string {
     .join("\n");
 }
 describe("independent wedding templates", () => {
-  it.each(["cinema-botanico", "cartas-do-nosso-sim"])(
+  it.each(["cinema-botanico", "cartas-do-nosso-sim", "rota-do-sim"])(
     "keeps %s standalone",
     (name) => {
       const directory = resolve(root, "packages/templates", name);
@@ -26,7 +26,7 @@ describe("independent wedding templates", () => {
       );
       expect(manifest.name).toBe(`@entrelacos/template-${name}`);
       expect(source(resolve(directory, "src"))).not.toMatch(
-        /@entrelacos\/template-(?:root|cinema-botanico|cartas-do-nosso-sim)/,
+        /@entrelacos\/template-(?:root|cinema-botanico|cartas-do-nosso-sim|rota-do-sim)/,
       );
       expect(source(resolve(directory, "src"))).not.toMatch(
         /packages\/templates|wedding-demo-/,
@@ -42,6 +42,7 @@ describe("independent wedding templates", () => {
   it.each([
     ["botanico", "cinema-botanico"],
     ["cartas", "cartas-do-nosso-sim"],
+    ["exclusivo", "rota-do-sim"],
   ])("gives %s its own root and dependency", (app, template) => {
     const directory = resolve(root, `apps/wedding-demo-${app}`);
     const manifest = JSON.parse(
