@@ -2,6 +2,7 @@
 import HomeOffer from "../components/home/OfferSections.astro";
 import OneTake from "../components/home/OneTake.astro";
 import RealCouples from "../components/home/RealCouples.astro";
+import Team from "../components/home/Team.astro";
 import LandingTracking from "../components/LandingTracking.astro";
 import PublicFooter from "../components/PublicFooter.astro";
 import PublicHeader from "../components/PublicHeader.astro";
@@ -42,6 +43,7 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
     <main id="conteudo" tabindex="-1">
       <OneTake content={content} />
       <RealCouples staged />
+      <Team />
       <HomeOffer content={content} />
     </main>
     <div class="sticky-contact" data-track-position="fixo">

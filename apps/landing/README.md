@@ -197,7 +197,8 @@ servidor para reduzir a perda por bloqueadores. Não faz parte desta entrega.
 ## Assets
 
 `public/product` holds recordings of the public demos, of a real client site and
-of the couple's panel with sample data. The rings are original SVG geometry.
+of the couple's panel with sample data. `public/team` holds photos of the two
+partners, supplied by them. The rings are original SVG geometry.
 `public/favicon.svg` is Frame's original loop mark. `public/social-card.png` is
 original vector artwork rasterized to 1200 x 630.
 
@@ -214,8 +215,8 @@ Wrangler authentication-profile, configuration and environment-variable docs.
 
 ## Editorial structure
 
-The home page has four parts: the opening scene (headline, models, guests, gifts
-and a real couple), plans and process, FAQ, and
+The home page has five parts: the opening scene (headline, models, guests, gifts
+and a real couple), the people behind the service, plans and process, FAQ, and
 the final action. Header links land on the topics of the scene; the older
 `experiencia` and `dashboard` anchors still reach the guests topic. Operational
 copy uses "painel do casal". The WhatsApp contact appears in the desktop header,

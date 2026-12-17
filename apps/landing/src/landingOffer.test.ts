@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { faqTopics } from "./faqContent";
+import { team } from "./home/content";
 import {
   BUSINESS_IDENTITY,
   exclusiveDeliveryLabel,
@@ -19,6 +20,7 @@ const home = [
   "./pages/index.astro",
   "./components/home/OneTake.astro",
   "./components/home/OfferSections.astro",
+  "./components/home/Team.astro",
   "./home/content.ts",
 ]
   .map(read)
@@ -88,6 +90,18 @@ describe("site plans", () => {
     expect(faqText).toContain(supportLabel);
     expect(home).toContain("supportLabel");
     expect(home).not.toMatch(/24 horas/);
+  });
+
+  it("introduces the people behind the service", () => {
+    expect(home).toContain("<Team />");
+    for (const { name, text } of team.people) {
+      expect(name).toMatch(/\S/);
+      expect(text).toMatch(/\S/);
+    }
+    expect(team.people.map(({ name }) => name)).toEqual([
+      "Thalyne",
+      "Luis Felipe",
+    ]);
   });
 
   it("states that the couple receives the whole gift on the home page", () => {

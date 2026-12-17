@@ -95,6 +95,28 @@ export const family = {
   },
 } as const;
 
+/** Who answers, who builds, and what they commit to. */
+export const team = {
+  intro:
+    "Somos Luis Felipe e Thalyne, noivos e sócios no Entrelaços. É com nós dois que vocês falam, da primeira mensagem até depois da festa.",
+  people: [
+    {
+      name: "Thalyne",
+      role: "Atendimento",
+      text: `É noiva e sabe o que passa pela cabeça de outra. Cuida da conversa, dos detalhes e das escolhas com vocês, e responde em ${offer.support}.`,
+      photo: "/team/thalyne.webp",
+    },
+    {
+      name: "Luis Felipe",
+      role: "Desenvolvimento",
+      text: "Desenvolvedor há mais de 4 anos. Monta o site de vocês, publica e resolve a parte técnica.",
+      photo: "/team/luis-felipe.webp",
+    },
+  ],
+  promise:
+    "Só fechamos o que conseguimos entregar no prazo. Se a agenda estiver cheia, avisamos no WhatsApp antes de vocês contratarem.",
+};
+
 export const included = [
   "Site completo, com as fotos, as cores e os textos de vocês",
   "Programação, mapa e traje",
