@@ -59,31 +59,48 @@ The home page is `src/pages/index.astro`, made of the sections in
 `src/components/home`. Its copy and facts live in `src/home/content.ts` and
 `src/landingOffer.ts`.
 
-The opening is one pinned scene (`OneTake.astro`): a single phone stays on
-screen from the headline to a real couple's site while the text beside it
-changes. The scene has one rhythm:
+The opening (`OneTake.astro`) has two layouts over the same markup:
 
-- The clips in `public/product` are recorded to it. Each topic holds its screen,
-  then the phone travels to the next one in one `PASS`.
-- `src/home/one-take-timeline.ts` reads those moments from `timelines.json`, so
-  text, screen, paper, rings and panel sheets change in the same passage.
-- `src/home/playhead.ts` makes the scene glide after the scroll. When the reader
-  stops halfway through a passage it goes on to the nearer topic. The page
-  itself is never scrolled or locked.
-- Every frame of those clips is a keyframe. They are larger than they could be,
-  but seeking takes half the time, and each one loads only when it is near.
+- **Page**, the default: touch, small screens and reduced motion. The texts
+  scroll one after another, each with its own looping clip, and the list of
+  sites is swiped sideways. Nothing is pinned, so a fast flick behaves as on any
+  page.
+- **Stage**, on wide screens with a mouse (`STAGE` in `src/home/scrollScene.ts`,
+  the same query as in `one-take.css`): one pinned phone from the headline to the
+  real couples.
 
-To record them again (Playwright, Pillow and ffmpeg):
-`python3 scripts/record_product_clips.py [clip ...]`. The sheets of the couple's
+On the stage the scroll only picks a step:
+
+- `src/home/stepper.ts` commits to the next step once the hand passes a small
+  limit. Passages then run on their own time, to the end; no scroll position
+  shows a half-faded text. When the hand rests, the scroll quietly goes to the
+  start of the step, which nobody sees in a pinned view.
+- `src/home/one-take-timeline.ts` lists the steps and the clip moments they land
+  on, read from `timelines.json`. `src/home/shotPlayer.ts` plays the clip on to
+  that moment, or winds it when going back.
+- On the steps with a list of sites the phones fan out (`SiteDeck.astro`). Two
+  sites show both links; from three on, only the front one is open.
+
+`scripts/record_product_clips.py` records every phone clip (Playwright, Pillow
+and ffmpeg):
+
+- `take-*` follow the steps and hold a keyframe per frame, for winding.
+- `page-*` loop by themselves: they scroll, stop, and scroll on. The ones of the
+  sites go from the cover to the footer and serve both layouts.
+
+A clip waits where it was while it is out of sight. The sheets of the couple's
 panel come from the tutorial clips: `scripts/cut-panel-clips.sh`.
+
+On the page layout `src/home/ringReveal.ts` slides the rings down the phone of the
+headline with the scroll, and they uncover it. Without script it is simply whole.
 
 Entrances outside the scene follow `src/home/motion.css`: one duration, one
 curve, one gap. Lenis smooths wheel input with lerp 0.14 and wheel multiplier
 1.1, scrolls internal anchors in 0.7 seconds and preserves touch scrolling.
-Under reduced motion nothing is pinned, smoothed or scrubbed: the texts are read
-one after another beside the phone at rest.
+Under reduced motion nothing is pinned or smoothed and no clip starts by itself.
 
-To add a couple or their feedback, edit `src/home/realCouples.ts`.
+To add a model, add it to `models` in `OneTake.astro`; to add a couple or their
+feedback, edit `src/home/realCouples.ts`. Each one needs its `page-*` clip.
 
 ## Tutorial videos
 
@@ -223,6 +240,12 @@ copy uses "painel do casal". The WhatsApp contact appears in the desktop header,
 the mobile menu, the introduction, the plans and the closing section.
 
 ### Listening
+
+The stage first followed the scroll position, with half-faded texts whenever the
+hand stopped in between; on phones a fast flick froze the view and skipped
+topics. Steps that run on their own time replaced it on desktop, and a plain
+page replaced it on touch. Full scroll snapping was rejected: it takes the
+scroll away from the reader.
 
 This opening replaced the CSS 3D rings, model covers and gift box. Two other
 directions were built and discarded: guest and couple side by side, and a camera

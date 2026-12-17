@@ -1,5 +1,4 @@
 ---
-import PaymentSeal from "../PaymentSeal.astro";
 import TutorialLink from "../TutorialLink.astro";
 import { included, offer, questions, steps, type homeContent } from "../../home/content";
 
@@ -31,6 +30,6 @@ const films = { fees: feesFilm, privacy: privacyFilm };
   <ol class="process-list">{steps.map(([title, text], index) => <li class="reveal" style={`--i: ${index}`}><div><h3>{title}</h3><p>{text}</p></div></li>)}</ol>
 </section>
 
-<section id="detalhes" class="faq chapter" aria-labelledby="faq-title"><div class="faq-intro"><h2 id="faq-title">Dúvidas frequentes</h2><a class="faq-more" href="/duvidas">Ver todas as dúvidas <span aria-hidden="true">↗</span></a><PaymentSeal /></div><div class="faq-list">{questions.map(({ question, answer, film }) => <details><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p>{film && <TutorialLink clip={films[film]} class="faq-tutorial" />}</details>)}</div></section>
+<section id="detalhes" class="faq chapter" aria-labelledby="faq-title"><div class="faq-intro"><h2 id="faq-title">Dúvidas frequentes</h2><a class="faq-more" href="/duvidas">Ver todas as dúvidas <span aria-hidden="true">↗</span></a></div><div class="faq-list">{questions.map(({ question, answer, film }) => <details><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p>{film && <TutorialLink clip={films[film]} class="faq-tutorial" />}</details>)}</div></section>
 
 <section id="comecar" class="closing" aria-labelledby="closing-title"><h2 id="closing-title" class="reveal">Vamos preparar<br /><em>o site de vocês?</em></h2><div class="closing-actions reveal" style="--i: 1" data-track-position="fechamento"><a class="button button-ivory" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a><p>Contem a data do casamento. Respondemos em {offer.support}.</p></div></section>

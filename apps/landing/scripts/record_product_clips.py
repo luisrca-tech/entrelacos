@@ -1,9 +1,13 @@
 """Records the public demo sites and a real client site frame by frame.
 
+`take-*` clips follow the steps of the pinned opening scene and can be wound
+back and forth. `page-*` clips loop by themselves: they scroll, stop, and scroll
+on, and their last frames lead back to the first one.
+
 Every frame is a still screenshot taken after the scroll position (or typed
 text) for that instant is set, so the result has no dropped frames, no
-unpainted tiles and a known timeline. The timeline of each clip is written to
-public/product/timelines.json, which the page uses to place its texts.
+unpainted tiles and a known timeline. The timeline of each `take-*` clip is
+written to public/product/timelines.json, which the page uses to place its texts.
 
 Nothing is submitted: the recording stops before any button that would create
 an RSVP, a message or a charge.
@@ -55,9 +59,36 @@ def travel(target):
     return {"kind": "travel", "to": target, "seconds": PASS, "cue": None}
 
 
+def rest(seconds, typing=()):
+    """Stands still."""
+    return {**hold(seconds, typing=typing), "drift": 0}
+
+
+def scroll(target, seconds=1.2):
+    """Goes from one stop to the next, starting and ending at rest."""
+    return {"kind": "scroll", "to": target, "seconds": seconds, "cue": None}
+
+
+def pick(option, seconds):
+    """Picks an option of the open dialog's first list, then shows the result."""
+    return {"kind": "pick", "option": option, "seconds": seconds, "drift": 0, "cue": None}
+
+
+def tour(*stops):
+    """The whole site, from its cover to its footer, then quickly back up."""
+    steps = [rest(1.4)]
+    for target, seconds in stops:
+        steps += [scroll(target), rest(seconds)]
+    return [*steps, scroll(FOOTER), rest(1.4), scroll(0, 1.8)]
+
+
 def start_at(target):
     return {"kind": "start", "to": target, "seconds": 0, "cue": None}
 
+
+FOOTER = "footer"
+# Dissolves the last frame of a clip into its first one, so the loop has no cut.
+DISSOLVE = {"kind": "dissolve", "seconds": 0.5, "cue": None}
 
 CLIPS = {
     # Paced clips: the first and last PASS of each one dissolve into its neighbour.
@@ -66,10 +97,6 @@ CLIPS = {
         travel(heading("Querida família", 150)), hold(1.7, "letter"),
         travel(heading("Programação", 130)), hold(1.7, "schedule"),
         travel(heading("Casablanca Eventos", 150, last=True)), hold(1.7, "place"), hold(PASS),
-    ]),
-    "take-botanical": (BOTANICAL, [
-        hold(PASS), hold(1.2, "cover"),
-        travel(heading("Nosso ensaio", 110)), hold(1.2, "gallery"), hold(PASS),
     ]),
     "take-rsvp": (LETTERS, [
         start_at(heading("Confirme sua presença", 230)), hold(PASS), hold(1.7, "people"), hold(PASS),
@@ -82,10 +109,35 @@ CLIPS = {
         {**tap("Escolher presente", 0.5), "cue": "pay"}, tap("Pix", 1.46, 26),
         tap("Cartão de crédito", PASS - 0.24, 14), {"kind": "dialog", "seconds": 2.2 + PASS, "drift": 58, "cue": "card"},
     ]),
-    "take-real": (REAL, [
-        hold(PASS), hold(1.2, "cover"),
-        travel(heading("Querida família", 150)), hold(1.0, "letter"),
-        travel(heading("Programação", 420)), hold(1.0, "photo"),
+    "page-letters": (LETTERS, tour(
+        (heading("Querida família", 110), 1.6), (heading("Programação", 130), 1.5),
+        (heading("Casablanca Eventos", 150, last=True), 1.4), (heading("Confirme sua presença", 130), 1.2),
+        (heading("Lista de presentes", 110), 1.5), (heading("Mural dos convidados", 110), 1.4))),
+    "page-botanical": (BOTANICAL, tour(
+        (heading("Nosso ensaio", 110), 1.5), (heading("Nossa história", 400), 1.5),
+        (heading("Programação", 110), 1.3), (heading("Casablanca Eventos", 110), 1.4),
+        (heading("Lista de presentes", 110), 1.5), (heading("Confirme sua presença", 130), 1.2),
+        (heading("Mural dos convidados", 110), 1.4))),
+    "page-real": (REAL, tour(
+        (heading("Querida família", 110), 1.8), (heading("Programação", 470), 1.5),
+        (heading("Programação", 110), 1.4), (heading("Local", 100), 1.6),
+        (heading("Confirme sua presença", 130), 1.2))),
+    "page-time": (LETTERS, [
+        start_at(heading("Programação", 560)), rest(0.5), scroll(heading("Programação", 130)), rest(2.4),
+        scroll(heading("Orientações práticas", 300)), rest(2.2), DISSOLVE,
+    ]),
+    "page-place": (LETTERS, [
+        start_at(heading("Cerimônia e recepção", 560)), rest(0.5), scroll(heading("Cerimônia e recepção", 130)),
+        rest(1.6), scroll(heading("Casablanca Eventos", 150, last=True), 1.4), rest(2.8), DISSOLVE,
+    ]),
+    "page-rsvp": (LETTERS, [
+        start_at(heading("Confirme sua presença", 560)), rest(0.4), scroll(heading("Confirme sua presença", 130)),
+        rest(0.8), rest(2.2, [(0, "(62) 99876-5432", 0, 1.2), (1, "482913", 1.4, 2.1)]), rest(1.6), DISSOLVE,
+    ]),
+    "page-gift": (BOTANICAL, [
+        start_at(heading("Lista de presentes", 110)), rest(1.2),
+        tap("Café da manhã a dois", 1.9), tap("Escolher presente", 1.3), tap("Pix", 2.0),
+        tap("Cartão de crédito", 1.4), pick(5, 2.4), DISSOLVE,
     ]),
 }
 
@@ -155,7 +207,17 @@ def warm_up(page):
     page.wait_for_timeout(1500)
 
 
+# Visitors can post on the demos' wall; only our own example messages are shown.
+HIDE_VISITORS = """() => {
+  const cards = [...document.querySelectorAll('li, article')].filter(card => /de \\d{4}, \\d{2}:\\d{2}/.test(card.innerText));
+  for (const card of cards)
+    if (!card.querySelector('li, article') && !card.innerText.includes('· exemplo')) card.remove();
+}"""
+
+
 def resolve(page, target, current):
+    if target == FOOTER:
+        return page.evaluate("document.documentElement.scrollHeight - innerHeight")
     if target is None:
         return current
     if isinstance(target, dict):
@@ -163,7 +225,7 @@ def resolve(page, target, current):
         if top is None:
             raise SystemExit(f"heading not found: {target['heading']}")
         return top - target["offset"]
-    return current + target if current else target
+    return target
 
 
 def record(browser, name):
@@ -173,6 +235,8 @@ def record(browser, name):
     page = context.new_page()
     page.goto(url, wait_until="load")
     warm_up(page)
+    if url != REAL:
+        page.evaluate(HIDE_VISITORS)
     frames = Path(tempfile.mkdtemp())
     count, position, cues = 0, 0.0, {}
 
@@ -193,19 +257,31 @@ def record(browser, name):
         if step["kind"] == "start":
             position = resolve(page, step["to"], position)
         elif step["kind"] == "hold":
+            drift = step.get("drift", DRIFT)
             for i in range(total):
                 second = (i + 1) / FPS
                 for index, text, begin, finish in step["typing"]:
                     if second >= begin:
                         share = min(1, (second - begin) / (finish - begin))
                         fill(page.locator("form input:visible").nth(index), text[:round(len(text) * share)])
-                shoot(position + DRIFT * second)
-            position += DRIFT * total / FPS
+                shoot(position + drift * second)
+            position += drift * total / FPS
         elif step["kind"] == "travel":
             end = resolve(page, step["to"], position)
             for i in range(total):
                 shoot(travel_to(position, end, (i + 1) / total))
             position = end
+        elif step["kind"] == "scroll":
+            end = resolve(page, step["to"], position)
+            for i in range(total):
+                share = (i + 1) / total
+                shoot(position + (end - position) * share ** 3 * (share * (6 * share - 15) + 10))
+            position = end
+        elif step["kind"] == "dissolve":
+            first, final = (Image.open(frames / f"{i:04d}.jpg").convert("RGB") for i in (0, count - 1))
+            for i in range(total):
+                Image.blend(final, first, (i + 1) / (total + 1)).save(frames / f"{count:04d}.jpg", quality=95)
+                count += 1
         elif step["kind"] == "dialog":
             for i in range(total):
                 page.evaluate(SCROLL_DIALOG, step["drift"] / total)
@@ -214,12 +290,17 @@ def record(browser, name):
                 count += 1
         else:
             before = Image.open(frames / f"{count - 1:04d}.jpg").convert("RGB")
-            target = page.get_by_text(step["text"], exact=True).locator("visible=true").last
+            picking = step["kind"] == "pick"
+            target = (page.locator("select:visible").first if picking
+                      else page.get_by_text(step["text"], exact=True).locator("visible=true").last)
             box = target.bounding_box()
             for i in range(TAP_FRAMES):
                 press(before, box, (i + 1) / TAP_FRAMES).save(frames / f"{count:04d}.jpg", quality=95)
                 count += 1
-            target.click()
+            if picking:
+                target.select_option(index=step["option"])
+            else:
+                target.click()
             page.wait_for_timeout(2500)
             for i in range(total):
                 page.evaluate(SCROLL_DIALOG, step["drift"] / total)
@@ -234,10 +315,11 @@ def record(browser, name):
     encode = ["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", str(frames / "%04d.jpg"), "-an",
               "-vf", f"scale={WIDTH}:-2:flags=lanczos", "-c:v", "libx264", "-preset", "slow",
               "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-    # Every frame of a scrubbed clip is a keyframe, so seeking follows the scroll.
-    encode += ["-crf", "27", "-g", "1"]
+    wound = name.startswith("take-")
+    # Every frame of a wound clip is a keyframe, so seeking is immediate.
+    encode += ["-crf", "27", "-g", "1"] if wound else ["-crf", "26"]
     subprocess.run([*encode, str(OUT / f"{name}.mp4")], check=True)
-    poster = OUT / "posters" / f"{name}-0.jpg"
+    poster = OUT / "posters" / f"{name}-0.jpg" if wound else OUT / f"{name}.jpg"
     poster.parent.mkdir(exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(OUT / f"{name}.mp4"), "-frames:v", "1",
                     "-q:v", "4", str(poster)], check=True)
@@ -255,9 +337,11 @@ def main():
             executable_path=os.environ.get("CHROMIUM"),
             args=["--disable-site-isolation-trials", "--disable-features=IsolateOrigins,site-per-process"])
         for name in sys.argv[1:] or CLIPS:
-            timelines[name] = record(browser, name)
-            table.write_text(json.dumps(timelines, indent=2) + "\n")
-            print(name, timelines[name], (OUT / f"{name}.mp4").stat().st_size // 1024, "KB", flush=True)
+            timeline = record(browser, name)
+            if name.startswith("take-"):
+                timelines[name] = timeline
+                table.write_text(json.dumps(timelines, indent=2) + "\n")
+            print(name, timeline, (OUT / f"{name}.mp4").stat().st_size // 1024, "KB", flush=True)
         browser.close()
 
 

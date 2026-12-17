@@ -1,43 +1,19 @@
 ---
-import LoopVideo from "./LoopVideo.astro";
-import { formatAudioLength, realCouples, weddingLine } from "../../home/realCouples";
+import { formatAudioLength, realCouples } from "../../home/realCouples";
 
 /**
- * Real client sites, right before the price. One couple gets the full width;
- * two or three share it. Feedback shows up by itself once realCouples.ts has any.
+ * What the couples told us, before the price. Their sites are already in the
+ * opening scene; this shows up by itself once realCouples.ts has any feedback.
  */
 interface Props {
   couples?: typeof realCouples;
-  /**
-   * The page already showed the first couple (and owns #casais): render only
-   * the others and the feedback, and nothing when there is neither.
-   */
-  staged?: boolean;
 }
-const { couples: all = realCouples, staged = false } = Astro.props;
-const couples = staged ? all.slice(1) : all;
-const now = new Date();
-const notes = all.flatMap(({ names, feedback = [] }) => feedback.map((note) => ({ ...note, names })));
-const title = staged
-  ? couples.length > 0 ? ["Outros casais", "já no ar."] : ["O que os casais", "nos disseram."]
-  : ["Já no ar,", couples.length > 1 ? "com casais de verdade." : "com um casal de verdade."];
+const { couples = realCouples } = Astro.props;
+const notes = couples.flatMap(({ feedback = [] }) => feedback);
 ---
-{(couples.length > 0 || notes.length > 0) && (
-<section id={staged ? undefined : "casais"} class="real chapter" aria-labelledby="real-title" data-count={couples.length}>
-  <h2 id="real-title" class="reveal">{title[0]}<br /><em>{title[1]}</em></h2>
-  {couples.length > 0 && <ul class="real-list">
-    {couples.map((couple) => (
-      <li class="real-couple">
-        <div class="phone real-phone reveal"><LoopVideo name={couple.clip} poster={`/product/posters/${couple.clip}-0.jpg`} width={540} height={1168} label={`O site de ${couple.names} aberto no celular: capa, carta, programação e mapa`} /></div>
-        <div class="real-copy reveal" style="--i: 1">
-          <h3>{couple.names}</h3>
-          <p>{weddingLine(couple, now)} {couple.note}</p>
-          <a class="text-link" href={couple.url} target="_blank" rel="noopener noreferrer">Abrir o site deles <span class="sr-only">(abre em nova aba)</span><span aria-hidden="true">↗</span></a>
-        </div>
-      </li>
-    ))}
-  </ul>}
-  {notes.length > 0 && (
+{notes.length > 0 && (
+  <section class="real chapter" aria-labelledby="real-title">
+    <h2 id="real-title" class="reveal">O que os casais<br /><em>nos disseram.</em></h2>
     <ul class="real-notes">
       {notes.map((note, index) => (
         <li class="reveal" style={`--i: ${index}`}>
@@ -49,6 +25,5 @@ const title = staged
         </li>
       ))}
     </ul>
-  )}
-</section>
+  </section>
 )}

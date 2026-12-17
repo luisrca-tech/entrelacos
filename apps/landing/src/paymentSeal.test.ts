@@ -13,9 +13,9 @@ describe("landing payment seal", () => {
     expect(seal).not.toMatch(/<img|asaas/i);
   });
 
-  it("appears on the home page and next to the payments FAQ", () => {
-    expect(read("./components/home/OfferSections.astro")).toContain(
-      "<PaymentSeal />",
+  it("names the processor by the gifts on the home page, and in the payments FAQ", () => {
+    expect(read("./components/home/OneTake.astro")).toContain(
+      "Pagamentos processados por Pagar.me, uma empresa Stone.",
     );
     expect(read("./pages/duvidas.astro")).toContain("<PaymentSeal />");
   });
