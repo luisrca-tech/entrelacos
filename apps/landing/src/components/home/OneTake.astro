@@ -81,7 +81,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
   "take-real": couples[0].label,
 };
 ---
-<section id="inicio" class="take" data-scene aria-labelledby="hero-title" style={`--length: ${sceneLength}; --step: ${STEP_SVH}svh`}>
+<section id="inicio" class="take" data-scene data-hides-contact aria-labelledby="hero-title" style={`--length: ${sceneLength}; --step: ${STEP_SVH}svh`}>
   {anchors.map(({ id, topic }) => <span id={id} class={`take-anchor take-at-${topic}`} style={`--at: ${stepOf(topic)}`}></span>)}
 
   <div class="take-view" data-scene-view>
