@@ -16,6 +16,11 @@ bun run --cwd apps/landing typecheck
 bun run test apps/landing/src scripts/landingIntegration.test.ts
 ```
 
+To see the landing with the exclusive model (Rota do Sim) running locally, run
+`bun run dev:exclusive` from the repository root: the demo starts on port 4325,
+the landing on 4323, and the landing links point to the local demo. Ctrl+C stops
+both.
+
 Production builds require public destinations:
 
 ```sh
@@ -26,6 +31,12 @@ bun run --cwd apps/landing build
 bun run check:public-builds
 ```
 
+`PUBLIC_EXCLUSIVE_DEMO_URL` is optional: without it the Rota do Sim model, the
+example link in the Site Exclusivo card and the footer link stay hidden, so a
+build never points at a demo that is not deployed. `scripts/buildShowcase.ts`
+sets it to `demo-exclusivo(-dev).entrelacosbr.site`; deploy that Worker before
+merging, or those links will not open.
+
 These are prepared destinations, not publication evidence. Development defaults
 are localhost ports 4323, 4321 and 4322. The contact buttons open the approved
 Entrelaços WhatsApp number with a prefilled message. Set `PUBLIC_CONTACT_URL` to
@@ -33,7 +44,7 @@ override that link with a verified HTTPS contact destination.
 
 Production builds reject missing, invalid, credential-bearing or loopback URLs.
 Demo URLs must differ. No database, payment, Cloudflare or authentication secrets
-belong in this app. Turbo tracks all four public destination variables.
+belong in this app. Turbo tracks every public destination variable.
 
 The static Worker configurations prepare `entrelacos` and `entrelacos-dev`.
 The deployment coordinator must select the verified EntreLaços account explicitly.
@@ -101,6 +112,10 @@ Under reduced motion nothing is pinned or smoothed and no clip starts by itself.
 
 To add a model, add it to `models` in `OneTake.astro`; to add a couple or their
 feedback, edit `src/home/realCouples.ts`. Each one needs its `page-*` clip.
+The third model, Rota do Sim, is the example of the Site Exclusivo plan; its
+`page-exclusive` clip was recorded from a local build with
+`EXCLUSIVE_URL=http://localhost:4325/ python3 scripts/record_product_clips.py page-exclusive`
+(the other `*_URL` variables do the same for the other sites).
 
 ## Tutorial videos
 
@@ -162,6 +177,7 @@ privacidade; quando existir, inclua o link no aviso.
 | Carregar a página | `fbq('track', 'PageView')` | `page_view` (via `gtag('config', id)`) | — |
 | Link para o Botânico | `fbq('track', 'ViewContent', …)` | `gtag('event', 'view_demo', …)` | `Cinema Botânico` |
 | Link para as Cartas ou o mural | `fbq('track', 'ViewContent', …)` | `gtag('event', 'view_demo', …)` | `Cartas do Nosso Sim` |
+| Link para a Rota do Sim | `fbq('track', 'ViewContent', …)` | `gtag('event', 'view_demo', …)` | `Rota do Sim` |
 | Link de contato (WhatsApp) | `fbq('track', 'Contact', …)` | `gtag('event', 'contact_whatsapp', …)` | `cabecalho`, `menu`, `inicio`, `fechamento` ou `duvidas` |
 
 A posição vem do atributo `data-track-position` mais próximo do link. O evento é

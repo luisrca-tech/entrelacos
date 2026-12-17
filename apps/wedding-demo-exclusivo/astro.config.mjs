@@ -25,6 +25,9 @@ Object.assign(
 );
 
 export default defineConfig({
+  // The toolbar would cover the bottom dock of this template.
+  devToolbar: { enabled: false },
+  server: { port: 4325 },
   integrations: [react()],
   vite: {
     define: {

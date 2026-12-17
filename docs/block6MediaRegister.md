@@ -34,9 +34,16 @@ All files are owned by their host app, not `packages/templates/cinema-botanico`.
 | `apps/wedding-demo-botanico/public/marina-caio-attire-palette.webp` | Retained attire illustration | `1440x1440` | 264 KiB | Generated fictional-demo illustration without swatches; retained at the owner's request |
 | `apps/wedding-demo-botanico/public/marina-caio-attire-palette-swatches.webp` | Schedule attire detail | `1440x1440` | 264 KiB | Generated fictional-demo illustration with six circular color swatches; wedding-party palette, not a guest dress code |
 | `apps/wedding-demo-botanico/public/marina-caio-monogram.svg` | Demo favicon/identity mark | `64x64` | Lightweight SVG | Provisional monogram; not final logo or brand approval |
+| `apps/wedding-demo-exclusivo/public/marina-caio-gallery-five.webp` | Rota do Sim cover window | `1448x1086` | 277 KiB | Copy of the approved fictional-demo image |
+| `apps/wedding-demo-exclusivo/public/marina-caio-story-celebration.webp` | Rota do Sim postcard | `1448x1086` | 162 KiB | Copy of the approved fictional-demo image |
+| `apps/wedding-demo-exclusivo/public/marina-caio-gallery-two.webp` | Retained for the Rota do Sim demo | `1448x1086` | 353 KiB | Copy of the approved fictional-demo image |
+| `apps/wedding-demo-exclusivo/public/marina-caio-hero.webp` | Rota do Sim social image | `1536x1024` | 348 KiB | Copy of the approved fictional-demo image |
+| `apps/wedding-demo-exclusivo/public/marina-caio-monogram.svg` | Rota do Sim favicon | `64x64` | Lightweight SVG | Copy of the provisional monogram |
 | `apps/template-fixture/public/fixture-hero.svg` | Technical fixture hero | `1600x1000` | Lightweight SVG | Permanent test fixture; not client/product media |
 
 The optimized WebP delivery set, including the retained attire version, totals approximately 3.3 MiB. The original PNG files are intentionally not duplicated in the repository. The demo supplies exact intrinsic dimensions and meaningful Portuguese alt text from host-owned content.
+
+The Rota do Sim template adds no photograph: its stamps, postmark, route map, departure board and dock icons are drawn in code. Its fonts, Instrument Serif and DM Mono, are self-hosted from Google Fonts under the SIL Open Font License, with the licence files in `packages/templates/rota-do-sim/src/assets`.
 
 ## Hero video behavior
 
