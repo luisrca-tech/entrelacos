@@ -25,20 +25,25 @@ export function useCompactViewport(): boolean {
 }
 
 /**
- * True while any part of the element is on screen. Without
- * IntersectionObserver the element counts as visible.
+ * True once the element has scrolled above the top of the viewport. Without
+ * IntersectionObserver it counts as scrolled past, so controls stay available.
  */
-export function useInView(target: Element | null): boolean {
-  const [inView, setInView] = useState(
+export function useScrolledPast(target: Element | null): boolean {
+  const [past, setPast] = useState(
     () => typeof IntersectionObserver === "undefined",
   );
   useEffect(() => {
-    if (!target || typeof IntersectionObserver === "undefined") return;
+    if (typeof IntersectionObserver === "undefined") return;
+    if (!target) {
+      setPast(false);
+      return;
+    }
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry) setInView(entry.isIntersecting);
+      if (entry)
+        setPast(entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0));
     });
     observer.observe(target);
     return () => observer.disconnect();
   }, [target]);
-  return inView;
+  return past;
 }

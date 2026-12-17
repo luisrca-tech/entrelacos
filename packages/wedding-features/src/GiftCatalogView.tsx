@@ -7,7 +7,7 @@ import { cn, giftPaymentsComingSoonMessage } from "@entrelacos/ui";
 import { type CSSProperties, useId, useState } from "react";
 import { GiftPagingBar } from "./GiftPagingBar";
 import { GiftSearchField } from "./GiftSearchField";
-import { useCompactViewport, useInView } from "./giftCatalogViewport";
+import { useCompactViewport, useScrolledPast } from "./giftCatalogViewport";
 import { SiteDialog, siteDialogCloseClass } from "./SiteDialog";
 
 type Mode = "disabled" | "sandbox" | "live" | "demonstration";
@@ -208,8 +208,8 @@ export function GiftCatalogView({
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const viewportCompact = useCompactViewport();
   const isCompact = compact ?? viewportCompact;
-  const inView = useInView(root);
-  const [searchInput, setSearchInput] = useState<HTMLInputElement | null>(null);
+  const [listStart, setListStart] = useState<HTMLElement | null>(null);
+  const listStarted = useScrolledPast(listStart);
   const [detailId, setDetailId] = useState<string | null>(null);
   if (mode === "disabled" || (gifts.length === 0 && !paging)) return null;
   const firstPosition = paging
@@ -232,10 +232,6 @@ export function GiftCatalogView({
           : "smooth",
       });
   };
-  const focusSearch = () => {
-    root?.scrollIntoView?.({ block: "start" });
-    searchInput?.focus({ preventScroll: true });
-  };
   const actionProps = {
     mode,
     busy,
@@ -250,7 +246,6 @@ export function GiftCatalogView({
     <GiftSearchField
       query={query}
       onSearch={onSearch}
-      inputRef={setSearchInput}
       className={isCompact ? "w-full" : "w-full sm:w-80"}
     />
   ) : null;
@@ -313,111 +308,119 @@ export function GiftCatalogView({
         </div>
       )}
 
-      {isCompact ? (
-        <ul className="m-0 grid min-w-0 list-none gap-2 p-0 pb-24">
-          {gifts.map((gift) => (
-            <li key={gift.id} className="min-w-0">
-              <button
-                type="button"
-                data-gift-row
-                aria-haspopup="dialog"
-                onClick={() => setDetailId(gift.id)}
-                className="grid w-full min-w-0 cursor-pointer grid-cols-[4.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-[1.1rem] border border-template-line bg-[var(--template-paper,#fffdf8)] p-2 pr-3 text-left font-[inherit] text-template-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-template-ink"
-              >
-                <span className="grid size-[4.75rem] place-items-center overflow-hidden rounded-xl bg-[rgba(37,53,43,0.06)]">
-                  {gift.image ? (
-                    <img
-                      src={gift.image.url}
-                      alt=""
-                      loading="lazy"
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <GiftIcon />
-                  )}
-                </span>
-                <span className="grid min-w-0 gap-1">
-                  <span className="line-clamp-2 break-words font-template-serif text-lg leading-tight">
-                    {gift.title}
-                  </span>
-                  <span className="flex items-center gap-2 text-sm font-medium">
-                    {rowPrice(gift, mode)}
-                    {mode !== "demonstration" && paymentGiftId === gift.id && (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="size-2 rounded-full bg-template-olive motion-safe:animate-pulse"
-                        />
-                        <span className="sr-only">Pagamento em andamento</span>
-                      </>
+      <div className="relative min-w-0">
+        <span
+          ref={setListStart}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 size-px"
+        />
+        {isCompact ? (
+          <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
+            {gifts.map((gift) => (
+              <li key={gift.id} className="min-w-0">
+                <button
+                  type="button"
+                  data-gift-row
+                  aria-haspopup="dialog"
+                  onClick={() => setDetailId(gift.id)}
+                  className="grid w-full min-w-0 cursor-pointer grid-cols-[4.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-[1.1rem] border border-template-line bg-[var(--template-paper,#fffdf8)] p-2 pr-3 text-left font-[inherit] text-template-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-template-ink"
+                >
+                  <span className="grid size-[4.75rem] place-items-center overflow-hidden rounded-xl bg-[rgba(37,53,43,0.06)]">
+                    {gift.image ? (
+                      <img
+                        src={gift.image.url}
+                        alt=""
+                        loading="lazy"
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <GiftIcon />
                     )}
                   </span>
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="grid size-8 place-items-center rounded-full border border-template-line text-base"
+                  <span className="grid min-w-0 gap-1">
+                    <span className="line-clamp-2 break-words font-template-serif text-lg leading-tight">
+                      {gift.title}
+                    </span>
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      {rowPrice(gift, mode)}
+                      {mode !== "demonstration" &&
+                        paymentGiftId === gift.id && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="size-2 rounded-full bg-template-olive motion-safe:animate-pulse"
+                            />
+                            <span className="sr-only">
+                              Pagamento em andamento
+                            </span>
+                          </>
+                        )}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="grid size-8 place-items-center rounded-full border border-template-line text-base"
+                  >
+                    ›
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="m-0 grid min-w-0 list-none grid-cols-1 items-stretch gap-6 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {gifts.map((gift, index) => (
+              <li key={gift.id} className="min-w-0" data-template-reveal>
+                <article
+                  data-template-reveal-item
+                  data-template-reveal-kind="card"
+                  style={
+                    {
+                      "--template-card-delay-medium": `${(index % 2) * 180}ms`,
+                      "--template-card-delay-wide": `${(index % 3) * 180}ms`,
+                    } as CSSProperties
+                  }
+                  className="group/gift flex h-full min-w-0 flex-col overflow-hidden rounded-[1.5rem] border border-template-line bg-[var(--template-paper,#fffdf8)] [--template-reveal-delay:0ms] sm:[--template-reveal-delay:var(--template-card-delay-medium)] lg:[--template-reveal-delay:var(--template-card-delay-wide)] transition-[border-color,box-shadow] duration-300 hover:border-template-muted hover:shadow-[0_12px_35px_rgba(37,53,43,0.06)] focus-within:border-template-muted motion-reduce:transition-none"
                 >
-                  ›
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ul className="m-0 grid min-w-0 list-none grid-cols-1 items-stretch gap-6 p-0 pb-28 sm:grid-cols-2 lg:grid-cols-3">
-          {gifts.map((gift, index) => (
-            <li key={gift.id} className="min-w-0" data-template-reveal>
-              <article
-                data-template-reveal-item
-                data-template-reveal-kind="card"
-                style={
-                  {
-                    "--template-card-delay-medium": `${(index % 2) * 180}ms`,
-                    "--template-card-delay-wide": `${(index % 3) * 180}ms`,
-                  } as CSSProperties
-                }
-                className="group/gift flex h-full min-w-0 flex-col overflow-hidden rounded-[1.5rem] border border-template-line bg-[var(--template-paper,#fffdf8)] [--template-reveal-delay:0ms] sm:[--template-reveal-delay:var(--template-card-delay-medium)] lg:[--template-reveal-delay:var(--template-card-delay-wide)] transition-[border-color,box-shadow] duration-300 hover:border-template-muted hover:shadow-[0_12px_35px_rgba(37,53,43,0.06)] focus-within:border-template-muted motion-reduce:transition-none"
-              >
-                {gift.image && (
-                  <img
-                    src={gift.image.url}
-                    alt={giftImageAlt(gift.image.alt, firstPosition + index)}
-                    loading="lazy"
-                    className="aspect-[4/3] w-full object-cover transition-transform duration-700 ease-out group-hover/gift:scale-[1.025] motion-reduce:transform-none motion-reduce:transition-none"
-                  />
-                )}
-                <div className="flex min-w-0 flex-1 flex-col items-start gap-4 p-[clamp(1.25rem,2vw,1.75rem)] [&>button]:mt-auto">
-                  <h3 className="m-0 break-words font-template-serif text-2xl font-normal">
-                    {gift.title}
-                  </h3>
-                  <p className="m-0 break-words leading-relaxed text-template-muted">
-                    {gift.description}
-                  </p>
-                  <PriceBlock gift={gift} mode={mode} />
-                  <GiftAction
-                    gift={gift}
-                    {...actionProps}
-                    describedBy={`${comingSoonId}-${index}`}
-                  />
-                </div>
-              </article>
-            </li>
-          ))}
-        </ul>
-      )}
+                  {gift.image && (
+                    <img
+                      src={gift.image.url}
+                      alt={giftImageAlt(gift.image.alt, firstPosition + index)}
+                      loading="lazy"
+                      className="aspect-[4/3] w-full object-cover transition-transform duration-700 ease-out group-hover/gift:scale-[1.025] motion-reduce:transform-none motion-reduce:transition-none"
+                    />
+                  )}
+                  <div className="flex min-w-0 flex-1 flex-col items-start gap-4 p-[clamp(1.25rem,2vw,1.75rem)] [&>button]:mt-auto">
+                    <h3 className="m-0 break-words font-template-serif text-2xl font-normal">
+                      {gift.title}
+                    </h3>
+                    <p className="m-0 break-words leading-relaxed text-template-muted">
+                      {gift.description}
+                    </p>
+                    <PriceBlock gift={gift} mode={mode} />
+                    <GiftAction
+                      gift={gift}
+                      {...actionProps}
+                      describedBy={`${comingSoonId}-${index}`}
+                    />
+                  </div>
+                </article>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {paging && (
         <GiftPagingBar
           compact={isCompact}
-          visible={inView}
+          visible={listStarted}
           page={paging.page}
           pageSize={giftCatalogLimits.pageSize}
           total={paging.total}
           totalPages={paging.totalPages}
           disabled={paging.loading || paging.error}
-          searchActive={query !== ""}
           onPage={goToPage}
-          onFocusSearch={onSearch ? focusSearch : undefined}
         />
       )}
 
