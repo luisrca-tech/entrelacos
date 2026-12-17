@@ -1,0 +1,454 @@
+/*
+ * One take: a single phone crosses the whole story inside one pinned scene.
+ * The scene rests on a topic, then everything changes in the same passage: the
+ * text, the screen, the paper, the panel sheets. --t is eased and comes from
+ * the scroll (see playhead.ts); nothing has a duration of its own.
+ */
+
+.take {
+  position: relative;
+  height: calc(var(--length) * 1svh + 100svh);
+}
+/* Header links land where each chapter title is on (scroll-padding included). */
+.take-anchor {
+  position: absolute;
+  left: 0;
+  top: calc(var(--at) * var(--length) * 1svh + var(--masthead-height) + 1rem);
+  width: 1px;
+  height: 1px;
+}
+
+.take-view {
+  --phone-h: 86cqh;
+  --phone-w: calc(var(--phone-h) * 540 / 1168);
+  --phone-x: 72cqw;
+  --phone-top: 7cqh;
+  --text-top: 23cqh;
+  position: sticky;
+  top: var(--masthead-height);
+  height: calc(100svh - var(--masthead-height));
+  overflow: clip;
+  container-type: size;
+  background: var(--paper);
+}
+
+/* Papers of the chapters, each one fading over the last with the scroll. */
+.take-paper,
+.take-paper i {
+  position: absolute;
+  inset: 0;
+}
+.take-paper i {
+  opacity: var(--t);
+}
+.paper-sage {
+  background: var(--sage);
+}
+.paper-sand {
+  background: var(--sand);
+}
+.paper-end {
+  background: var(--paper);
+}
+
+/* The one place where text lives; blocks take turns in the same cell. */
+.take-text {
+  position: absolute;
+  z-index: 3;
+  top: var(--text-top);
+  left: var(--inset);
+  display: grid;
+  width: min(
+    56rem,
+    calc(var(--phone-x) - var(--phone-w) / 2 - var(--inset) - 4rem)
+  );
+}
+.take-block {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .take-block {
+    opacity: var(--show, 1);
+    translate: 0 calc(var(--lift, 0) * var(--rise));
+  }
+  .take-block[data-state="off"] {
+    visibility: hidden;
+  }
+}
+.take h1 {
+  margin: 0 0 1.6rem;
+  font-size: clamp(3.4rem, 6.4vw, 7.4rem);
+  line-height: 0.96;
+  letter-spacing: -0.065em;
+}
+.take h2 {
+  font-size: clamp(2.8rem, 5.3vw, 6.2rem);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+}
+.take h1 em,
+.take h2 em {
+  color: var(--wine);
+}
+.take-model h3 {
+  font-size: clamp(2.6rem, 4.4vw, 5.2rem);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+}
+.take-couple h3 {
+  margin-top: 2rem;
+  font-size: clamp(1.6rem, 2.3vw, 2.4rem);
+  letter-spacing: -0.035em;
+}
+.take-lede {
+  max-width: 30rem;
+  margin: 1.4rem 0 1.6rem;
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+.take-lede strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.take-hero .take-lede {
+  max-width: 24rem;
+}
+.take-note {
+  max-width: 27rem;
+  margin-top: 1.2rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+/* The fee note sits with the gifts title on wide screens and with the payout
+   question on phones, where the title has no room for it. */
+.take-narrow {
+  display: none;
+}
+.take .ask {
+  max-width: 40rem;
+  font-size: clamp(2.5rem, 5vw, 4.6rem);
+}
+.take .ask-who {
+  margin-top: 0.8rem;
+  font-size: 1.15rem;
+}
+.take .answer {
+  max-width: 30rem;
+  margin-top: 1.3rem;
+  font-size: 1.05rem;
+}
+
+/* The phone, its rings and its screens. */
+.take-rig {
+  position: absolute;
+  z-index: 1;
+  top: var(--phone-top);
+  left: calc(var(--phone-x) - var(--phone-w) / 2);
+  width: var(--phone-w);
+  height: var(--phone-h);
+}
+.take-phone {
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+.take-screen,
+.take-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+/* The next screen dissolves over the last one. */
+.take-screen {
+  opacity: var(--t, 0);
+}
+.take-screen[data-first] {
+  opacity: 1;
+}
+
+/* Two gold rings around the phone: each passes behind it on one arc and in
+   front of it on the other, so the device sits interlaced in them. */
+.take-rings {
+  position: absolute;
+  inset: 0;
+  perspective: 1100px;
+  pointer-events: none;
+}
+.take-rings-back {
+  z-index: 0;
+}
+.take-rings-front {
+  z-index: 2;
+}
+.take-rings svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.take-ring-defs {
+  visibility: hidden;
+}
+/* Opening: one band slides up and off the phone, the other down. */
+.take-ring-a {
+  translate: 0 calc(var(--t) * -110cqh - var(--lift, 0%));
+}
+.take-ring-b {
+  translate: 0 calc(var(--t) * 110cqh - var(--lift, 0%));
+}
+.take-ring-shadow {
+  fill: rgb(48 30 15 / 34%);
+}
+
+/* Sheets of the couple's panel come out from behind the phone. --away is 1
+   behind the phone and 0 at rest; in and out are two spans of the scroll. */
+.take-sheet {
+  --in: var(--t);
+  --gap: 5cqh;
+  /* As wide as allowed, unless that makes it taller than its cap. */
+  --sheet-w: min(var(--sheet-max), var(--sheet-cap) * var(--crop));
+  position: absolute;
+  z-index: 0;
+  bottom: var(--gap);
+  left: var(--inset);
+  width: var(--sheet-w);
+}
+.take-sheet .sheet {
+  --sheet-h: calc(var(--sheet-w) / var(--crop));
+  --away: calc(1 - var(--in) + var(--t));
+  /* From its place to the centre of the phone. */
+  --dx: calc(var(--phone-x) - var(--inset) - var(--sheet-w) / 2);
+  --dy: calc(
+    var(--phone-top) +
+    var(--phone-h) /
+    2 -
+    100cqh +
+    var(--gap) +
+    var(--sheet-h) /
+    2
+  );
+  translate: calc(var(--away) * var(--dx)) calc(var(--away) * var(--dy));
+  scale: calc(1 - var(--away) * 0.66);
+}
+.take-sheet .loop {
+  /* Explicit sizes win over the clip's inline aspect ratio: a crop. */
+  width: 100%;
+  height: var(--sheet-h);
+}
+.take-sheet video {
+  object-position: left top;
+}
+/* Keep the pause button off the totals at the bottom of the crop. */
+.take-sheet .loop-toggle {
+  top: 0.5rem;
+  bottom: auto;
+}
+/* Ratios are stored as calc() so they divide as one number once substituted. */
+.take-sheet-count {
+  --sheet-max: 50cqw;
+  --sheet-cap: 32cqh;
+  --crop: calc(1276 / 470);
+}
+.take-sheet-payout {
+  --sheet-max: 46cqw;
+  --sheet-cap: 34cqh;
+  --crop: calc(906 / 400);
+}
+/* Short screens: the text place moves up so the sheets still fit below it. */
+@media (max-height: 800px) and (min-width: 761px) {
+  .take-view {
+    --text-top: 18cqh;
+  }
+}
+.take-sheet-payout video {
+  object-position: center top;
+}
+
+@media (max-width: 760px) {
+  .take-view {
+    --phone-h: min(67cqh, 100cqh - 15rem);
+    --phone-x: 50cqw;
+    --phone-top: calc(100cqh - var(--phone-h) - 2cqh);
+    --text-top: 1.1rem;
+  }
+  .take-text {
+    right: var(--inset);
+    width: auto;
+  }
+  .take h1 {
+    margin-bottom: 1rem;
+    font-size: clamp(2.6rem, 12.5vw, 3.6rem);
+  }
+  .take h2 {
+    font-size: clamp(2.1rem, 9.5vw, 2.9rem);
+  }
+  .take-model h3 {
+    font-size: clamp(2rem, 9vw, 2.6rem);
+  }
+  .take-couple h3 {
+    margin-top: 0.6rem;
+  }
+  .take-wide {
+    display: none;
+  }
+  .take-narrow {
+    display: block;
+  }
+  .take-couple h2 {
+    font-size: clamp(1.7rem, 7.6vw, 2.3rem);
+  }
+  .take-couple h3 {
+    font-size: 1.45rem;
+  }
+  .take-couple-note {
+    display: none;
+  }
+  .take-lede {
+    margin: 0.8rem 0 1rem;
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+  .take-couple .take-lede {
+    margin: 0.5rem 0 0.6rem;
+  }
+  .take-hero .take-lede {
+    font-size: 0.86rem;
+  }
+  .take .ask {
+    font-size: clamp(1.45rem, 6.6vw, 1.9rem);
+  }
+  .take .ask-who {
+    margin-top: 0.35rem;
+    font-size: 0.95rem;
+  }
+  .take .answer {
+    margin-top: 0.6rem;
+    font-size: 0.88rem;
+    line-height: 1.55;
+  }
+  .take-note {
+    margin-top: 0.7rem;
+    font-size: 0.75rem;
+  }
+  .take .hero-offer {
+    margin: 0 0 1rem;
+    text-wrap: balance;
+  }
+  .take .hero-actions {
+    gap: 0.5rem;
+  }
+  /* Only the top of the phone is in the first view: the bands sit higher. */
+  .take-rings svg {
+    --lift: var(--ring-lift);
+  }
+  /* Both leave by the bottom edge, at two speeds, clear of the text above. */
+  .take-ring-a {
+    translate: 0 calc(var(--t) * 70cqh - var(--lift, 0%));
+  }
+  .take-ring-b {
+    translate: 0 calc(var(--t) * 115cqh - var(--lift, 0%));
+  }
+  /* The phone rises from the bottom edge into its place. */
+  .take-rig {
+    translate: 0 calc((1 - var(--t)) * 11.75rem);
+  }
+  /* On phones the sheets slide up over the lower part of the screen. */
+  .take-sheet {
+    --gap: 2cqh;
+    z-index: 2;
+    left: 4cqw;
+    --sheet-max: 92cqw;
+    --sheet-cap: 100cqh;
+  }
+  .take-sheet .sheet {
+    translate: 0 calc(var(--away) * (100% + 4cqh));
+    scale: none;
+  }
+  .take-sheet-count {
+    --crop: calc(760 / 470);
+  }
+}
+
+/* Reduced motion: nothing is pinned; the texts are read one after another
+   next to the phone at rest. */
+@media (prefers-reduced-motion: reduce) {
+  .take {
+    height: auto;
+  }
+  .take-anchor {
+    position: static;
+    display: block;
+  }
+  .take-view {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4rem 3rem;
+    height: auto;
+    padding: 3rem var(--inset) 5rem;
+    container-type: normal;
+  }
+  .take-text,
+  .take-rig,
+  .take-sheet {
+    position: relative;
+    inset: auto;
+    width: auto;
+  }
+  .take-text {
+    grid-column: 1;
+    gap: 3.5rem;
+  }
+  .take-block {
+    grid-area: auto;
+  }
+  .take-rig {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    align-self: start;
+    position: sticky;
+    top: calc(var(--masthead-height) + 2rem);
+    width: min(20rem, 60vw);
+    height: auto;
+    aspect-ratio: 540 / 1168;
+    translate: none;
+  }
+  .take-screen:not([data-first]) {
+    display: none;
+  }
+  .take-ring-a,
+  .take-ring-b {
+    translate: 0 calc(var(--lift, 0%) * -1);
+  }
+  .take-sheet .sheet {
+    translate: none;
+    scale: none;
+  }
+  .take-sheet .loop {
+    height: auto;
+    aspect-ratio: var(--crop);
+  }
+  .take-paper {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 760px) {
+  .take-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .take-rig {
+    grid-column: 1;
+    grid-row: auto;
+    order: 1;
+    position: relative;
+    top: auto;
+  }
+  .take-sheet {
+    order: 2;
+  }
+}

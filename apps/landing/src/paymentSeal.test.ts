@@ -13,14 +13,18 @@ describe("landing payment seal", () => {
     expect(seal).not.toMatch(/<img|asaas/i);
   });
 
-  it("appears next to the gift copy and the payments FAQ", () => {
-    expect(read("./pages/index.astro")).toContain("<PaymentSeal />");
+  it("appears on the home page and next to the payments FAQ", () => {
+    expect(read("./components/home/OfferSections.astro")).toContain(
+      "<PaymentSeal />",
+    );
     expect(read("./pages/duvidas.astro")).toContain("<PaymentSeal />");
   });
 
   it("leaves no mention of the previous provider in landing sources", () => {
     for (const file of [
       "./pages/index.astro",
+      "./home/content.ts",
+      "./components/home/OneTake.astro",
       "./pages/duvidas.astro",
       "./faqContent.ts",
       "./components/PricingExample.astro",
@@ -31,16 +35,21 @@ describe("landing payment seal", () => {
 });
 
 describe("landing gift payment copy", () => {
-  const page = read("./pages/index.astro");
+  const page = [
+    "./components/home/OneTake.astro",
+    "./components/home/OfferSections.astro",
+    "./home/content.ts",
+  ]
+    .map(read)
+    .join("\n");
 
   it("promises only what the product offers: Pix and card up to the configured installments", () => {
     expect(page).toContain("GIFT_PLATFORM_TARIFFS.maxInstallments");
     expect(page).not.toMatch(/em até \d+x/);
-    expect(page).toContain("conforme o valor do presente");
   });
 
   it("describes installments without calling them à vista", () => {
     expect(page).not.toContain("parcelas à vista");
-    expect(page).toContain("o valor de cada parcela antes de confirmar");
+    expect(page).toContain("O total aparece antes de pagar");
   });
 });

@@ -10,11 +10,19 @@ import {
   SITE_PLANS,
   siteDeliveryLabel,
   siteOnlineLabel,
+  supportLabel,
 } from "./landingOffer";
 
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
-const home = read("./pages/index.astro");
+const home = [
+  "./pages/index.astro",
+  "./components/home/OneTake.astro",
+  "./components/home/OfferSections.astro",
+  "./home/content.ts",
+]
+  .map(read)
+  .join("\n");
 const footer = read("./components/PublicFooter.astro");
 const consent = read("./components/LandingTracking.astro");
 const faqText = faqTopics
@@ -43,7 +51,7 @@ describe("site plans", () => {
   it("keeps the agreed prices, installments and delivery window", () => {
     expect(SITE_PLANS.model.priceCents).toBe(30000);
     expect(SITE_PLANS.model.maxInstallments).toBe(3);
-    expect(SITE_PLANS.exclusive.fromCents).toBe(50000);
+    expect(SITE_PLANS.exclusive.upToCents).toBe(50000);
     expect(siteDeliveryLabel).toBe("até 15 dias");
     expect(SITE_PLANS.model.onlineMonthsAfterWedding).toBe(3);
     expect(siteOnlineLabel).toBe("até 3 meses depois do casamento");
@@ -61,11 +69,9 @@ describe("site plans", () => {
     expect(home).toMatch(/Site Exclusivo/);
     expect(home).not.toMatch(/Como preparamos/);
     // Review happens inside the delivery window, not as a separate step.
-    expect(home).toMatch(/\["Montagem e aprovação"/);
-    expect(home).not.toMatch(/\["Revisão"/);
-    expect(home).toMatch(
-      /O prazo começa a contar quando recebemos todo o material/,
-    );
+    expect(home).toContain('"Montagem e aprovação"');
+    expect(home).not.toContain('"Revisão"');
+    expect(home).toMatch(/contados do dia em que recebemos todo o material/);
   });
 
   it("states how long the site stays online instead of an open contract", () => {
@@ -74,6 +80,14 @@ describe("site plans", () => {
     expect(faqText).not.toMatch(/até o fim do contrato/);
     expect(faqText).toMatch(/até 3 meses depois do casamento/);
     expect(faqText).toMatch(/CSV|PDF/);
+    expect(faqText).toMatch(/combinar antes: ele continua no ar/);
+  });
+
+  it("promises the same WhatsApp answer time everywhere", () => {
+    expect(supportLabel).toBe("até 8 horas, todos os dias");
+    expect(faqText).toContain(supportLabel);
+    expect(home).toContain("supportLabel");
+    expect(home).not.toMatch(/24 horas/);
   });
 
   it("states that the couple receives the whole gift on the home page", () => {

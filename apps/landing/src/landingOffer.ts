@@ -13,17 +13,24 @@ export const SITE_PLANS = {
      * day the couple has sent all the content.
      */
     deliveryDays: 15,
-    /** The site goes offline and its data is deleted after this period. */
+    /**
+     * The site goes offline and its data is deleted after this period, unless
+     * the couple agrees beforehand to keep it or something is still pending.
+     */
     onlineMonthsAfterWedding: 3,
   },
-  /** Structure changed for the couple; price and schedule agreed beforehand. */
-  exclusive: { fromCents: 50000 },
+  /** Structure changed for the couple; costs at most this, agreed beforehand. */
+  exclusive: { upToCents: 50000 },
 } as const;
 
 export const siteDeliveryLabel = `até ${SITE_PLANS.model.deliveryDays} dias`;
 /** The Exclusive plan starts from the same window; heavy customization can extend it. */
 export const exclusiveDeliveryLabel = `${SITE_PLANS.model.deliveryDays} dias, ajustável conforme a personalização`;
 export const siteOnlineLabel = `até ${SITE_PLANS.model.onlineMonthsAfterWedding} meses depois do casamento`;
+
+/** Longest wait for an answer on WhatsApp, any day of the week. */
+export const SUPPORT_HOURS = 8;
+export const supportLabel = `até ${SUPPORT_HOURS} horas, todos os dias`;
 
 /** Legal holder of the service until Entrelaços has its own company. */
 export const BUSINESS_IDENTITY = {
