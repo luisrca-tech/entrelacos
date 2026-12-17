@@ -481,7 +481,12 @@ html[data-wedding-theme="route"] :focus-visible {
   border-top: 1px solid rgba(243, 231, 204, 0.2);
 }
 
+.route-board-rows {
+  margin: 0;
+}
+
 .route-board-caption {
+  margin: 0;
   display: flex;
   justify-content: space-between;
   gap: 1rem;

@@ -18,8 +18,9 @@ const [primary, secondary] = content.actions;
         <span>{content.names[0]}</span>
         <span><em>&amp;</em>{content.names[1]}</span>
       </h1>
-      <dl class="route-board" aria-label={content.boardLabel} data-route-intro style="--i: 2">
-        <div class="route-board-caption route-mono" aria-hidden="true"><span>{content.boardLabel}</span><span>●</span></div>
+      <div class="route-board" data-route-intro style="--i: 2">
+        <p class="route-board-caption route-mono" aria-hidden="true"><span>{content.boardLabel}</span><span>●</span></p>
+        <dl class="route-board-rows" aria-label={content.boardLabel}>
         {content.board.map((row) => (
           <div class="route-board-row">
             <dt class="route-mono">{row.label}</dt>
@@ -33,7 +34,8 @@ const [primary, secondary] = content.actions;
             </dd>
           </div>
         ))}
-      </dl>
+        </dl>
+      </div>
       <div class="route-cover-foot" data-route-intro style="--i: 3">
         {countdown && <p class="route-countdown route-mono" data-route-countdown data-date={content.date} data-zone={content.timeZone}>{countdown}</p>}
         <a class="route-button route-button--sun" href={primary.href}>{primary.label}</a>
