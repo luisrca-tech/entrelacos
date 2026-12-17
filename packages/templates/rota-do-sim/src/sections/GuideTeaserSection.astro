@@ -1,0 +1,23 @@
+---
+import type { GuideTeaserContent } from "../content";
+
+interface Props {
+  content: GuideTeaserContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <div class="route-teaser" data-route-reveal>
+    <div>
+      <p class="route-eyebrow">{content.eyebrow}</p>
+      <h2 class="route-title" id={`${content.id}-title`} set:html={content.title} />
+      <p class="route-lede">{content.description}</p>
+    </div>
+    <ul class="route-facts">
+      {content.facts.map((fact) => (
+        <li><a href={fact.href}><span class="route-mono">{fact.label}</span><strong>{fact.value}</strong></a></li>
+      ))}
+    </ul>
+    <a class="route-button route-button--sun" href={content.link.href}>{content.link.label} <span aria-hidden="true">→</span></a>
+  </div>
+</section>

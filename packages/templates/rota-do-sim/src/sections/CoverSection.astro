@@ -1,0 +1,61 @@
+---
+import { type CoverContent, validateCoverContent } from "../content";
+import { countdownLabel, daysUntil } from "../runtime/countdown";
+
+interface Props {
+  content: CoverContent;
+}
+const { content } = Astro.props;
+validateCoverContent(content);
+const countdown = countdownLabel(daysUntil(new Date(), content.date, content.timeZone));
+const [primary, secondary] = content.actions;
+---
+<section id={content.id} class="route-cover" aria-labelledby={`${content.id}-title`} data-route-dark-top>
+  <div class="route-cover-grid">
+    <div>
+      <p class="route-eyebrow" data-route-intro style="--i: 0">{content.eyebrow}</p>
+      <h1 class="route-names" id={`${content.id}-title`} data-route-intro style="--i: 1">
+        <span>{content.names[0]}</span>
+        <span><em>&amp;</em>{content.names[1]}</span>
+      </h1>
+      <dl class="route-board" aria-label={content.boardLabel} data-route-intro style="--i: 2">
+        <div class="route-board-caption route-mono" aria-hidden="true"><span>{content.boardLabel}</span><span>●</span></div>
+        {content.board.map((row) => (
+          <div class="route-board-row">
+            <dt class="route-mono">{row.label}</dt>
+            <dd>
+              <span class="sr-only">{row.value}</span>
+              <span class="route-flaps" data-route-flaps aria-hidden="true">
+                {Array.from(row.value).map((character) => (
+                  <i class="route-flap" data-flap data-blank={character === " " ? "" : undefined}>{character}</i>
+                ))}
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div class="route-cover-foot" data-route-intro style="--i: 3">
+        {countdown && <p class="route-countdown route-mono" data-route-countdown data-date={content.date} data-zone={content.timeZone}>{countdown}</p>}
+        <a class="route-button route-button--sun" href={primary.href}>{primary.label}</a>
+        {secondary && <a class="route-button route-button--ghost" href={secondary.href}>{secondary.label}</a>}
+      </div>
+    </div>
+    <figure class="route-window" data-route-intro style="--i: 1">
+      <div class="route-window-glass">
+        <span class="route-window-shade" aria-hidden="true"></span>
+        <img src={content.photo.src} alt={content.photo.alt} width={content.photo.width} height={content.photo.height} fetchpriority="high" />
+      </div>
+    </figure>
+  </div>
+</section>
+
+<style is:global>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>

@@ -1,0 +1,45 @@
+---
+import type { GuideCoverContent } from "../content";
+import { describeDifference, formatClock, zoneDifferenceMinutes } from "../runtime/timeZones";
+
+interface Props {
+  content: GuideCoverContent;
+}
+const { content } = Astro.props;
+const { clock, route } = content;
+const reference = new Date(clock.referenceInstant);
+// Ocean crossing, then the short hop from the airport to the wedding town.
+const path = "M40 190 C 180 40, 420 30, 520 120 S 600 150, 610 170";
+---
+<section id={content.id} class="route-guide-cover" aria-labelledby={`${content.id}-title`}>
+  <div class="route-guide-cover-inner">
+    <div>
+      <p class="route-eyebrow" data-route-reveal>{content.eyebrow}</p>
+      <h1 class="route-title" id={`${content.id}-title`} data-route-reveal style="--i: 1" set:html={content.title} />
+      <p class="route-lede" data-route-reveal style="--i: 2">{content.description}</p>
+      <ul class="route-index" aria-label="Neste guia" data-route-reveal>
+        {content.index.map((link) => <li><a href={link.href}>{link.label}</a></li>)}
+      </ul>
+    </div>
+    <div class="route-guide-aside">
+      <svg class="route-route" viewBox="0 0 660 230" role="img" aria-label={`Rota de ${route.fromLabel} até ${route.toLabel} e ${route.end}`} data-route-trace style={`--route-path: path("${path}")`}>
+        <path class="route-route-path" d={path} />
+        <path class="route-route-trace" d={path} pathLength="1" />
+        <g class="route-route-plane"><path d="M-10 0 10 0 M2 -7 6 0 2 7 M-8 -3 -6 0 -8 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></g>
+        <circle cx="40" cy="190" r="5" fill="currentColor" />
+        <circle cx="520" cy="120" r="5" fill="currentColor" />
+        <circle cx="610" cy="170" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+        <text class="route-route-code" x="40" y="160" text-anchor="middle">{route.from}</text>
+        <text x="40" y="215" text-anchor="middle">{route.fromLabel}</text>
+        <text class="route-route-code" x="520" y="90" text-anchor="middle">{route.to}</text>
+        <text x="520" y="148" text-anchor="middle">{route.toLabel}</text>
+        <text x="610" y="200" text-anchor="middle">{route.end}</text>
+      </svg>
+      <div class="route-clocks" data-route-clocks data-home={clock.homeZone} data-destination={clock.destinationZone} aria-live="off">
+        <div class="route-clock"><span class="route-mono">{clock.homeLabel}</span><strong data-zone={clock.homeZone}>{formatClock(reference, clock.homeZone)}</strong></div>
+        <div class="route-clock"><span class="route-mono">{clock.destinationLabel}</span><strong data-zone={clock.destinationZone}>{formatClock(reference, clock.destinationZone)}</strong></div>
+        <p class="route-clock-difference route-mono">{clock.differenceLabel}: <span data-difference>{describeDifference(zoneDifferenceMinutes(reference, clock.homeZone, clock.destinationZone))}</span></p>
+      </div>
+    </div>
+  </div>
+</section>

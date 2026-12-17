@@ -1,0 +1,33 @@
+---
+import type { ArrivalContent } from "../content";
+import SectionHead from "./SectionHead.astro";
+
+interface Props {
+  content: ArrivalContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <SectionHead id={content.id} eyebrow={content.eyebrow} title={content.title} description={content.description} split />
+  <article class="route-ticket" data-route-reveal aria-label={content.airport.name}>
+    <div class="route-ticket-code">
+      <span class="route-mono">Aeroporto</span>
+      <strong>{content.airport.code}</strong>
+      <span>{content.airport.name}</span>
+    </div>
+    <dl>
+      {content.airport.facts.map((fact) => <div><dt class="route-mono">{fact.label}</dt><dd>{fact.value}</dd></div>)}
+    </dl>
+  </article>
+  <ul class="route-options">
+    {content.options.map((option, index) => (
+      <li class="route-option" data-route-reveal style={`--i: ${index}`}>
+        <span class="route-duration route-mono">{option.duration}</span>
+        <h3>{option.title}</h3>
+        <p>{option.body}</p>
+        {option.steps && <ol>{option.steps.map((step) => <li>{step}</li>)}</ol>}
+      </li>
+    ))}
+  </ul>
+  {content.note && <p class="route-footnote">{content.note}</p>}
+</section>

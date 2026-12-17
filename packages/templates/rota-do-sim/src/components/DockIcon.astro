@@ -1,0 +1,22 @@
+---
+import type { DockIcon } from "../content";
+
+interface Props {
+  name: DockIcon;
+}
+// 24px line icons drawn for this template.
+const paths: Record<DockIcon, string> = {
+  letter: "M3 6h18v12H3z M3 6l9 7 9-7",
+  calendar: "M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5",
+  map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z M9 4v14 M15 6v14",
+  plane: "M2 13l20-7-6 14-3-6-6-1z M13 14l3-4",
+  bed: "M3 18V7 M3 14h18v4 M21 14v-3a3 3 0 0 0-3-3h-7v6 M6.5 11.5h.01",
+  passport: "M6 3h12v18H6z M12 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z M9 17h6",
+  sun: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M12 1v3 M12 20v3 M1 12h3 M20 12h3 M4.2 4.2l2.1 2.1 M17.7 17.7l2.1 2.1 M4.2 19.8l2.1-2.1 M17.7 6.3l2.1-2.1",
+  bag: "M5 8h14v13H5z M9 8V5a3 3 0 0 1 6 0v3",
+  gift: "M3 9h18v4H3z M5 13h14v8H5z M12 9v12 M12 9S10 4 7.5 5.5 9 9 12 9zm0 0s2-5 4.5-3.5S15 9 12 9z",
+  chat: "M4 5h16v11H9l-5 4z",
+  check: "M4 12l5 5L20 6",
+};
+---
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={paths[Astro.props.name]} /></svg>

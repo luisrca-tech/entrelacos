@@ -148,6 +148,30 @@
         "wrangler": "4.130.0",
       },
     },
+    "apps/wedding-demo-exclusivo": {
+      "name": "@entrelacos/wedding-demo-exclusivo",
+      "version": "0.0.0",
+      "dependencies": {
+        "@astrojs/react": "6.0.5",
+        "@entrelacos/contracts": "workspace:*",
+        "@entrelacos/template-rota-do-sim": "workspace:*",
+        "@entrelacos/ui": "workspace:*",
+        "@entrelacos/wedding-features": "workspace:*",
+        "astro": "7.3.2",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+      },
+      "devDependencies": {
+        "@astrojs/check": "0.9.10",
+        "@tailwindcss/vite": "4.3.3",
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0",
+        "tailwindcss": "4.3.3",
+        "typescript": "5.9.3",
+        "vite": "8.2.2",
+        "wrangler": "4.130.0",
+      },
+    },
     "apps/weddings/luis-e-isabelly": {
       "name": "@entrelacos/wedding-luis-e-isabelly",
       "version": "0.0.0",
@@ -216,6 +240,18 @@
       "dependencies": {
         "@entrelacos/ui": "workspace:*",
         "lenis": "1.3.26",
+      },
+      "peerDependencies": {
+        "astro": "7.3.2",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+      },
+    },
+    "packages/templates/rota-do-sim": {
+      "name": "@entrelacos/template-rota-do-sim",
+      "version": "0.0.0",
+      "dependencies": {
+        "@entrelacos/ui": "workspace:*",
       },
       "peerDependencies": {
         "astro": "7.3.2",
@@ -531,11 +567,15 @@
 
     "@entrelacos/template-fixture": ["@entrelacos/template-fixture@workspace:apps/template-fixture"],
 
+    "@entrelacos/template-rota-do-sim": ["@entrelacos/template-rota-do-sim@workspace:packages/templates/rota-do-sim"],
+
     "@entrelacos/ui": ["@entrelacos/ui@workspace:packages/ui"],
 
     "@entrelacos/wedding-demo-botanico": ["@entrelacos/wedding-demo-botanico@workspace:apps/wedding-demo-botanico"],
 
     "@entrelacos/wedding-demo-cartas": ["@entrelacos/wedding-demo-cartas@workspace:apps/wedding-demo-cartas"],
+
+    "@entrelacos/wedding-demo-exclusivo": ["@entrelacos/wedding-demo-exclusivo@workspace:apps/wedding-demo-exclusivo"],
 
     "@entrelacos/wedding-features": ["@entrelacos/wedding-features@workspace:packages/wedding-features"],
 

@@ -1,0 +1,26 @@
+---
+import type { EssentialsContent } from "../content";
+import SectionHead from "./SectionHead.astro";
+
+interface Props {
+  content: EssentialsContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <SectionHead id={content.id} eyebrow={content.eyebrow} title={content.title} />
+  <ul class="route-tiles">
+    {content.tiles.map((tile, index) => (
+      <li class="route-tile" data-route-reveal style={`--i: ${index % 3}`}>
+        <span class="route-mono">{tile.label}</span>
+        <strong>{tile.value}</strong>
+        <p>{tile.detail}</p>
+      </li>
+    ))}
+  </ul>
+  <div class="route-tag" data-route-reveal>
+    <h3>{content.packing.title}</h3>
+    <ul>{content.packing.items.map((item) => <li>{item}</li>)}</ul>
+  </div>
+  {content.footnote && <p class="route-footnote">{content.footnote}</p>}
+</section>

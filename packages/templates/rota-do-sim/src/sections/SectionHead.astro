@@ -1,0 +1,17 @@
+---
+interface Props {
+  id: string;
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  split?: boolean;
+}
+const { id, eyebrow, title, description, split = false } = Astro.props;
+---
+<header class:list={["route-section-head", split && "route-section-head--split"]} data-route-reveal>
+  <div>
+    {eyebrow && <p class="route-eyebrow">{eyebrow}</p>}
+    <h2 class="route-title" id={`${id}-title`} set:html={title} />
+  </div>
+  {description && <p class="route-lede">{description}</p>}
+</header>

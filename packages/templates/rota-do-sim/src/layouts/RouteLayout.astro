@@ -1,0 +1,93 @@
+---
+import Toaster from "../components/TemplateToaster";
+import DockIcon from "../components/DockIcon.astro";
+import { type RouteLayoutProps, validateRouteLayoutProps } from "../content";
+
+interface Props extends RouteLayoutProps {}
+
+validateRouteLayoutProps(Astro.props);
+const { locale, site, seo, pages, currentPage, dock, dockLabel = "Atalhos desta página", footer } = Astro.props;
+const code = site.name
+  .split(/\s*&\s*/)
+  .map((name) => name.trim().charAt(0).toUpperCase())
+  .join("·");
+---
+
+<!doctype html>
+<html lang={locale} data-wedding-theme="route">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, viewport-fit=cover" />
+    <meta name="description" content={seo.description} />
+    <meta name="robots" content={seo.robots} />
+    <meta name="theme-color" content="#0f1b31" />
+    <link rel="canonical" href={seo.canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={seo.title} />
+    <meta property="og:description" content={seo.description} />
+    <meta property="og:url" content={seo.canonical} />
+    <meta property="og:image" content={seo.socialImage.url} />
+    <meta property="og:image:alt" content={seo.socialImage.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={seo.title} />
+    <meta name="twitter:description" content={seo.description} />
+    <meta name="twitter:image" content={seo.socialImage.url} />
+    <meta name="twitter:image:alt" content={seo.socialImage.alt} />
+    <script is:inline>
+      // Entrances wait for the page script; if it never runs, content shows anyway.
+      document.documentElement.dataset.routeJs = "";
+      setTimeout(function () {
+        if (!("routeReady" in document.documentElement.dataset)) delete document.documentElement.dataset.routeJs;
+      }, 4000);
+    </script>
+    <title>{seo.title}</title>
+    <slot name="head" />
+  </head>
+  <body class="route-body">
+    <header class="route-topbar" data-route-topbar data-tone="paper">
+      <a class="route-brand" href={site.href}>{site.name}<span class="route-brand-code" aria-hidden="true">{code}</span></a>
+      <nav class="route-pages" aria-label="Páginas do site">
+        {pages.map((page) => (
+          <a href={page.href} aria-current={page.href === currentPage ? "page" : undefined}><span>{page.label}</span></a>
+        ))}
+      </nav>
+      <slot name="admin-access" />
+    </header>
+    <main class="route-main" id="conteudo">
+      <slot />
+    </main>
+    {footer && (
+      <footer class="route-footer">
+        <div class="route-footer-inner">
+          <div>
+            <p class="route-mono">{footer.dateLabel} · {footer.placeLabel}</p>
+            <strong>{footer.names}</strong>
+          </div>
+          <nav aria-label={`${site.name}: rodapé`}>
+            {footer.links.map((link) => <a href={link.href}>{link.label}</a>)}
+          </nav>
+        </div>
+        <div class="route-footer-inner">
+          <small>{footer.copyright}</small>
+          <small><slot name="footer-attribution">{footer.attribution}</slot></small>
+        </div>
+      </footer>
+    )}
+    {dock.length > 0 && (
+      <nav class="route-dock" aria-label={dockLabel} data-route-dock>
+        <ul class="route-dock-list">
+          {dock.map((link) => (
+            <li><a href={link.href} data-emphasis={link.emphasis ? "" : undefined}><DockIcon name={link.icon} /><span>{link.label}</span></a></li>
+          ))}
+        </ul>
+      </nav>
+    )}
+    <Toaster client:load />
+  </body>
+</html>
+
+<script>
+  import { setupRoute } from "../runtime/client";
+
+  setupRoute();
+</script>

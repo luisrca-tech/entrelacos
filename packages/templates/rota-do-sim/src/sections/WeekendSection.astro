@@ -1,0 +1,58 @@
+---
+import { type WeekendContent, validateWeekendContent } from "../content";
+import SectionHead from "./SectionHead.astro";
+
+interface Props {
+  content: WeekendContent;
+}
+const { content } = Astro.props;
+validateWeekendContent(content);
+const calendarId = `${content.id}-calendar-data`;
+const calendar = {
+  calendarName: content.calendar.calendarName,
+  uidDomain: content.calendar.uidDomain,
+  timeZone: content.timeZone,
+  fileName: content.calendar.fileName,
+  events: content.days.flatMap((day) =>
+    day.events.map((event) => ({
+      id: event.id,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      location: event.place,
+      description: [event.body, event.dress && `Traje: ${event.dress}`].filter(Boolean).join("\n"),
+    })),
+  ),
+};
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <SectionHead id={content.id} eyebrow={content.eyebrow} title={content.title} description={content.description} split />
+  <ol class="route-passes">
+    {content.days.map((day, index) => (
+      <li class="route-pass" data-route-reveal style={`--i: ${index}`}>
+        <div class="route-pass-stub">
+          <span class="route-mono">{day.weekday}</span>
+          <span class="route-pass-day">{day.dateLabel}</span>
+        </div>
+        <div class="route-pass-body">
+          <h3>{day.title}</h3>
+          <ol class="route-events">
+            {day.events.map((event) => (
+              <li class="route-event">
+                <time datetime={event.start}>{event.time}</time>
+                <h4>{event.title}</h4>
+                <div class="route-event-meta route-mono"><span>{event.place}</span>{event.dress && <span>Traje · {event.dress}</span>}</div>
+                {event.body && <p>{event.body}</p>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </li>
+    ))}
+  </ol>
+  <div class="route-calendar" data-route-reveal>
+    <button class="route-button" type="button" data-route-calendar={calendarId} hidden>{content.calendar.label}</button>
+    {content.calendar.note && <p>{content.calendar.note}</p>}
+  </div>
+  <script type="application/json" id={calendarId} set:html={JSON.stringify(calendar)} />
+</section>

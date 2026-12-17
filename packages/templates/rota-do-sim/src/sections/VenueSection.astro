@@ -1,0 +1,24 @@
+---
+import type { VenueContent } from "../content";
+import SectionHead from "./SectionHead.astro";
+
+interface Props {
+  content: VenueContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <SectionHead id={content.id} eyebrow={content.eyebrow} title={content.title} />
+  <div class="route-venue">
+    <div class="route-venue-card" data-route-reveal>
+      <p class="route-mono">{content.area}</p>
+      <h3>{content.name}</h3>
+      <p>{content.body}</p>
+      {content.note && <p class="route-note">{content.note}</p>}
+      <a class="route-button route-button--ghost" href={content.directions.href} target="_blank" rel="noopener noreferrer">{content.directions.label} <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="route-map" data-route-reveal style="--i: 1">
+      <iframe title={content.mapTitle} src={content.mapEmbedUrl} loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+    </div>
+  </div>
+</section>
