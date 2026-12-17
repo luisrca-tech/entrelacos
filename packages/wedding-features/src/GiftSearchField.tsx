@@ -1,5 +1,4 @@
-import { type Ref, useEffect, useRef, useState } from "react";
-import { SearchIcon } from "./GiftPagingBar";
+import { useEffect, useRef, useState } from "react";
 
 /** Wait for the guest to stop typing before asking the server. */
 export const searchDebounceMs = 300;
@@ -8,16 +7,28 @@ type Props = {
   /** Search currently applied to the list. */
   query: string;
   onSearch: (query: string) => void;
-  inputRef?: Ref<HTMLInputElement>;
   className?: string;
 };
 
-export function GiftSearchField({
-  query,
-  onSearch,
-  inputRef,
-  className,
-}: Props) {
+function SearchIcon() {
+  return (
+    <svg
+      className="size-5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  );
+}
+
+export function GiftSearchField({ query, onSearch, className }: Props) {
   const [value, setValue] = useState(query);
   const field = useRef<HTMLInputElement | null>(null);
   // What the server was last asked for, so typing never fights its own echo.
@@ -56,11 +67,7 @@ export function GiftSearchField({
         <SearchIcon />
       </span>
       <input
-        ref={(node) => {
-          field.current = node;
-          if (typeof inputRef === "function") inputRef(node);
-          else if (inputRef) inputRef.current = node;
-        }}
+        ref={field}
         type="search"
         enterKeyHint="search"
         autoComplete="off"

@@ -402,27 +402,39 @@ describe("gift catalog compact layout", () => {
     expect(html).not.toContain("<article");
     expect(html).not.toContain("Escolher presente");
   });
-  it("puts the search field above the rows and a shortcut in the fixed bar", () => {
+  it("keeps the search field above the rows and out of the bar", () => {
     expect(html).not.toContain("data-gift-toolbar");
     expect(html.indexOf('type="search"')).toBeLessThan(
       html.indexOf("data-gift-row"),
     );
-    expect(html).toContain('aria-label="Ir para a busca"');
+    expect(html).not.toContain("Ir para a busca");
+    expect(html).not.toContain("data-search-active");
     expect(html).not.toContain("<dialog");
     expect(html).toContain("Página 2 de 5");
     expect(html).toContain("21–40 de 100");
   });
-  it("marks the search button when a search is active", () => {
-    const searched = renderToStaticMarkup(
-      createElement(GiftCatalogView, {
-        gifts,
-        mode: "live",
-        busy: false,
-        compact: true,
-        onSelect: vi.fn(),
-        paging: { ...pagingBase, query: "spa" },
-      }),
-    );
-    expect(searched).toContain("data-search-active");
-  });
+});
+
+describe("gift catalog paging bar placement", () => {
+  it.each([true, false])(
+    "sticks to the viewport inside the catalog and rests after the last gift (compact: %s)",
+    (compact) => {
+      const html = renderToStaticMarkup(
+        createElement(GiftCatalogView, {
+          gifts,
+          mode: "live",
+          busy: false,
+          compact,
+          onSelect: vi.fn(),
+          paging: pagingBase,
+        }),
+      );
+      const bar = html.slice(html.indexOf("<nav"));
+      expect(bar).toContain("sticky");
+      expect(html).not.toContain("fixed inset-x-0");
+      const listEnd = html.lastIndexOf("</ul>");
+      expect(listEnd).toBeGreaterThan(-1);
+      expect(listEnd).toBeLessThan(html.indexOf("data-gift-paging-bar"));
+    },
+  );
 });

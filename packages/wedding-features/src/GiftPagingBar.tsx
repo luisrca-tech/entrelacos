@@ -3,17 +3,14 @@ import { pageRange, pageWindow } from "./giftCatalogPaging";
 
 type Props = {
   compact: boolean;
-  /** The bar only floats while the catalog is on screen. */
+  /** Shown once the list has been scrolled into; it rests after the last gift. */
   visible: boolean;
   page: number;
   pageSize: number;
   total: number;
   totalPages: number;
   disabled: boolean;
-  searchActive: boolean;
   onPage: (page: number) => void;
-  /** Compact layout only: jumps to the search field above the list. */
-  onFocusSearch?: () => void;
 };
 
 const iconClass = "size-5 shrink-0";
@@ -37,24 +34,6 @@ function Chevron({ direction }: { direction: "left" | "right" }) {
   );
 }
 
-export function SearchIcon() {
-  return (
-    <svg
-      className={iconClass}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" />
-    </svg>
-  );
-}
-
 export function GiftPagingBar({
   compact,
   visible,
@@ -63,9 +42,7 @@ export function GiftPagingBar({
   total,
   totalPages,
   disabled,
-  searchActive,
   onPage,
-  onFocusSearch,
 }: Props) {
   const range = pageRange(page, pageSize, total);
   return (
@@ -75,7 +52,7 @@ export function GiftPagingBar({
       data-visible={visible}
       inert={!visible}
       className={cn(
-        "pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none",
+        "pointer-events-none sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none",
         visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0",
       )}
     >
@@ -160,29 +137,6 @@ export function GiftPagingBar({
           </span>
           <Chevron direction="right" />
         </button>
-        {compact && onFocusSearch && (
-          <>
-            <span
-              aria-hidden="true"
-              className="mx-1 h-7 w-px shrink-0 bg-[rgba(244,240,232,0.24)]"
-            />
-            <button
-              type="button"
-              aria-label="Ir para a busca"
-              data-search-active={searchActive ? "" : undefined}
-              className={cn(roundButtonClass, "relative size-12")}
-              onClick={onFocusSearch}
-            >
-              <SearchIcon />
-              {searchActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-2 right-2 size-2.5 rounded-full border-2 border-template-ink bg-[#e9c27a]"
-                />
-              )}
-            </button>
-          </>
-        )}
       </div>
     </nav>
   );
