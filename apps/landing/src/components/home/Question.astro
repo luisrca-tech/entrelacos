@@ -1,0 +1,25 @@
+---
+import LoopVideo from "./LoopVideo.astro";
+import { stepOf } from "../../home/one-take-timeline";
+import { family } from "../../home/content";
+
+/** A question couples hear and its answer; in the page layout, with its clip. */
+interface Props {
+  topic: keyof typeof family;
+  clip: { name: string; label: string; width?: number; height?: number };
+}
+const { topic, clip } = Astro.props;
+const { ask, who, answer } = family[topic];
+const { name, label, width = 540, height = 1168 } = clip;
+const isPanel = width > height;
+---
+<div class="take-block take-question" data-step={stepOf(topic)}>
+  <div>
+    <p class="ask">{ask}</p>
+    {who && <p class="ask-who">{who}</p>}
+    <p class="answer">{answer}</p>
+  </div>
+  <div class:list={["take-page", isPanel ? `take-panel take-panel-${topic}` : "take-crop"]}>
+    <div class={isPanel ? "sheet" : "phone"}><LoopVideo {name} {label} {width} {height} /></div>
+  </div>
+</div>

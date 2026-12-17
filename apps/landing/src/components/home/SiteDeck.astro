@@ -1,0 +1,41 @@
+---
+import LoopVideo from "./LoopVideo.astro";
+
+/**
+ * Sites to open, as many as there are. On the stage the rows bring their phone
+ * to the front (see scrollScene.ts); in the page layout each row carries its
+ * own phone and the list is swiped sideways.
+ */
+interface Props {
+  /** Step of the scene this deck opens on. */
+  step: number;
+  sites: { name: string; text: string; url: string; clip: string; label: string }[];
+  action: string;
+  /** What the list holds, for people who cannot see it. */
+  name: string;
+}
+const { step, sites, action, name } = Astro.props;
+---
+<div class="deck" data-deck-nav={step} data-count={sites.length}>
+  <ul class="deck-rows" aria-label={name}>
+    {sites.map((site, index) => (
+      <li data-row data-front={index === 0 ? "" : undefined}>
+        <div class="take-page phone"><LoopVideo name={site.clip} width={540} height={1168} label={site.label} /></div>
+        <div class="deck-copy">
+          <h3>{site.name}</h3>
+          <p>{site.text}</p>
+          <a class="text-link" href={site.url} target="_blank" rel="noopener noreferrer">{action} <span class="sr-only">: {site.name} (abre em nova aba)</span><span aria-hidden="true">↗</span></a>
+        </div>
+      </li>
+    ))}
+  </ul>
+  <div class="deck-foot">
+    {sites.length > 1 && (
+      <div class="deck-turn">
+        <button type="button" data-turn="-1" aria-label="Site anterior"><span aria-hidden="true">←</span></button>
+        <button type="button" data-turn="1" aria-label="Próximo site"><span aria-hidden="true">→</span></button>
+      </div>
+    )}
+    <slot />
+  </div>
+</div>

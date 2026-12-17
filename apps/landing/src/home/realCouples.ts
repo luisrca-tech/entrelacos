@@ -14,18 +14,18 @@ export type RealCouple = {
   date: string;
   place: string;
   url: string;
-  /** Phone recording in public/product (see scripts/record_product_clips.py). */
+  /** Phone clip in public/product (see scripts/cut-page-clips.sh). */
   clip: string;
-  duration: number;
   /** What in the site came from them. */
   note: string;
   feedback?: Feedback[];
 };
 
 /**
- * Real client sites, newest wedding last. To add a couple: record their site
- * with the script above, append an entry here, and add `feedback` as messages
- * and audios arrive. The section lays out one, two or three couples.
+ * Real client sites; the first one is also the last screen of the opening
+ * scene. To add a couple: record their site, cut its page clip, append an entry
+ * here, and add `feedback` as messages and audios arrive. With two or more the
+ * phones fan out on a desktop and are swiped on a phone.
  */
 export const realCouples: RealCouple[] = [
   {
@@ -33,8 +33,7 @@ export const realCouples: RealCouple[] = [
     date: "2027-01-23",
     place: "Chácara Espaço Beija Flor",
     url: "https://luis-e-isabelly.entrelacosbr.site/",
-    clip: "take-real",
-    duration: 6.2,
+    clip: "page-real",
     note: "As fotos, a carta e o verde são deles. O modelo é o Cartas do Nosso Sim.",
   },
 ];

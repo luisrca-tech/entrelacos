@@ -42,7 +42,7 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
     <PublicHeader contactUrl={config.contactUrl} home />
     <main id="conteudo" tabindex="-1">
       <OneTake content={content} />
-      <RealCouples staged />
+      <RealCouples />
       <Team />
       <HomeOffer content={content} />
     </main>
@@ -63,10 +63,11 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
     </script>
     <script>
       import { mountClipPlayback } from "../home/clipPlayback";
-      import { mountScrollScenes } from "../home/scrollScene";
+      import { steps, TAIL } from "../home/one-take-timeline";
+      import { mountStage } from "../home/scrollScene";
       import { mountStickyContact } from "../stickyContact";
       const stillness = window.matchMedia("(prefers-reduced-motion: reduce)");
-      mountScrollScenes(document, window, stillness);
+      mountStage(document, window, steps, TAIL);
       mountClipPlayback(document, stillness.matches);
       mountStickyContact(document);
     </script>

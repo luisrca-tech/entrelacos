@@ -106,7 +106,7 @@
   font-size: 1rem;
 }
 
-/* Real couples */
+/* What real couples told us */
 .real h2 {
   text-wrap: balance;
   font-size: clamp(2.7rem, 4.8vw, 5.5rem);
@@ -116,42 +116,13 @@
 .real h2 em {
   color: var(--wine);
 }
-.real-list,
-.real-notes {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.real-list {
-  display: grid;
-  gap: 4rem 3rem;
-  margin-top: 3.5rem;
-}
-.real-couple {
-  display: grid;
-  gap: 2.5rem;
-  justify-items: center;
-}
-.real-phone {
-  width: min(68vw, 18rem);
-}
-.real-copy {
-  max-width: 27rem;
-}
-.real-copy h3 {
-  font-size: clamp(1.8rem, 2.6vw, 2.8rem);
-  line-height: 1.12;
-  letter-spacing: -0.035em;
-}
-.real-copy p {
-  margin: 1rem 0 1.4rem;
-  color: var(--muted);
-}
 .real-notes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
   gap: 1.5rem;
-  margin-top: 4rem;
+  margin: 4rem 0 0;
+  padding: 0;
+  list-style: none;
 }
 .real-note {
   display: flex;
@@ -177,22 +148,6 @@
   color: #dec8be;
   font-size: 0.75rem;
 }
-@media (min-width: 761px) {
-  .real[data-count="1"] .real-couple {
-    grid-template-columns: auto minmax(0, 27rem);
-    justify-content: center;
-    align-items: center;
-    column-gap: 6rem;
-  }
-  .real[data-count="1"] .real-phone {
-    width: 20rem;
-  }
-  .real[data-count="2"] .real-list,
-  .real[data-count="3"] .real-list {
-    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  }
-}
-
 /* Plans: what is new next to the price. */
 .plan-price .plan-split {
   margin: 0.6rem 0 0;

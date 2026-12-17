@@ -5,9 +5,7 @@
 export function mountStickyContact(doc: Document): () => void {
   const sticky = doc.querySelector<HTMLElement>(".sticky-contact");
   const guards = [
-    ...doc.querySelectorAll<HTMLElement>(
-      ".hero-actions, .closing-actions, [data-hides-contact]",
-    ),
+    ...doc.querySelectorAll<HTMLElement>(".hero-actions, .closing-actions"),
   ];
   const notice = doc.querySelector<HTMLElement>(".consent-notice");
   if (!sticky || typeof IntersectionObserver !== "function") return () => {};
