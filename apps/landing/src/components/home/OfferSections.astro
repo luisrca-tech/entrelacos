@@ -1,0 +1,36 @@
+---
+import PaymentSeal from "../PaymentSeal.astro";
+import TutorialLink from "../TutorialLink.astro";
+import { included, offer, questions, steps, type homeContent } from "../../home/content";
+
+/** Plans, questions and closing. */
+interface Props {
+  content: ReturnType<typeof homeContent>;
+}
+const { config, contactLabel, feesFilm, privacyFilm } = Astro.props.content;
+const films = { fees: feesFilm, privacy: privacyFilm };
+---
+<section id="planos" class="plans chapter" aria-labelledby="plans-title">
+  <div class="plans-intro reveal"><h2 id="plans-title">Do primeiro contato<br /><em>à publicação.</em></h2><p>Vocês não montam nada sozinhos. Acompanhamos o casal do fechamento ao lançamento, e ninguém precisa entender de tecnologia.</p></div>
+  <div class="plan-grid">
+    <article class="plan reveal" aria-labelledby="plan-model-title">
+      <h3 id="plan-model-title">Site Modelo</h3>
+      <p class="plan-price">{offer.modelPrice}<small class="plan-split">tudo incluso, em até {offer.siteInstallments}x de {offer.installmentPrice}</small></p>
+      <ul>{included.map((item) => <li>{item}</li>)}</ul>
+      <p class="plan-terms">Pronto em {offer.delivery}, contados do recebimento de todo o material. No ar {offer.online}, ou por mais tempo, se combinarmos antes. Pix, boleto ou cartão.</p>
+      <a class="button button-wine plan-cta" href={config.contactUrl} data-track-position="planos">{contactLabel}<span aria-hidden="true">↗</span></a>
+    </article>
+    <article class="plan plan-exclusive reveal" style="--i: 1" aria-labelledby="plan-exclusive-title">
+      <h3 id="plan-exclusive-title">Site Exclusivo</h3>
+      <p class="plan-price"><small>até</small> {offer.exclusivePrice}</p>
+      <p>Para quem quer mais personalização: seções e estrutura feitas sob medida.</p>
+      <ul><li>Tudo o que o Site Modelo inclui</li><li>Estrutura e seções sob medida</li><li>Valor combinado antes de fechar</li></ul>
+      <p class="plan-terms">Prazo de {offer.exclusiveDelivery}, contado do recebimento de todo o material.</p>
+    </article>
+  </div>
+  <ol class="process-list">{steps.map(([title, text], index) => <li class="reveal" style={`--i: ${index}`}><div><h3>{title}</h3><p>{text}</p></div></li>)}</ol>
+</section>
+
+<section id="detalhes" class="faq chapter" aria-labelledby="faq-title"><div class="faq-intro"><h2 id="faq-title">Dúvidas frequentes</h2><a class="faq-more" href="/duvidas">Ver todas as dúvidas <span aria-hidden="true">↗</span></a><PaymentSeal /></div><div class="faq-list">{questions.map(({ question, answer, film }) => <details><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p>{film && <TutorialLink clip={films[film]} class="faq-tutorial" />}</details>)}</div></section>
+
+<section id="comecar" class="closing" aria-labelledby="closing-title"><h2 id="closing-title" class="reveal">Vamos preparar<br /><em>o site de vocês?</em></h2><div class="closing-actions reveal" style="--i: 1" data-track-position="fechamento"><a class="button button-ivory" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a><p>Contem a data do casamento. Respondemos em {offer.support}.</p></div></section>

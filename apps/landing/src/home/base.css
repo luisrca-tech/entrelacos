@@ -1,0 +1,291 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: Section-owned descendants do not overlap. */
+/*
+ * Shared pieces of the home page, on top of landing.css. The
+ * palette, the type and the buttons are the site's own; nothing is redefined.
+ */
+:root {
+  /* The three papers the current sections already use, and the rings' gold. */
+  --sage: #e6e4d8;
+  --sand: #e7dccb;
+  --sheet: #fffaf2;
+  --gold: #b58b4d;
+  --shadow: 0 1.5rem 3rem -1rem rgb(48 43 40 / 28%);
+}
+
+/* A phone around a 540x1168 clip. Size it by width or by height. */
+.phone {
+  position: relative;
+  aspect-ratio: 540 / 1168;
+  padding: 0;
+  border-radius: 12.5% / 5.8%;
+  background: #241d1b;
+  box-shadow:
+    0 0 0 0.45rem #241d1b,
+    0 0 0 calc(0.45rem + 1px) #6d5b4c,
+    var(--shadow);
+}
+.phone video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.phone .loop {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* A sheet of the couple's panel: paper, hairline, the same soft shadow. */
+.sheet {
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+}
+
+.loop {
+  position: relative;
+  overflow: hidden;
+}
+.loop video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.loop-toggle {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  cursor: pointer;
+}
+.loop-toggle svg {
+  width: 2rem;
+  height: 2rem;
+  padding: 0.5rem;
+  border-radius: 50%;
+  background: rgb(48 43 40 / 62%);
+  fill: currentColor;
+}
+.loop:not([data-paused]) .loop-play,
+.loop[data-paused] .loop-pause {
+  display: none;
+}
+
+/* What the family asks: the site's serif, quoted, with who asked below it. */
+.ask {
+  font-family: var(--serif);
+  font-size: clamp(2rem, 3.6vw, 4rem);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.ask::before {
+  content: "“";
+}
+.ask::after {
+  content: "”";
+}
+.ask-who {
+  margin-top: 0.6rem;
+  color: var(--wine);
+  font: italic 1.05rem / 1.4 var(--serif);
+}
+.answer {
+  max-width: 27rem;
+  margin-top: 1.1rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+/* Real couples */
+.real h2 {
+  text-wrap: balance;
+  font-size: clamp(2.7rem, 4.8vw, 5.5rem);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+}
+.real h2 em {
+  color: var(--wine);
+}
+.real-list,
+.real-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.real-list {
+  display: grid;
+  gap: 4rem 3rem;
+  margin-top: 3.5rem;
+}
+.real-couple {
+  display: grid;
+  gap: 2.5rem;
+  justify-items: center;
+}
+.real-phone {
+  width: min(68vw, 18rem);
+}
+.real-copy {
+  max-width: 27rem;
+}
+.real-copy h3 {
+  font-size: clamp(1.8rem, 2.6vw, 2.8rem);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.real-copy p {
+  margin: 1rem 0 1.4rem;
+  color: var(--muted);
+}
+.real-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1.5rem;
+  margin-top: 4rem;
+}
+.real-note {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  height: 100%;
+  padding: 1.7rem 2rem;
+  background: var(--wine);
+  color: var(--paper);
+}
+.real-note p {
+  font: italic 1.3rem / 1.45 var(--serif);
+}
+.real-note audio {
+  width: 100%;
+}
+.real-note footer {
+  margin-top: auto;
+  font-size: 0.85rem;
+}
+.real-note footer small {
+  display: block;
+  color: #dec8be;
+  font-size: 0.75rem;
+}
+@media (min-width: 761px) {
+  .real[data-count="1"] .real-couple {
+    grid-template-columns: auto minmax(0, 27rem);
+    justify-content: center;
+    align-items: center;
+    column-gap: 6rem;
+  }
+  .real[data-count="1"] .real-phone {
+    width: 20rem;
+  }
+  .real[data-count="2"] .real-list,
+  .real[data-count="3"] .real-list {
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  }
+}
+
+/* Plans: what is new next to the price. */
+.plan-price .plan-split {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+}
+.plan-cta {
+  align-self: flex-start;
+}
+@media (min-width: 761px) {
+  .process-list {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* The two people behind the service. */
+.team {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: clamp(2.5rem, 6vw, 7rem);
+  align-items: center;
+}
+.team-photo {
+  width: 100%;
+  height: auto;
+  box-shadow: var(--shadow);
+}
+.team h2 {
+  text-wrap: balance;
+  font-size: clamp(2.3rem, 3.7vw, 4.2rem);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+.team h2 em {
+  color: var(--wine);
+}
+.team-lede {
+  max-width: 33rem;
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+.team-people {
+  display: grid;
+  gap: 2rem;
+  margin: 2.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.team-people li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 27rem);
+  gap: 1.6rem;
+  align-items: center;
+}
+/* The gold band of the rings, around each portrait. */
+.team-people img {
+  width: 6.5rem;
+  height: 6.5rem;
+  border: 3px solid var(--gold);
+  border-radius: 50%;
+  object-fit: cover;
+}
+.team-people h3 {
+  font-size: 1.6rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.team-role {
+  margin-bottom: 0.4rem;
+  color: var(--wine);
+  font: italic 1.02rem / 1.4 var(--serif);
+}
+.team-people p:not(.team-role) {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.team-promise {
+  max-width: 35rem;
+  margin-top: 2.4rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .team {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .team-people li {
+    grid-template-columns: 5rem minmax(0, 1fr);
+    gap: 1.1rem;
+    align-items: start;
+  }
+  .team-people img {
+    width: 5rem;
+    height: 5rem;
+  }
+}

@@ -55,26 +55,35 @@ settings, so check them individually after a change to the preview defaults.
 
 ## Story and motion
 
-The encounter joins two original CSS 3D gold bands. That shared thread introduces
-a visual identity, the people invited, shared plans and the Dashboard that
-organizes the details. Abstract botanical and letter compositions introduce the
-two demo links. Wedding names, dates and couple photographs remain in the demos.
-Guest-management and mural diagrams have no invented customer identity and are
-explicitly illustrative.
+The home page is `src/pages/index.astro`, made of the sections in
+`src/components/home`. Its copy and facts live in `src/home/content.ts` and
+`src/landingOffer.ts`.
 
-Lenis 1.3.26 matches the existing Botanical version. It smooths wheel input with
-lerp 0.14 and wheel multiplier 1.1, so the commercial page keeps pace with the
-visitor, scrolls internal anchors in 0.7 seconds, preserves touch scrolling,
-and is destroyed when the visitor pauses animations or requests reduced motion.
-Sections reveal once with 650ms transitions and a maximum 160ms group stagger.
-The introductory bands meet over 1.6 seconds; no overlay, timeout or scroll lock
-blocks access to the content. Shorter chapter spacing reduces page length.
+The opening is one pinned scene (`OneTake.astro`): a single phone stays on
+screen from the headline to a real couple's site while the text beside it
+changes. The scene has one rhythm:
 
-Core content and links remain server-rendered and visible without JavaScript or
-IntersectionObserver. Native FAQ controls, skip navigation and visible keyboard
-focus remain available. No lead submission, payment initiation or embedded
-remote demo runs on this page. Optional, consent-gated measurement is described
-below.
+- The clips in `public/product` are recorded to it. Each topic holds its screen,
+  then the phone travels to the next one in one `PASS`.
+- `src/home/one-take-timeline.ts` reads those moments from `timelines.json`, so
+  text, screen, paper, rings and panel sheets change in the same passage.
+- `src/home/playhead.ts` makes the scene glide after the scroll. When the reader
+  stops halfway through a passage it goes on to the nearer topic. The page
+  itself is never scrolled or locked.
+- Every frame of those clips is a keyframe. They are larger than they could be,
+  but seeking takes half the time, and each one loads only when it is near.
+
+To record them again (Playwright, Pillow and ffmpeg):
+`python3 scripts/record_product_clips.py [clip ...]`. The sheets of the couple's
+panel come from the tutorial clips: `scripts/cut-panel-clips.sh`.
+
+Entrances outside the scene follow `src/home/motion.css`: one duration, one
+curve, one gap. Lenis smooths wheel input with lerp 0.14 and wheel multiplier
+1.1, scrolls internal anchors in 0.7 seconds and preserves touch scrolling.
+Under reduced motion nothing is pinned, smoothed or scrubbed: the texts are read
+one after another beside the phone at rest.
+
+To add a couple or their feedback, edit `src/home/realCouples.ts`.
 
 ## Tutorial videos
 
@@ -82,14 +91,11 @@ Tutorial clips come from the production R2 folder by default
 (`https://media.entrelacosbr.site/tutorials/v1/`); a non-empty
 `PUBLIC_TUTORIAL_VIDEO_BASE_URL` points the build at another folder. A published `landing-how-it-works` clip adds a "▶ Ver como funciona"
 link beside the hero actions; `payouts-fees-withdrawal` and `data-privacy` add
-the same link to the closest FAQ answers (home: "Como funcionam os presentes em
-dinheiro?" and "Como vocês usam os nossos dados?"; `/duvidas`: the `tutorial`
+the same link to the closest FAQ answers (home: `film` in `src/home/content.ts`; `/duvidas`: the `tutorial`
 field in `src/faqContent.ts`). Links open the clip in one native `<dialog>`
-(`src/tutorialDialog.ts`). The `landing-loop-*` clips add a muted loop to the
-models and gifts sections. Unpublished clips render nothing, so the page stays
-as it was. Placements and overlay copy live in `src/landingTutorials.ts`; the
-clip catalog lives in `@entrelacos/ui/tutorial-video`. Production builds ignore
-a loopback base URL.
+(`src/tutorialDialog.ts`). Unpublished clips render nothing. They are resolved
+in `src/landingTutorials.ts`; the clip catalog lives in
+`@entrelacos/ui/tutorial-video`. Production builds ignore a loopback base URL.
 
 ## Medição de anúncios (Meta Pixel e GA4)
 
@@ -190,12 +196,11 @@ servidor para reduzir a perda por bloqueadores. Não faz parte desta entrega.
 
 ## Assets
 
-The hero, model previews and gift box use original repository-native CSS/SVG
-geometry, with system fonts and no external imagery. `public/favicon.svg` is
-Frame's original loop mark. `public/social-card.png` is original vector artwork
-rasterized to 1200 x 630, depicting gold bands and the general product headline.
-The superseded couple photographs remain only in the demos and the original
-isolated worktree; they are not shipped by this app.
+`public/product` holds recordings of the public demos, of a real client site and
+of the couple's panel with sample data. `public/team` holds photos of the two
+partners, supplied by them. The rings are original SVG geometry.
+`public/favicon.svg` is Frame's original loop mark. `public/social-card.png` is
+original vector artwork rasterized to 1200 x 630.
 
 ## Evidence and limits
 
@@ -208,19 +213,19 @@ QA work before launch. No public URL is claimed as newly deployed.
 Primary implementation references: the official Lenis repository and Cloudflare
 Wrangler authentication-profile, configuration and environment-variable docs.
 
-## Listening
-
-The user asked for a stronger general introduction without the fictional couple.
-The revised opening uses an encounter between bands, followed by the identities,
-guests, shared plans and organization. CSS 3D avoids another rendering engine;
-the existing pinned Lenis version handles smooth scrolling. Personal wedding
-examples stay in the separate demos. Independent visual QA and the reviewed
-production release remain open.
-
 ## Editorial structure
 
-The landing has seven main sections: introduction, models, guest organization and mural, gifts, preparation, FAQ, and the final action. The model links consistently name the demonstration, and operational copy uses "painel do casal". The existing `experiencia` and `dashboard` anchors remain on the combined guest section for inbound links. The WhatsApp contact appears in the desktop header, the mobile menu, the introduction, and the closing section.
+The home page has five parts: the opening scene (headline, models, guests, gifts
+and a real couple), the people behind the service, plans and process, FAQ, and
+the final action. Header links land on the topics of the scene; the older
+`experiencia` and `dashboard` anchors still reach the guests topic. Operational
+copy uses "painel do casal". The WhatsApp contact appears in the desktop header,
+the mobile menu, the introduction, the plans and the closing section.
 
 ### Listening
 
-The product story now explains the managed setup in the opening. Repeated feature cards and the second introduction were removed; the existing rings, abstract model covers and gift illustration retain the brand's visual identity. Wedding photographs remain in the separate demos.
+This opening replaced the CSS 3D rings, model covers and gift box. Two other
+directions were built and discarded: guest and couple side by side, and a camera
+over a wedding table. A synthetic panel could not tell the three apart; the owner
+chose this one by its motion (`docs/audience/reports`). The couple shown as real
+is a client with a published site; the other couples are labelled as fictional.

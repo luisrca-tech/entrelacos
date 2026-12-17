@@ -1,0 +1,21 @@
+---
+import { team } from "../../home/content";
+
+/** The two people behind the service, between the real couple and the price. */
+---
+<section id="quem-somos" class="team chapter" aria-labelledby="team-title">
+  <img class="team-photo reveal" src="/team/couple.webp" width="770" height="963" alt="Luis Felipe e Thalyne juntos, em um jardim à beira de um lago, no fim da tarde" loading="lazy" decoding="async" />
+  <div class="team-copy">
+    <h2 id="team-title" class="reveal">Quem faz o site de vocês<br /><em>também vai se casar.</em></h2>
+    <p class="team-lede reveal" style="--i: 1">{team.intro}</p>
+    <ul class="team-people">
+      {team.people.map(({ name, role, text, photo }, index) => (
+        <li class="reveal" style={`--i: ${index + 2}`}>
+          <img src={photo} width="480" height="480" alt="" loading="lazy" decoding="async" />
+          <div><h3>{name}</h3><p class="team-role">{role}</p><p>{text}</p></div>
+        </li>
+      ))}
+    </ul>
+    <p class="team-promise reveal" style="--i: 4">{team.promise}</p>
+  </div>
+</section>

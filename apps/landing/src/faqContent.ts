@@ -7,6 +7,7 @@ import {
   SITE_PLANS,
   siteDeliveryLabel,
   siteOnlineLabel,
+  supportLabel,
 } from "./landingOffer";
 
 const { maxInstallments } = GIFT_PLATFORM_TARIFFS;
@@ -17,7 +18,7 @@ const withdrawalFee = formatBrl(GIFT_PLATFORM_TARIFFS.withdrawalFeeCents);
 const exampleGift = formatBrl(faqPricingExampleNominalCents);
 const commission = `${GIFT_PLATFORM_TARIFFS.commissionBasisPoints / 100}%`;
 const modelPrice = formatPlanPrice(SITE_PLANS.model.priceCents);
-const exclusivePrice = formatPlanPrice(SITE_PLANS.exclusive.fromCents);
+const exclusivePrice = formatPlanPrice(SITE_PLANS.exclusive.upToCents);
 
 export type FaqQuestion = {
   question: string;
@@ -45,16 +46,15 @@ export const faqTopics: FaqTopic[] = [
       },
       {
         question: "Quanto custa e em quanto tempo o site fica pronto?",
-        answer: `O Site Modelo custa ${modelPrice} e segue um dos nossos estilos, com as fotos, as cores e os textos de vocês. Ele inclui o site completo e o painel do casal, com convidados, confirmações, lista de presentes, recebimentos e mural. Fica pronto em ${siteDeliveryLabel}, contados a partir do dia em que recebemos todo o material. O Site Exclusivo, com seções e estrutura feitas sob medida, começa em ${exclusivePrice}, com valor combinado antes de fechar e prazo de ${exclusiveDeliveryLabel}. O pagamento do site pode ser feito no Pix, boleto ou cartão em até ${SITE_PLANS.model.maxInstallments}x.`,
+        answer: `O Site Modelo custa ${modelPrice} e segue um dos nossos estilos, com as fotos, as cores e os textos de vocês. Ele inclui o site completo e o painel do casal, com convidados, confirmações, lista de presentes, recebimentos e mural. Fica pronto em ${siteDeliveryLabel}, contados a partir do dia em que recebemos todo o material. O Site Exclusivo, com seções e estrutura feitas sob medida, custa até ${exclusivePrice}, com valor combinado antes de fechar e prazo de ${exclusiveDeliveryLabel}. O pagamento do site pode ser feito no Pix, boleto ou cartão em até ${SITE_PLANS.model.maxInstallments}x.`,
       },
       {
         question: "Como é feito o site, do primeiro contato à publicação?",
-        answer:
-          "Vocês nos chamam no WhatsApp e fechamos o plano. Depois, enviam fotos, vídeos, textos e informações do evento; se ainda não tiverem tudo pronto, pensamos juntos. O prazo começa a contar quando recebemos todo o material. Dentro dele, montamos o site, ajustamos os detalhes com vocês e entregamos a versão aprovada. A nossa equipe acompanha vocês do fechamento ao lançamento e segue disponível para suporte enquanto o site estiver no ar.",
+        answer: `Vocês nos chamam no WhatsApp e fechamos o plano. Depois, enviam fotos, vídeos, textos e informações do evento; se ainda não tiverem tudo pronto, pensamos juntos. O prazo começa a contar quando recebemos todo o material. Dentro dele, montamos o site, ajustamos os detalhes com vocês e entregamos a versão aprovada. A nossa equipe acompanha vocês do fechamento ao lançamento e responde no WhatsApp em ${supportLabel}, enquanto o site estiver no ar.`,
       },
       {
         question: "Por quanto tempo o site fica no ar?",
-        answer: `O site fica no ar ${siteOnlineLabel}. Depois, ele é retirado do ar e apagamos os dados do casamento, como a lista de convidados, as confirmações e os recados. Antes disso, vocês podem baixar a lista de convidados e as confirmações em CSV ou PDF pelo painel.`,
+        answer: `O site fica no ar ${siteOnlineLabel}. Se vocês quiserem manter por mais tempo, ou se ainda houver alguma pendência, é só combinar antes: ele continua no ar e nada é apagado. Sem esse combinado, ele é retirado do ar e apagamos os dados do casamento, como a lista de convidados, as confirmações e os recados. Antes disso, vocês podem baixar a lista de convidados e as confirmações em CSV ou PDF pelo painel, e combinamos com vocês como guardar as fotos e os recados.`,
       },
       {
         question: "Os convidados precisam criar uma conta?",

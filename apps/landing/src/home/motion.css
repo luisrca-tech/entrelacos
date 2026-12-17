@@ -1,0 +1,42 @@
+/*
+ * The one motion system of the home page.
+ *
+ * --beat  every entrance and state change lasts one beat
+ * --step  the gap between neighbours that arrive together (an eighth of a beat)
+ * --ease  the single curve, the one the rings introduction already uses
+ *
+ * What follows the scroll (clips, camera, thread) is linear and has no
+ * duration: the reader's hand sets the pace. Nothing else may animate.
+ */
+:root {
+  --beat: 720ms;
+  --step: 90ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --rise: 1.25rem;
+}
+
+/* Entrances outside a scene: one-time, when the block reaches the reading line.
+   `--i` is the position among neighbours. */
+@media (prefers-reduced-motion: no-preference) {
+  .motion-ready .reveal {
+    opacity: 0;
+    translate: 0 var(--rise);
+    transition:
+      opacity var(--beat) var(--ease),
+      translate var(--beat) var(--ease);
+    transition-delay: calc(var(--i, 0) * var(--step));
+  }
+  .motion-ready .reveal.is-visible {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.button,
+.text-link span {
+  transition-duration: calc(var(--beat) / 3);
+  transition-timing-function: var(--ease);
+}
+/* A block reached by a link or the keyboard is there at once. */
+.motion-ready .reveal.reveal-immediate {
+  transition: none;
+}

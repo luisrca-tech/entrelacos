@@ -1,7 +1,5 @@
 import type Lenis from "lenis";
 import type { LenisOptions } from "lenis";
-import { mountCinematicOpening } from "./cinematicOpening";
-import { mountDecorativeMotion } from "./decorativeMotion";
 
 interface MotionPreference extends EventTarget {
   readonly matches: boolean;
@@ -18,7 +16,6 @@ export function mountLandingMotion(
   let smooth: Scroller | undefined;
   let frame = 0;
   const root = doc.documentElement;
-  const hero = doc.querySelector<HTMLElement>(".hero");
   const menu = doc.querySelector<HTMLDetailsElement>(".masthead-menu");
   const menuToggle = menu?.querySelector<HTMLElement>("summary");
   function dismissMenu(event: MouseEvent) {
@@ -38,8 +35,6 @@ export function mountLandingMotion(
   doc.addEventListener("click", dismissMenu);
   menu?.addEventListener("keydown", onMenuEscape);
   const elements = [...doc.querySelectorAll<HTMLElement>(".reveal")];
-  const opening = mountCinematicOpening(doc, browser, preference);
-  const disposeDecorations = mountDecorativeMotion(doc, browser, preference);
   const pending = new Set(elements);
   root.classList.add("motion-ready");
   function reveal(element: HTMLElement, immediate = false) {
@@ -152,20 +147,12 @@ export function mountLandingMotion(
   }
   doc.addEventListener("click", onAnchorClick);
 
-  function updateProgress() {
+  function updateReveals() {
     frame = 0;
     revealReadingArea();
-    const progress = Math.min(
-      1,
-      Math.max(
-        0,
-        browser.scrollY / (hero?.offsetHeight || browser.innerHeight || 1),
-      ),
-    );
-    root.style.setProperty("--opening-progress", progress.toFixed(4));
   }
-  function scheduleProgress() {
-    if (!frame) frame = browser.requestAnimationFrame(updateProgress);
+  function scheduleReveals() {
+    if (!frame) frame = browser.requestAnimationFrame(updateReveals);
   }
   function startSmooth() {
     if (smooth || preference.matches) return;
@@ -184,7 +171,6 @@ export function mountLandingMotion(
   }
   function syncPreference() {
     if (preference.matches) {
-      opening.settle();
       smooth?.destroy();
       smooth = undefined;
     }
@@ -193,9 +179,9 @@ export function mountLandingMotion(
   }
   syncPreference();
   preference.addEventListener("change", syncPreference);
-  browser.addEventListener("scroll", scheduleProgress, { passive: true });
-  browser.addEventListener("resize", scheduleProgress);
-  updateProgress();
+  browser.addEventListener("scroll", scheduleReveals, { passive: true });
+  browser.addEventListener("resize", scheduleReveals);
+  updateReveals();
   let disposed = false;
   function onPageHide(event: PageTransitionEvent) {
     if (!event.persisted) dispose();
@@ -206,8 +192,6 @@ export function mountLandingMotion(
     disposed = true;
     browser.removeEventListener("pagehide", onPageHide);
     preference.removeEventListener("change", syncPreference);
-    opening.dispose();
-    disposeDecorations();
     doc.removeEventListener("focusin", revealDestination);
     doc.removeEventListener("click", revealDestination);
     doc.removeEventListener("click", onAnchorClick);
@@ -215,11 +199,10 @@ export function mountLandingMotion(
     menu?.removeEventListener("keydown", onMenuEscape);
     pending.clear();
     smooth?.destroy();
-    browser.removeEventListener("scroll", scheduleProgress);
-    browser.removeEventListener("resize", scheduleProgress);
+    browser.removeEventListener("scroll", scheduleReveals);
+    browser.removeEventListener("resize", scheduleReveals);
     browser.cancelAnimationFrame(frame);
     root.classList.remove("motion-ready");
-    root.style.removeProperty("--opening-progress");
   }
   return dispose;
 }

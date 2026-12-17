@@ -5,6 +5,8 @@ import { faqTopics } from "./faqContent";
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 const home = read("./pages/index.astro");
+const scene = read("./components/home/OneTake.astro");
+const content = read("./home/content.ts");
 const questionsPage = read("./pages/duvidas.astro");
 const styles = read("./styles/landing.css");
 const link = read("./components/TutorialLink.astro");
@@ -18,11 +20,10 @@ describe("landing tutorial placement", () => {
   });
 
   it("links the narrated clip from the hero actions, only when published", () => {
-    const hero = home.slice(
-      home.indexOf('id="inicio"'),
-      home.indexOf('id="modelos"'),
+    expect(scene).toMatch(
+      /<div class="hero-actions"[\s\S]*?<TutorialLink clip=\{film\} \/>\s*<\/div>/,
     );
-    expect(hero).toContain("<TutorialLink clip={tutorials.howItWorks?.clip}");
+    expect(content).toContain('"landing-how-it-works"');
     expect(home).toContain("<TutorialDialog");
   });
 
@@ -33,8 +34,8 @@ describe("landing tutorial placement", () => {
   });
 
   it("offers the fees and data clips from the FAQ answers", () => {
-    expect(home).toContain('"payouts-fees-withdrawal"');
-    expect(home).toContain('"data-privacy"');
+    expect(content).toContain('"payouts-fees-withdrawal"');
+    expect(content).toContain('"data-privacy"');
     expect(questionsPage).toContain("<TutorialLink");
     const linked = faqTopics.flatMap((topic) =>
       topic.questions.flatMap((item) =>

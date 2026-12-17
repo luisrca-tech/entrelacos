@@ -1,0 +1,17 @@
+---
+/** A clip that plays by itself while it is on screen, with a pause button. */
+interface Props {
+  name: string;
+  /** First frame; next to the clip unless it was recorded for the scene. */
+  poster?: string;
+  label: string;
+  width: number;
+  height: number;
+  class?: string;
+}
+const { name, poster = `/product/${Astro.props.name}.jpg`, label, width, height, class: className } = Astro.props;
+---
+<div class:list={["loop", className]} data-loop data-paused style={`aspect-ratio: ${width} / ${height}`}>
+  <video src={`/product/${name}.mp4`} {poster} {width} {height} aria-label={label} muted loop playsinline preload="none"></video>
+  <button type="button" class="loop-toggle" data-loop-toggle aria-label="Tocar vídeo"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="loop-play" d="M8 5v14l11-7z" /><path class="loop-pause" d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg></button>
+</div>
