@@ -33,8 +33,8 @@ const receivingPageClips: Partial<Record<ReceivingPage, TutorialClipId>> = {
 };
 
 /**
- * The clips linked from a screen's header, in order. The receiving overview
- * has no header links: it places each link beside the part it explains.
+ * The clips linked from a screen's top bar, in order. Receiving steps keep
+ * their own links beside each step.
  */
 export function tutorialClipIdsForScreen(
   area: SiteArea,
@@ -54,7 +54,10 @@ export function tutorialClipIdsForScreen(
         return ["gifts-create-edit"];
       case "receiving":
       case "receiving-guide": {
-        const id = receivingPageClips[receivingPage];
+        const id =
+          area === "receiving" && receivingPage === "overview"
+            ? "payments-history"
+            : receivingPageClips[receivingPage];
         return id ? [id] : [];
       }
       default:

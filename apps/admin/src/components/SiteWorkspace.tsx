@@ -78,6 +78,7 @@ import {
 import { publicSiteHandoffUrl, subscribeToPanelOrigin } from "./sitePublicUrl";
 import { getWorkspaceHeading } from "./siteWorkspaceHeading";
 import { TutorialVideoLink } from "./TutorialVideoLink";
+import { WorkspaceTopBar } from "./WorkspaceTopBar";
 
 export type { SiteArea } from "./adminNavigation";
 
@@ -458,44 +459,42 @@ export function SiteWorkspace({
     </span>
   );
 
+  // Every page opens with the same strip: back link on the left, then the
+  // tutorial link and the lifecycle badge on the right edge.
+  const topBar = (className?: string) => (
+    <WorkspaceTopBar
+      className={className}
+      backLink={
+        heading.showBackLink && (
+          <Link
+            className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
+            to="/"
+          >
+            ← Todos os casamentos
+          </Link>
+        )
+      }
+      tutorial={tutorialButton}
+      badge={
+        heading.showLifecycleBadge && (
+          <Badge
+            variant={site.lifecycle === "ACTIVE" ? "default" : "secondary"}
+          >
+            {labels[site.lifecycle]}
+          </Badge>
+        )
+      }
+    />
+  );
+
   return (
     <SupportSiteProvider site={site}>
       <PageHeaderActionsProvider>
         {heading.ownPageHeader ? (
-          (heading.showBackLink ||
-            heading.showLifecycleBadge ||
-            tutorialButton) && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              {heading.showBackLink && (
-                <Link
-                  className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
-                  to="/"
-                >
-                  ← Todos os casamentos
-                </Link>
-              )}
-              {heading.showLifecycleBadge && (
-                <Badge
-                  variant={
-                    site.lifecycle === "ACTIVE" ? "default" : "secondary"
-                  }
-                >
-                  {labels[site.lifecycle]}
-                </Badge>
-              )}
-              {tutorialButton}
-            </div>
-          )
+          topBar()
         ) : (
           <section className="mb-6 grid gap-2.5">
-            {heading.showBackLink && (
-              <Link
-                className="w-fit text-[0.88rem] text-admin-text-secondary no-underline hover:text-admin-text"
-                to="/"
-              >
-                ← Todos os casamentos
-              </Link>
-            )}
+            {topBar("")}
             <div className="flex items-end justify-between gap-8 [@media(max-width:760px)]:flex-col [@media(max-width:760px)]:items-start [@media(max-width:760px)]:gap-4">
               <div>
                 <h1
@@ -529,16 +528,6 @@ export function SiteWorkspace({
                       Ir para o site
                     </a>
                   )}
-                {heading.showLifecycleBadge && (
-                  <Badge
-                    variant={
-                      site.lifecycle === "ACTIVE" ? "default" : "secondary"
-                    }
-                  >
-                    {labels[site.lifecycle]}
-                  </Badge>
-                )}
-                {tutorialButton}
                 <PageHeaderActionsSlot className="flex flex-wrap items-center gap-2.5" />
               </div>
             </div>
