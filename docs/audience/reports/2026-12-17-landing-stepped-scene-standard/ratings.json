@@ -1,0 +1,362 @@
+[
+  {
+    "id": "r01",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.35, 0.5, 0.1],
+      "relevance": [0, 0, 0.05, 0.6, 0.35],
+      "trust": [0.05, 0.3, 0.5, 0.15, 0],
+      "intent": [0, 0.05, 0.2, 0.6, 0.15]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro se o R$ 300 já inclui tudo mesmo ou se vem cobrança depois",
+      "relevance": "Meu casamento é daqui a 6 meses",
+      "trust": "com um pé atrás, ainda não sei se é de confiança",
+      "intent": "Chamaria sim, só pra perguntar."
+    }
+  },
+  {
+    "id": "r02",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0, 0.2, 0.6, 0.2],
+      "relevance": [0.05, 0.35, 0.35, 0.2, 0.05],
+      "trust": [0.05, 0.45, 0.4, 0.1, 0],
+      "intent": [0.05, 0.25, 0.35, 0.3, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Parece um produto bom e simples, mas não é \"cinema\".",
+      "relevance": "Eu mesmo não pediria como está, pro meu casamento. Quero algo mais autoral",
+      "trust": "Preço baixo demais, desconfio.",
+      "intent": "mandaria pra um amigo mais simples que vai casar"
+    }
+  },
+  {
+    "id": "r03",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0, 0.15, 0.65, 0.2],
+      "relevance": [0, 0, 0, 0.4, 0.6],
+      "trust": [0, 0.1, 0.45, 0.4, 0.05],
+      "intent": [0, 0, 0.1, 0.65, 0.25]
+    },
+    "quotes": {
+      "comprehension": "Parece um serviço que monta o site do casamento pra gente, com RSVP, lista de presentes e painel.",
+      "relevance": "é exatamente o que eu queria saber",
+      "trust": "Lock-in, principalmente.",
+      "intent": "Provavelmente sim, chamo"
+    }
+  },
+  {
+    "id": "r04",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.45, 0.1],
+      "relevance": [0.1, 0.4, 0.35, 0.15, 0],
+      "trust": [0.05, 0.3, 0.5, 0.15, 0],
+      "intent": [0.05, 0.3, 0.45, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "não entendi direito se os R$ 300 são só do site ou se tem mais cobrança depois",
+      "relevance": "Eu mesma não, já casei.",
+      "trust": "fico pensando se vão dar conta se encher de casal",
+      "intent": "Mandar pra minha irmã, talvez... ainda não me convenci"
+    }
+  },
+  {
+    "id": "r05",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.35, 0.5, 0.1],
+      "relevance": [0, 0.05, 0.3, 0.5, 0.15],
+      "trust": [0, 0.3, 0.55, 0.15, 0],
+      "intent": [0, 0.1, 0.3, 0.5, 0.1]
+    },
+    "quotes": {
+      "comprehension": "E o PIN: quem gera, como chega pro convidado... Não ficou claro.",
+      "relevance": "o RSVP é a minha dor",
+      "trust": "R$ 300 é barato demais, até desconfio um pouco",
+      "intent": "Chamaria no WhatsApp pra perguntar da parceria"
+    }
+  },
+  {
+    "id": "r06",
+    "persona": "P04",
+    "segment": "S4",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.45, 0.4, 0.05],
+      "relevance": [0, 0.1, 0.4, 0.4, 0.1],
+      "trust": [0.05, 0.35, 0.45, 0.15, 0],
+      "intent": [0.05, 0.35, 0.4, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "Faltou saber como o PIN chega pro convidado",
+      "relevance": "RSVP é exatamente a minha dor. Mas ainda não sei se serve pra mim",
+      "trust": "se um dia sair do ar na semana do casamento, quem atende?",
+      "intent": "Eu mandaria pra uma noiva minha, talvez... Chamar pra mim, não."
+    }
+  },
+  {
+    "id": "r07",
+    "persona": "P10",
+    "segment": "S5",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.45, 0.4, 0.05],
+      "relevance": [0.1, 0.35, 0.35, 0.2, 0],
+      "trust": [0.05, 0.35, 0.45, 0.15, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem como o convidado chega no site.",
+      "relevance": "Eu mesma não, que já casei.",
+      "trust": "Ser só duas pessoas... me deixa com o pé atrás.",
+      "intent": "mandaria pra minha irmã no zap, sim"
+    }
+  },
+  {
+    "id": "r08",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.45, 0.1],
+      "relevance": [0, 0, 0.1, 0.5, 0.4],
+      "trust": [0.05, 0.45, 0.4, 0.1, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Faltou eu entender quanto é realmente \"do meu jeito\".",
+      "relevance": "aí eu e o Caio decidimos",
+      "trust": "desconfio de barato demais",
+      "intent": "Mandaria um \"oi\" no WhatsApp, sim"
+    }
+  },
+  {
+    "id": "r09",
+    "persona": "P08",
+    "segment": "S2",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0, 0.25, 0.6, 0.15],
+      "relevance": [0.1, 0.45, 0.3, 0.15, 0],
+      "trust": [0.05, 0.45, 0.4, 0.1, 0],
+      "intent": [0.05, 0.25, 0.35, 0.3, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Parece um serviço que monta site de casamento, com RSVP e lista de presentes em dinheiro.",
+      "relevance": "Pra mim é \"legal, mas não é o que eu preciso\".",
+      "trust": "Achei barato demais, o que já me deixa meio desconfiado.",
+      "intent": "Eu mesmo, não... Mandaria pra um amigo com casamento mais simples"
+    }
+  },
+  {
+    "id": "r10",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.45, 0.1],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0.05, 0.35, 0.45, 0.15, 0],
+      "intent": [0, 0.1, 0.45, 0.4, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Não ficou claro o que eu faço de diferente do iCasei",
+      "relevance": "eu preciso entregar o save the date em 2 meses",
+      "trust": "Pagar por WhatsApp com gente que não conheço também me deixa meio ressabiada.",
+      "intent": "Chamaria, talvez."
+    }
+  },
+  {
+    "id": "r11",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.3, 0.5, 0.2, 0],
+      "relevance": [0.2, 0.45, 0.25, 0.1, 0],
+      "trust": [0.3, 0.5, 0.15, 0.05, 0],
+      "intent": [0.05, 0.2, 0.35, 0.35, 0.05]
+    },
+    "quotes": {
+      "comprehension": "Pra que isso se já tem WhatsApp?... o que é \"painel\"?",
+      "relevance": "Eu não organizo nada",
+      "trust": "Golpe, claro.",
+      "intent": "mandar pra ela eu mandaria"
+    }
+  },
+  {
+    "id": "r12",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.5, 0.3, 0.05],
+      "relevance": [0, 0.1, 0.35, 0.45, 0.1],
+      "trust": [0.05, 0.3, 0.5, 0.15, 0],
+      "intent": [0, 0.05, 0.25, 0.55, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Fiquei na dúvida se o Pix cai direto na minha conta",
+      "relevance": "o site parece pensado pra festa grande",
+      "trust": "Pagar R$ 300 adiantado pra um site de quem eu nunca ouvi falar.",
+      "intent": "Chamaria só pra perguntar, sem compromisso."
+    }
+  },
+  {
+    "id": "r13",
+    "persona": "P09",
+    "segment": "S3",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.5, 0.3, 0.05],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0.05, 0.3, 0.5, 0.15, 0],
+      "intent": [0, 0.05, 0.15, 0.6, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Fiquei confuda com a taxa.",
+      "relevance": "tenho que falar com meu noivo e com minha mãe",
+      "trust": "Tenho medo de pagar e não receber.",
+      "intent": "Chamaria no WhatsApp pra perguntar, sim, sem compromisso."
+    }
+  },
+  {
+    "id": "r14",
+    "persona": "P05",
+    "segment": "S5",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.3, 0.5, 0.2, 0],
+      "relevance": [0.25, 0.45, 0.2, 0.1, 0],
+      "trust": [0.25, 0.5, 0.2, 0.05, 0],
+      "intent": [0.1, 0.3, 0.4, 0.2, 0]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem o que é o PIN e o painel.",
+      "relevance": "isso é coisa dela, não minha",
+      "trust": "O principal é golpe.",
+      "intent": "Talvez eu encaminhasse pra minha filha... sem compromisso e sem opinião."
+    }
+  },
+  {
+    "id": "r15",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.45, 0.1],
+      "relevance": [0, 0, 0.05, 0.45, 0.5],
+      "trust": [0.05, 0.3, 0.5, 0.15, 0],
+      "intent": [0, 0, 0.1, 0.55, 0.35]
+    },
+    "quotes": {
+      "comprehension": "não ficou claro o que eu preciso mandar de material",
+      "relevance": "\"montamos com vocês\", que é o que eu preciso",
+      "trust": "R$ 300 tão barato que desconfio um pouco.",
+      "intent": "Chamaria sim, pra tirar dúvida."
+    }
+  },
+  {
+    "id": "r16",
+    "persona": "P02",
+    "segment": "S2",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.05, 0.4, 0.45, 0.1],
+      "relevance": [0, 0, 0.1, 0.5, 0.4],
+      "trust": [0.05, 0.35, 0.45, 0.15, 0],
+      "intent": [0, 0, 0.15, 0.6, 0.25]
+    },
+    "quotes": {
+      "comprehension": "Não entendi bem a diferença entre Modelo e Exclusivo na prática",
+      "relevance": "o \"montamos com vocês\" é exatamente o que eu quero",
+      "trust": "Se sumirem depois de eu pagar, fico sem site a 7 meses do casamento.",
+      "intent": "Chamaria, sim, pra perguntar, mas não fecharia no primeiro papo."
+    }
+  },
+  {
+    "id": "r17",
+    "persona": "P01",
+    "segment": "S1",
+    "variant": "t2",
+    "ratings": {
+      "comprehension": [0, 0, 0.25, 0.6, 0.15],
+      "relevance": [0, 0, 0.1, 0.55, 0.35],
+      "trust": [0, 0.1, 0.4, 0.45, 0.05],
+      "intent": [0, 0.05, 0.25, 0.55, 0.15]
+    },
+    "quotes": {
+      "comprehension": "Os vídeos dentro do celular... ajudaram demais a ver como funciona.",
+      "relevance": "R$ 300 em até 3x é um valor que o casal topa",
+      "trust": "parece sério, nada com cara de golpe",
+      "intent": "Chamaria sim, mas provavelmente não essa noite"
+    }
+  },
+  {
+    "id": "r18",
+    "persona": "P07",
+    "segment": "S1",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.1, 0.45, 0.4, 0.05],
+      "relevance": [0, 0, 0.05, 0.45, 0.5],
+      "trust": [0.05, 0.3, 0.5, 0.15, 0],
+      "intent": [0, 0, 0.15, 0.6, 0.25]
+    },
+    "quotes": {
+      "comprehension": "Quem manda o PIN pros convidados? ... Não ficou claro.",
+      "relevance": "Meu casamento é em março, quero saber se dá tempo se eu contratar agora.",
+      "trust": "parece que pode subir",
+      "intent": "Provavelmente eu chamaria no WhatsApp, sim"
+    }
+  },
+  {
+    "id": "r19",
+    "persona": "P03",
+    "segment": "S3",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0.15, 0.5, 0.3, 0.05],
+      "relevance": [0, 0.05, 0.3, 0.5, 0.15],
+      "trust": [0.05, 0.25, 0.5, 0.2, 0],
+      "intent": [0, 0.05, 0.2, 0.55, 0.2]
+    },
+    "quotes": {
+      "comprehension": "Não entendi se eu posso colocar os meus presentes",
+      "relevance": "tem \"lista de presentes em dinheiro\" e é isso que eu quero",
+      "trust": "Nunca ouvi falar da empresa",
+      "intent": "Chamar eu chamaria, só pra perguntar, sem compromisso."
+    }
+  },
+  {
+    "id": "r20",
+    "persona": "P06",
+    "segment": "S1",
+    "variant": "t1",
+    "ratings": {
+      "comprehension": [0, 0, 0.25, 0.6, 0.15],
+      "relevance": [0, 0, 0, 0.4, 0.6],
+      "trust": [0, 0.1, 0.45, 0.4, 0.05],
+      "intent": [0, 0, 0.1, 0.6, 0.3]
+    },
+    "quotes": {
+      "comprehension": "o FAQ ainda explica o que entra nos R$ 300",
+      "relevance": "é exatamente o que eu não queria ter que fazer sozinho",
+      "trust": "preciso confiar que estão aqui em 5 meses",
+      "intent": "Provavelmente sim, mando mensagem."
+    }
+  }
+]

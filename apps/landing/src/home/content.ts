@@ -1,5 +1,4 @@
 import { GIFT_PLATFORM_TARIFFS } from "../../../../packages/contracts/src/giftTariffs";
-import timelines from "../../public/product/timelines.json";
 import {
   faqPricingExampleNominalCents,
   faqPricingExamples,
@@ -34,9 +33,6 @@ export function homeContent(
   };
 }
 
-/** Length and moments (in seconds) of each recorded clip. */
-export const clips = timelines;
-
 const { model, exclusive } = SITE_PLANS;
 export const offer = {
   modelPrice: formatPlanPrice(model.priceCents),
@@ -56,23 +52,23 @@ export const offer = {
 };
 
 /**
- * Questions every couple hears, and where the product answers them. They are
- * illustrative, so they name a relative, never a person.
+ * Questions every couple hears, and where the product answers them. `who` is
+ * there only when the question does not say it by itself.
  */
-export const family = {
+export const family: Record<
+  "time" | "place" | "rsvp" | "count" | "gift" | "payout",
+  { ask: string; who?: string; answer: string }
+> = {
   time: {
     ask: "Gente, que horas é o casamento mesmo?",
-    who: "a tia, no grupo da família",
     answer: "Está na programação, com horário, endereço e traje.",
   },
   place: {
     ask: "Alguém manda a localização?",
-    who: "o padrinho, já no carro",
     answer: "O mapa abre a rota com um toque.",
   },
   rsvp: {
     ask: "Minha filha, como é que eu confirmo?",
-    who: "a avó, por áudio",
     answer:
       "Com o telefone e o PIN que vão no convite. Sem aplicativo e sem criar conta.",
   },
@@ -84,16 +80,14 @@ export const family = {
   },
   gift: {
     ask: "Qual é o Pix de vocês?",
-    who: "o primo, na véspera",
     answer: `O convidado escolhe um presente da lista e paga no Pix ou no cartão, em até ${GIFT_PLATFORM_TARIFFS.maxInstallments}x. O total aparece antes de pagar.`,
   },
   payout: {
     ask: "E o dinheiro cai inteiro?",
-    who: "vocês dois, depois da festa",
     answer:
       "Cai. Num presente de R$ 150,00, R$ 150,00 são de vocês: as taxas ficam com o convidado.",
   },
-} as const;
+};
 
 /** Who answers, who builds, and what they commit to. */
 export const team = {
@@ -108,8 +102,8 @@ export const team = {
     },
     {
       name: "Luis Felipe",
-      role: "Desenvolvimento",
-      text: "Desenvolvedor há mais de 4 anos. Monta o site de vocês, publica e resolve a parte técnica.",
+      role: "Desenvolvimento e atendimento",
+      text: "Desenvolvedor há mais de 4 anos. Monta o site de vocês, publica, resolve a parte técnica e também responde no atendimento.",
       photo: "/team/luis-felipe.webp",
     },
   ],

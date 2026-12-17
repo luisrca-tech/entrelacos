@@ -6,7 +6,7 @@ export function mountStickyContact(doc: Document): () => void {
   const sticky = doc.querySelector<HTMLElement>(".sticky-contact");
   const guards = [
     ...doc.querySelectorAll<HTMLElement>(
-      ".hero-actions, .closing-actions, [data-hides-contact]",
+      ".hero-actions, .closing-actions, .site-footer, [data-hides-contact]",
     ),
   ];
   const notice = doc.querySelector<HTMLElement>(".consent-notice");

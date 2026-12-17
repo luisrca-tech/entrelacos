@@ -8,13 +8,6 @@
       "place": 10.24
     }
   },
-  "take-botanical": {
-    "duration": 5.4,
-    "cues": {
-      "cover": 1.0,
-      "gallery": 3.2
-    }
-  },
   "take-rsvp": {
     "duration": 9.8,
     "cues": {
@@ -29,14 +22,6 @@
       "list": 1.0,
       "pay": 3.68,
       "card": 7.08
-    }
-  },
-  "take-real": {
-    "duration": 6.2,
-    "cues": {
-      "cover": 1.0,
-      "letter": 3.2,
-      "photo": 5.2
     }
   }
 }

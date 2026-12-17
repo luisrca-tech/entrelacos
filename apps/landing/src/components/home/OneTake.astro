@@ -1,20 +1,24 @@
 ---
 import TutorialLink from "../TutorialLink.astro";
 import LoopVideo from "./LoopVideo.astro";
-import ScrubVideo from "./ScrubVideo.astro";
-import { family, type homeContent, offer } from "../../home/content";
-import { narrowLift, PHONE, RING, ringAt, ringPaths } from "../../home/one-take-rings";
-import { oneTake } from "../../home/one-take-timeline";
+import Question from "./Question.astro";
+import SiteDeck from "./SiteDeck.astro";
+import { type homeContent, offer } from "../../home/content";
+import { PHONE, RING, ringAt, ringPaths } from "../../home/one-take-rings";
+import { STEP_SVH, sceneLength, shots, stepOf, steps, type TopicName } from "../../home/one-take-timeline";
 import { realCouples, weddingLine } from "../../home/realCouples";
 import "../../home/one-take.css";
 
-/** The opening scene: one phone on screen from the headline to a real couple. */
+/**
+ * The opening, from the headline to the real couples. On a desktop it is one
+ * pinned phone whose screen changes step by step; on touch and small screens
+ * the same texts scroll as a page, each with its own clip.
+ */
 interface Props {
   content: ReturnType<typeof homeContent>;
 }
 const { config, contactLabel, film } = Astro.props.content;
-const { topics, moving, spans, shots, anchors } = oneTake;
-const couple = realCouples[0];
+const last = steps.length - 1;
 const now = new Date();
 // Two bands around the phone with opposite tilts, interlaced beside it.
 const { cy } = ringAt(RING.gap);
@@ -23,110 +27,137 @@ const rings = [
   { name: "b", ...ringPaths({ cy, tilt: -RING.tilt }) },
 ];
 const box = `0 0 ${PHONE.width} ${PHONE.height}`;
-const labels: Record<(typeof shots)[number]["key"], string> = {
-  "take-letters": "O site Cartas do Nosso Sim no celular: capa, carta, programação e mapa",
-  "take-botanical": "O site Cinema Botânico no celular: vídeo de abertura e galeria",
-  "take-rsvp": "A confirmação de presença no celular, com telefone e PIN",
-  "take-gift": "Um convidado escolhe Café da manhã a dois e vê o total no Pix e no cartão",
-  "take-real": `O site de ${couple.names} no celular: capa, carta, foto e programação`,
-};
-const ask = (key: keyof typeof family) => family[key];
----
-<section id="inicio" class="take" data-scene data-passages={moving.map((pair) => pair.join(" ")).join()} data-hides-contact aria-labelledby="hero-title" style={`--length: ${oneTake.scroll}`}>
-  <span id="modelos" class="take-anchor" style={`--at: ${anchors.models}`}></span>
-  {["convidados", "experiencia", "dashboard"].map((id) => <span id={id} class="take-anchor" style={`--at: ${anchors.people}`}></span>)}
-  <span id="presentes" class="take-anchor" style={`--at: ${anchors.gifts}`}></span>
-  <span id="casais" class="take-anchor" style={`--at: ${anchors.couple}`}></span>
 
-  <div class="take-view">
+// The first site of each list is the one the pinned phone already shows.
+const models = [
+  {
+    name: "Cartas do Nosso Sim",
+    text: "Uma carta do casal, fotografias e tons de vinho sobre papel claro.",
+    url: config.lettersUrl,
+    clip: "page-letters",
+    label: "O site Cartas do Nosso Sim no celular: da capa ao rodapé",
+  },
+  {
+    name: "Cinema Botânico",
+    text: "Vídeo de abertura, galeria de fotos e tons de verde oliva.",
+    url: config.botanicalUrl,
+    clip: "page-botanical",
+    label: "O site Cinema Botânico no celular: da capa ao rodapé",
+  },
+];
+const couples = realCouples.map((couple) => ({
+  name: couple.names,
+  text: `${weddingLine(couple, now)} ${couple.note}`,
+  url: couple.url,
+  clip: couple.clip,
+  label: `O site de ${couple.names} no celular: da capa ao rodapé`,
+}));
+const decks = [
+  { step: stepOf("models"), mates: models.slice(1) },
+  { step: stepOf("couple"), mates: couples.slice(1) },
+];
+
+const anchors: { id: string; topic: TopicName }[] = [
+  { id: "modelos", topic: "models" },
+  { id: "convidados", topic: "people" },
+  { id: "experiencia", topic: "people" },
+  { id: "dashboard", topic: "people" },
+  { id: "presentes", topic: "gifts" },
+  { id: "casais", topic: "couple" },
+];
+// Each question's clip in the page layout; the panels are sheets on the stage too.
+const clips = {
+  time: { name: "page-time", label: "A programação do site, com os horários da cerimônia, da recepção e do jantar" },
+  place: { name: "page-place", label: "O mapa do local, com o botão para abrir a rota" },
+  rsvp: { name: "page-rsvp", label: "A confirmação de presença no celular, com telefone e PIN" },
+  count: { name: "panel-rsvp", width: 1276, height: 700, label: "Painel do casal: 14 de 27 convidados irão comparecer, com adultos e crianças" },
+  gift: { name: "page-gift", label: "Um convidado escolhe Café da manhã a dois e vê o total no Pix e no cartão" },
+  payout: { name: "panel-payout", width: 906, height: 624, label: "Painel do casal: Café da manhã a dois, compra de R$ 162,90, taxas pagas pelo convidado R$ 12,90, para vocês R$ 150,00" },
+};
+const labels: Partial<Record<(typeof shots)[number], string>> = {
+  "page-letters": models[0].label,
+  "take-rsvp": clips.rsvp.label,
+  "take-gift": clips.gift.label,
+  "page-real": couples[0].label,
+};
+---
+<section id="inicio" class="take" data-scene data-hides-contact aria-labelledby="hero-title" style={`--length: ${sceneLength}; --step: ${STEP_SVH}svh`}>
+  {anchors.map(({ id, topic }) => <span id={id} class={`take-anchor take-at-${topic}`} style={`--at: ${stepOf(topic)}`}></span>)}
+
+  <div class="take-view" data-scene-view>
     <div class="take-paper" aria-hidden="true">
-      <i class="paper-sage" data-span={spans.sage}></i>
-      <i class="paper-sand" data-span={spans.sand}></i>
-      <i class="paper-end" data-span={spans.paper}></i>
+      <i class="paper-sage" data-steps={`${stepOf("people")}-${last}`}></i>
+      <i class="paper-sand" data-steps={`${stepOf("gifts")}-${last}`}></i>
+      <i class="paper-end" data-steps={`${stepOf("couple")}-${last}`}></i>
     </div>
 
     <div class="take-text">
-      <div class="take-block take-hero" data-topic={topics.hero}>
-        <h1 id="hero-title">O site do seu<br /><em>casamento.</em></h1>
-        <p class="take-lede">Fotos, confirmações de presença e lista de presentes em dinheiro em um só lugar. Montamos o site com vocês, do jeito que imaginam, e vocês acompanham convidados e presentes pelo painel.</p>
-        <p class="hero-offer">{offer.modelPrice} tudo incluso, em até {offer.siteInstallments}x · pronto em {offer.delivery}</p>
-        <div class="hero-actions" data-track-position="inicio">
-          <a class="button button-wine" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a>
-          <a class="button button-outline" href="#modelos">Explorar modelos <span aria-hidden="true">↗</span></a>
-          <TutorialLink clip={film} />
+      <div class="take-chapter take-chapter-hero">
+        <div class="take-block take-hero" data-step={stepOf("hero")} data-state="on">
+          <h1 id="hero-title">O site do seu<br /><em>casamento.</em></h1>
+          <p class="take-lede">Fotos, confirmações de presença e lista de presentes em dinheiro em um só lugar. Montamos o site com vocês, do jeito que imaginam, e vocês acompanham convidados e presentes pelo painel.</p>
+          <p class="hero-offer">{offer.modelPrice} tudo incluso, em até {offer.siteInstallments}x · pronto em {offer.delivery}</p>
+          <div class="hero-actions" data-track-position="inicio">
+            <a class="button button-wine" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a>
+            <a class="button button-outline" href="#modelos">Explorar modelos <span aria-hidden="true">↗</span></a>
+            <TutorialLink clip={film} />
+          </div>
         </div>
       </div>
 
-      <div class="take-block" data-topic={topics.models} data-state="off">
-        <h2 id="models-title">Escolham o modelo<br /><em>de vocês.</em></h2>
-        <p class="take-lede">Dois estilos, com as mesmas ferramentas para organizar o casamento. Personalizamos fotos, cores e textos com vocês.</p>
-      </div>
-      <div class="take-block take-model" data-topic={topics.cartas} data-state="off">
-        <h3>Cartas do Nosso Sim</h3>
-        <p class="take-lede">Uma carta do casal, fotografias e tons de vinho sobre papel claro.</p>
-        <a class="text-link" href={config.lettersUrl} target="_blank" rel="noopener noreferrer">Ver demonstração <span class="sr-only">(abre em nova aba)</span><span aria-hidden="true">↗</span></a>
-      </div>
-      {(["time", "place"] as const).map((key, index) => (
-        <div class="take-block" data-topic={index ? topics.godfather : topics.aunt} data-state="off">
-          <p class="ask">{ask(key).ask}</p>
-          <p class="ask-who">{ask(key).who}</p>
-          <p class="answer">{ask(key).answer}</p>
+      <div class="take-chapter take-chapter-models">
+        <div class="take-block take-sites" data-step={stepOf("models")}>
+          <h2 id="models-title">Escolham o modelo<br /><em>de vocês.</em></h2>
+          <p class="take-lede">As ferramentas são as mesmas em todos. Personalizamos fotos, cores e textos com vocês.</p>
+          <SiteDeck step={stepOf("models")} sites={models} action="Ver demonstração" name="Modelos">
+            <p class="take-note">Marina &amp; Caio, o casal das demonstrações, é fictício.</p>
+          </SiteDeck>
         </div>
-      ))}
-      <div class="take-block take-model" data-topic={topics.botanical} data-state="off">
-        <h3>Cinema Botânico</h3>
-        <p class="take-lede">Vídeo de abertura, galeria de fotos e tons de verde oliva.</p>
-        <a class="text-link" href={config.botanicalUrl} target="_blank" rel="noopener noreferrer">Ver demonstração <span class="sr-only">(abre em nova aba)</span><span aria-hidden="true">↗</span></a>
-        <p class="take-note">Os casais das demonstrações, Marina &amp; Caio e Lívia &amp; Tomás, são fictícios.</p>
+        <Question topic="time" clip={clips.time} />
+        <Question topic="place" clip={clips.place} />
       </div>
 
-      <div class="take-block" data-topic={topics.people} data-state="off">
-        <h2>Acompanhem<br />cada <em>confirmação.</em></h2>
-        <p class="take-lede">Organizem a lista por família e vejam quem confirmou ou ainda não respondeu.</p>
-      </div>
-      {(["rsvp", "count"] as const).map((key, index) => (
-        <div class="take-block" data-topic={index ? topics.caterer : topics.grandmother} data-state="off">
-          <p class="ask">{ask(key).ask}</p>
-          <p class="ask-who">{ask(key).who}</p>
-          <p class="answer">{ask(key).answer}</p>
+      <div class="take-chapter take-chapter-people">
+        <div class="take-block" data-step={stepOf("people")}>
+          <h2>Acompanhem<br />cada <em>confirmação.</em></h2>
+          <p class="take-lede">Organizem a lista por família e vejam quem confirmou ou ainda não respondeu.</p>
         </div>
-      ))}
-
-      <div class="take-block" data-topic={topics.gifts} data-state="off">
-        <h2>Presentes para<br /><em>os planos do casal.</em></h2>
-        <p class="take-lede">Montem uma lista para a lua de mel, a casa ou outros planos. <strong>Vocês recebem 100% do valor de cada presente.</strong></p>
-        <p class="take-note take-wide">No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. A única tarifa de vocês é a de saque: {offer.withdrawalFee} por saque.</p>
+        <Question topic="rsvp" clip={clips.rsvp} />
+        <Question topic="count" clip={clips.count} />
       </div>
-      {(["gift", "payout"] as const).map((key, index) => (
-        <div class="take-block" data-topic={index ? topics.payout : topics.cousin} data-state="off">
-          <p class="ask">{ask(key).ask}</p>
-          <p class="ask-who">{ask(key).who}</p>
-          <p class="answer">{ask(key).answer}</p>
-          {index === 1 && <p class="take-note take-narrow">No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. A única tarifa de vocês é a de saque: {offer.withdrawalFee} por saque.</p>}
-        </div>
-      ))}
 
-      <div class="take-block take-couple" data-topic={topics.couple} data-state="off">
-          <h2>Já no ar,<br /><em>com um casal<br class="take-wide" /> de verdade.</em></h2>
-          <h3>{couple.names}</h3>
-          <p class="take-lede">{weddingLine(couple, now)} <span class="take-couple-note">{couple.note}</span></p>
-          <a class="text-link" href={couple.url} target="_blank" rel="noopener noreferrer">Abrir o site deles <span class="sr-only">(abre em nova aba)</span><span aria-hidden="true">↗</span></a>
+      <div class="take-chapter take-chapter-gifts">
+        <div class="take-block" data-step={stepOf("gifts")}>
+          <h2>Presentes para<br /><em>os planos do casal.</em></h2>
+          <p class="take-lede">Montem uma lista para a lua de mel, a casa ou outros planos. <strong>Vocês recebem 100% do valor de cada presente.</strong></p>
+          <p class="take-note">No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. A única tarifa de vocês é a de saque: {offer.withdrawalFee} por saque. Pagamentos processados por Pagar.me, uma empresa Stone.</p>
+        </div>
+        <Question topic="gift" clip={clips.gift} />
+        <Question topic="payout" clip={clips.payout} />
+      </div>
+
+      <div class="take-chapter take-chapter-couple">
+        <div class="take-block take-sites" data-step={stepOf("couple")}>
+          <h2>Já no ar,<br /><em>{couples.length > 1 ? "com casais de verdade." : "com um casal de verdade."}</em></h2>
+          <SiteDeck step={stepOf("couple")} sites={couples} action="Abrir o site deles" name="Casais" />
+        </div>
       </div>
     </div>
 
-    <div class="take-sheet take-sheet-count" data-span={spans.catererIn}>
-      <div class="sheet" data-span={spans.catererOut}>
-        <LoopVideo name="panel-rsvp" width={1276} height={700} label="Painel do casal: 14 de 27 convidados irão comparecer, com adultos e crianças" />
+    {(["count", "payout"] as const).map((topic) => (
+      <div class={`take-sheet take-sheet-${topic}`} data-steps={String(stepOf(topic))}>
+        <div class="sheet"><LoopVideo {...clips[topic]} /></div>
       </div>
-    </div>
-    <div class="take-sheet take-sheet-payout" data-span={spans.payoutIn}>
-      <div class="sheet" data-span={spans.payoutOut}>
-        <LoopVideo name="panel-payout" width={906} height={624} label="Painel do casal: Café da manhã a dois, compra de R$ 162,90, taxas pagas pelo convidado R$ 12,90, para vocês R$ 150,00" />
-      </div>
-    </div>
+    ))}
 
-    <div class="take-rig" data-span={spans.rings} style={`--ring-lift: ${narrowLift()}%`}>
-      <div class="take-rings take-rings-back" data-span={spans.rings} aria-hidden="true">
+    {decks.map(({ step, mates }) => mates.map((mate) => (
+      <div class="take-mate" data-deck={step}>
+        <div class="phone"><video data-src={`/product/${mate.clip}.mp4`} poster={`/product/${mate.clip}.jpg`} width={540} height={1168} aria-label={mate.label} muted loop playsinline preload="none"></video></div>
+      </div>
+    )))}
+
+    <div class="take-rig" data-rig>
+      <div class="take-rings take-rings-back" data-steps={`1-${last}`} aria-hidden="true">
         <svg class="take-ring-defs" viewBox={box}>
           <defs>
             <linearGradient id="take-gold" gradientUnits="objectBoundingBox" x1="0" x2="1" y1="0" y2="0">
@@ -154,14 +185,12 @@ const ask = (key: keyof typeof family) => family[key];
       </div>
       <div class="phone take-phone">
         {shots.map((shot, index) => (
-          <div class="take-screen" data-span={shot.fade} data-first={index === 0 ? "" : undefined}>
-            <div class="take-clip" data-span={shot.span}>
-              <ScrubVideo name={shot.key} from={shot.from} to={shot.to} label={labels[shot.key]} />
-            </div>
+          <div class="take-screen" data-screen data-on={index === 0 ? "" : undefined}>
+            <video data-shot={shot} data-src={`/product/${shot}.mp4`} loop={shot.startsWith("page-")} poster={shot.startsWith("page-") ? `/product/${shot}.jpg` : `/product/posters/${shot}-0.jpg`} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
           </div>
         ))}
       </div>
-      <div class="take-rings take-rings-front" data-span={spans.rings} aria-hidden="true">
+      <div class="take-rings take-rings-front" data-steps={`1-${last}`} aria-hidden="true">
         {rings.map((ring) => (
           <svg class={`take-ring take-ring-${ring.name}`} viewBox={box} preserveAspectRatio="none">
             <g clip-path="url(#take-screen-clip)" class="take-ring-shadow">

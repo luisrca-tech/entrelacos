@@ -746,9 +746,6 @@ body:has(.consent-notice:not([hidden])) {
   display: none;
 }
 @media (max-width: 760px) {
-  :root {
-    --sticky-contact-height: 4.5rem;
-  }
   .sticky-contact {
     display: block;
     position: fixed;
@@ -774,12 +771,6 @@ body:has(.consent-notice:not([hidden])) {
   }
   .sticky-contact .button:hover {
     transform: none;
-  }
-  body:has(.sticky-contact) {
-    padding-bottom: calc(
-      var(--sticky-contact-height) +
-      env(safe-area-inset-bottom)
-    );
   }
   .consent-notice {
     right: 0.75rem;
