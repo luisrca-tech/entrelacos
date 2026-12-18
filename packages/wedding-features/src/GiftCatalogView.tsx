@@ -312,7 +312,7 @@ export function GiftCatalogView({
       <div
         ref={setList}
         data-gift-list
-        className="relative min-w-0 scroll-mt-4"
+        className="relative min-w-0 scroll-mt-3"
       >
         <span
           ref={setListStart}

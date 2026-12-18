@@ -448,15 +448,15 @@ html[data-wedding-theme="route"] :focus-visible {
   color: #fff;
 }
 
-/* Every shortcut fits the smallest phones; "Confirmar" is the last one. */
-@media (max-width: 374px) {
+/* Every shortcut fits narrow phones; "Confirmar" is the last one. */
+@media (max-width: 399px) {
   .route-dock-list {
     gap: 0;
     padding: 0.25rem;
   }
 
   .route-dock a {
-    min-width: 3rem;
+    min-width: min(3.9rem, 17.5vw);
     padding: 0.35rem 0.3rem;
     font-size: 0.66rem;
   }
@@ -1262,7 +1262,7 @@ html[data-wedding-theme="route"] :focus-visible {
   border: 1px solid rgba(243, 231, 204, 0.16);
   border-radius: 1.25rem;
   padding: 0.35rem;
-  background: color-mix(in srgb, var(--route-navy) 94%, transparent);
+  background: var(--route-navy);
   box-shadow: 0 1.25rem 2.5rem rgba(15, 27, 49, 0.28);
 }
 
