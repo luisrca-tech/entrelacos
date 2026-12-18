@@ -215,6 +215,9 @@ export function GiftCatalogView({
   const firstPosition = paging
     ? (paging.page - 1) * giftCatalogLimits.pageSize + 1
     : 1;
+  // Page 2 of 1 happens when gifts leave the list: keep the way back.
+  const hasPages =
+    paging !== undefined && (paging.totalPages > 1 || paging.page > 1);
   const query = paging?.query?.trim() ?? "";
   const onSearch = paging?.onSearch;
   const detailGift = gifts.find((gift) => gift.id === detailId) ?? null;
@@ -280,8 +283,9 @@ export function GiftCatalogView({
             <p className="m-0 text-template-muted" aria-live="polite">
               {!paging.loading && !paging.error && (
                 <>
-                  Página {paging.page} de {paging.totalPages} · {paging.total}{" "}
-                  presentes
+                  {hasPages &&
+                    `Página ${paging.page} de ${paging.totalPages} · `}
+                  {paging.total} presentes
                 </>
               )}
             </p>
@@ -411,7 +415,7 @@ export function GiftCatalogView({
         )}
       </div>
 
-      {paging && (
+      {paging && hasPages && (
         <GiftPagingBar
           compact={isCompact}
           visible={listStarted}

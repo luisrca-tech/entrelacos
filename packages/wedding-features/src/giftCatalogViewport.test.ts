@@ -10,6 +10,7 @@ describe("scrolled past marker", () => {
   let root: Root;
   let host: HTMLElement;
   let callback: Callback | null;
+  let options: IntersectionObserverInit | undefined;
   const disconnect = vi.fn();
 
   function Probe({ target }: { target: Element | null }) {
@@ -37,8 +38,9 @@ describe("scrolled past marker", () => {
     vi.stubGlobal(
       "IntersectionObserver",
       class {
-        constructor(cb: Callback) {
+        constructor(cb: Callback, init?: IntersectionObserverInit) {
           callback = cb;
+          options = init;
         }
         observe() {}
         disconnect = disconnect;
@@ -69,6 +71,15 @@ describe("scrolled past marker", () => {
     expect(past()).toBe("true");
     await emit(120);
     expect(past()).toBe("false");
+  });
+  it("also watches below the viewport, so a jump over the whole list is noticed", async () => {
+    const marker = document.createElement("i");
+    await act(async () =>
+      root.render(createElement(Probe, { target: marker })),
+    );
+    const [top, , bottom] = (options?.rootMargin ?? "").split(" ");
+    expect(top).toBe("0px");
+    expect(Number.parseInt(bottom, 10)).toBeGreaterThanOrEqual(100_000);
   });
   it("stops observing when the marker goes away", async () => {
     const marker = document.createElement("i");

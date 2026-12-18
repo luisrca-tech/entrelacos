@@ -38,10 +38,15 @@ export function useScrolledPast(target: Element | null): boolean {
       setPast(false);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry)
-        setPast(entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0));
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry)
+          setPast(entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0));
+      },
+      // Everything below the viewport counts as in view. Otherwise an anchor
+      // jump from above the list to below it never changes the intersection.
+      { rootMargin: "0px 0px 1000000px 0px" },
+    );
     observer.observe(target);
     return () => observer.disconnect();
   }, [target]);

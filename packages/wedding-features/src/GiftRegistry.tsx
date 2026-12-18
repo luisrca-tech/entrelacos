@@ -64,6 +64,8 @@ export type GiftRegistryProps = WeddingGiftsApiOptions & {
    * while it is hidden for guests, with a link to finish the setup.
    */
   panelOrigin?: string;
+  /** Maps a catalog photo to the address shown, for hosts that serve their own. */
+  resolveImageUrl?: (url: string) => string;
 };
 
 const finalPaymentStates = new Set(["RECEIVED", "REFUNDED", "CLOSED_UNPAID"]);
@@ -132,6 +134,7 @@ function GiftRegistryRuntime({
   liveDemoSiteId,
   pagarmePublicKey: publicKeyOverride,
   panelOrigin,
+  resolveImageUrl,
   catalogOwner,
 }: GiftRegistryProps & { catalogOwner: { current: CatalogOwner } }) {
   const publicKey = publicKeyOverride ?? pagarmePublicKey();
@@ -675,7 +678,21 @@ function GiftRegistryRuntime({
           recoveryOnly={recovering}
           paymentGiftId={pendingGift?.id ?? null}
           onViewPayment={() => setPaymentOpen(true)}
-          gifts={currentCatalog.gifts}
+          gifts={
+            resolveImageUrl
+              ? currentCatalog.gifts.map((gift) =>
+                  gift.image
+                    ? {
+                        ...gift,
+                        image: {
+                          ...gift.image,
+                          url: resolveImageUrl(gift.image.url),
+                        },
+                      }
+                    : gift,
+                )
+              : currentCatalog.gifts
+          }
           mode={currentCatalog.mode}
           busy={outcomePending || catalogLoading || catalogError}
           paymentsDisabled={!paymentsEnabled}
