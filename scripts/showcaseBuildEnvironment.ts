@@ -51,6 +51,7 @@ export function showcaseBuildEnvironment(
       { landing, letters, exclusive, botanical }[app] ?? botanical,
     PUBLIC_BOTANICAL_DEMO_URL: botanical,
     PUBLIC_LETTERS_DEMO_URL: letters,
-    PUBLIC_EXCLUSIVE_DEMO_URL: exclusive,
+    // Production only: no development Worker exists, and the preview sends nothing.
+    PUBLIC_EXCLUSIVE_DEMO_URL: "https://demo-exclusivo.entrelacosbr.site/",
   };
 }

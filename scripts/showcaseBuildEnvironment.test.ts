@@ -94,21 +94,21 @@ describe("reviewed showcase build environments", () => {
       expect(values).toMatchObject({
         APP_ENV: environment,
         PUBLIC_SITE_URL: `https://${host}.entrelacosbr.site/`,
-        PUBLIC_EXCLUSIVE_DEMO_URL: `https://${host}.entrelacosbr.site/`,
+        PUBLIC_EXCLUSIVE_DEMO_URL: "https://demo-exclusivo.entrelacosbr.site/",
         PUBLIC_SITE_ID: "",
         PUBLIC_LIVE_DEMO_SITE_ID: "",
       });
     },
   );
   it.each(["botanical", "letters", "landing"])(
-    "tells the %s build where the exclusive showcase lives",
+    "links every %s build to the only deployed exclusive showcase",
     (app) => {
       expect(
         showcaseBuildEnvironment(app, "production").PUBLIC_EXCLUSIVE_DEMO_URL,
       ).toBe("https://demo-exclusivo.entrelacosbr.site/");
       expect(
         showcaseBuildEnvironment(app, "development").PUBLIC_EXCLUSIVE_DEMO_URL,
-      ).toBe("https://demo-exclusivo-dev.entrelacosbr.site/");
+      ).toBe("https://demo-exclusivo.entrelacosbr.site/");
     },
   );
   it("rejects unknown targets rather than defaulting to production", () => {
