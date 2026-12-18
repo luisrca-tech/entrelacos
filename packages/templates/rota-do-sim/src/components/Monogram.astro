@@ -1,0 +1,17 @@
+---
+/** Two initials in an aircraft window, parted by a flight line. */
+interface Props {
+  initials: string[];
+  class?: string;
+}
+const { initials, class: className } = Astro.props;
+const [first = "", second = ""] = initials;
+---
+<svg class:list={["route-monogram", className]} viewBox="0 0 60 76" aria-hidden="true">
+  <rect x="1.5" y="1.5" width="57" height="73" rx="28.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+  <rect x="5.5" y="5.5" width="49" height="65" rx="24.5" fill="none" stroke="currentColor" stroke-width="0.6" opacity="0.6" />
+  <text x="22.5" y="37" text-anchor="middle">{first}</text>
+  <text x="38.5" y="58.5" text-anchor="middle">{second}</text>
+  <path class="route-monogram-line" d="M13 50C22 48 38 38 46 25" fill="none" stroke-width="1.1" stroke-linecap="round" />
+  <path class="route-monogram-plane" d="M0-5.2 1.3-1.2 5 1.2V2.4L1.1 1.3.7 4 2 5.2H-2L-.7 4-1.1 1.3-5 2.4V1.2L-1.3-1.2Z" transform="translate(47.4 22.4) rotate(31)" />
+</svg>

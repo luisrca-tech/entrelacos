@@ -1,0 +1,24 @@
+---
+import { CoverSection, GuideTeaserSection, PostcardSection, RouteLayout, VenueSection, WeekendSection } from "@entrelacos/template-rota-do-sim/v1";
+import { AdminRecognition } from "@entrelacos/wedding-features";
+import GuestFeatures from "../components/GuestFeatures.astro";
+import InactivePage from "../components/InactivePage.astro";
+import { access, cover, footer, guideTeaser, homeDock, homeSeo, inactive, landingUrl, pages, postcard, site, venue, weekend } from "../demoContent";
+import "../styles/tailwind.css";
+---
+
+<RouteLayout locale="pt-BR" site={site} seo={homeSeo} pages={pages} currentPage="/" darkTop dock={inactive ? [] : homeDock} footer={inactive ? undefined : footer}>
+  <Fragment slot="head"><link rel="icon" href="/marina-caio-monogram.svg" type="image/svg+xml" /></Fragment>
+  {inactive ? <InactivePage /> : (
+    <Fragment>
+      <CoverSection content={cover} />
+      <PostcardSection content={postcard} />
+      <WeekendSection content={weekend} />
+      <VenueSection content={venue} />
+      <GuideTeaserSection content={guideTeaser} />
+      <GuestFeatures />
+    </Fragment>
+  )}
+  <Fragment slot="footer-attribution"><a href={landingUrl}>{footer.attribution}</a></Fragment>
+  <Fragment slot="admin-access">{!inactive && access.siteId && access.apiOrigin && access.panelOrigin && <AdminRecognition {...access} client:load />}</Fragment>
+</RouteLayout>

@@ -77,12 +77,20 @@ export function landingConfig(env: Environment, production: boolean) {
     "PUBLIC_LETTERS_DEMO_URL",
     production,
   );
-  if (botanicalUrl === lettersUrl)
+  // Optional until its showcase is deployed: without it the model stays hidden.
+  const exclusiveSource =
+    env.PUBLIC_EXCLUSIVE_DEMO_URL ??
+    (production ? undefined : "http://localhost:4325/");
+  const exclusiveUrl = exclusiveSource
+    ? destination(exclusiveSource, "PUBLIC_EXCLUSIVE_DEMO_URL", production)
+    : null;
+  const demos = [botanicalUrl, lettersUrl, exclusiveUrl].filter(Boolean);
+  if (new Set(demos).size !== demos.length)
     throw new Error("Template destinations must remain independent.");
   const contactUrl = destination(
     env.PUBLIC_CONTACT_URL || defaultContactUrl,
     "PUBLIC_CONTACT_URL",
     production,
   );
-  return { siteUrl, botanicalUrl, lettersUrl, contactUrl };
+  return { siteUrl, botanicalUrl, lettersUrl, exclusiveUrl, contactUrl };
 }

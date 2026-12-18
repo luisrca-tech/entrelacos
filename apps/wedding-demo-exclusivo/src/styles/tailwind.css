@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@entrelacos/ui/styles.css";
+@import "@entrelacos/wedding-features/theme.css";
+@import "@entrelacos/template-rota-do-sim/theme.css";
+
+@source "../../../../packages/ui/src";
+@source "../../../../packages/templates/rota-do-sim/src";
+@source "../../../../packages/wedding-features/src";

@@ -1,0 +1,30 @@
+---
+import type { PostcardContent } from "../content";
+
+interface Props {
+  content: PostcardContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <article class="route-postcard" data-route-reveal>
+    <div class="route-stamp" data-route-stamp aria-hidden="true"><strong>{content.stamp.code}</strong><span>{content.stamp.caption}</span></div>
+      <svg class="route-postmark" viewBox="0 0 120 120" data-route-stamp style="--i: 1" aria-hidden="true">
+        <circle cx="60" cy="60" r="44" fill="none" stroke="currentColor" stroke-width="2" />
+        <circle cx="60" cy="60" r="34" fill="none" stroke="currentColor" stroke-width="1" />
+        <path id={`${content.id}-postmark-top`} d="M22 60a38 38 0 0 1 76 0" fill="none" />
+        <path id={`${content.id}-postmark-bottom`} d="M26 66a34 34 0 0 0 68 0" fill="none" />
+        <text font-size="10" letter-spacing="2" fill="currentColor"><textPath href={`#${content.id}-postmark-top`} startOffset="50%" text-anchor="middle">{content.postmark.top}</textPath></text>
+        <text font-size="10" letter-spacing="2" fill="currentColor"><textPath href={`#${content.id}-postmark-bottom`} startOffset="50%" text-anchor="middle">{content.postmark.bottom}</textPath></text>
+        <path d="M4 50q14-8 28 0t28 0 28 0 28 0M4 70q14-8 28 0t28 0 28 0 28 0" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.6" />
+      </svg>
+    <figure class="route-postcard-photo">
+      <img src={content.photo.src} alt={content.photo.alt} width={content.photo.width} height={content.photo.height} loading="lazy" />
+    </figure>
+    <div class="route-postcard-text">
+      <h2 id={`${content.id}-title`}>{content.title}</h2>
+      {content.paragraphs.map((paragraph) => <p>{paragraph}</p>)}
+      <p class="route-signature">{content.signature}</p>
+    </div>
+  </article>
+</section>

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "NO_COLOR=0 turbo run dev",
+    "dev:exclusive": "bun scripts/devExclusive.ts",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "biome check .",

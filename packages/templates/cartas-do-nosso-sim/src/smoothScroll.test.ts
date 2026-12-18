@@ -76,6 +76,21 @@ describe("Letters smooth scroll", () => {
     await Promise.resolve();
     expect(instances[0].stop).toHaveBeenCalledTimes(2);
   });
+  it("drops its momentum before the gift list changes page", () => {
+    const { instances } = setup();
+    document.body.innerHTML =
+      "<nav data-gift-paging-bar><button><span></span></button></nav><button id=other></button>";
+    const order: string[] = [];
+    instances[0].stop.mockImplementation(() => order.push("stop"));
+    instances[0].start.mockImplementation(() => order.push("start"));
+    document.body.addEventListener("click", () => order.push("page"), {
+      once: true,
+    });
+    document.querySelector("span")?.click();
+    expect(order).toEqual(["stop", "start", "page"]);
+    document.getElementById("other")?.click();
+    expect(instances[0].stop).toHaveBeenCalledOnce();
+  });
   it("destroys on pagehide and restores exactly one instance on cached return", () => {
     const { instances, create } = setup();
     window.dispatchEvent(

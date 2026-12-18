@@ -16,6 +16,7 @@ const contactUrl = defaultContactUrl;
 const destinations: ClickDestinations = {
   botanicalUrl: "https://demo-botanico.example/",
   lettersUrl: "https://demo-cartas.example/",
+  exclusiveUrl: "https://demo-exclusivo.example/",
   contactUrl,
 };
 const ids = { metaPixelId: "123456789012345", ga4Id: "G-TEST123" };
@@ -96,11 +97,20 @@ describe("click classification", () => {
     ["https://demo-botanico.example/?x=1", "Cinema Botânico"],
     ["https://demo-cartas.example/", "Cartas do Nosso Sim"],
     ["https://demo-cartas.example/#mural", "Cartas do Nosso Sim"],
+    ["https://demo-exclusivo.example/", "Rota do Sim"],
   ])("classifies %s as a demo view", (href, name) => {
     expect(classifyClick(href, "rodape", destinations)).toEqual({
       kind: "demo",
       contentName: name,
     });
+  });
+  it("ignores the exclusive model while it has no destination", () => {
+    expect(
+      classifyClick("https://demo-exclusivo.example/", "inicio", {
+        ...destinations,
+        exclusiveUrl: null,
+      }),
+    ).toBeNull();
   });
   it("classifies the contact link with its position, even with a ref", () => {
     expect(

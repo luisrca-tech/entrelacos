@@ -44,6 +44,18 @@ const models = [
     clip: "page-botanical",
     label: "O site Cinema Botânico no celular: da capa ao rodapé",
   },
+  // An example of the Exclusive plan; hidden until its showcase has a public URL.
+  ...(config.exclusiveUrl
+    ? [
+        {
+          name: "Rota do Sim",
+          text: "Exemplo de Site Exclusivo: casamento em outro país, com guia de viagem e roteiro do fim de semana.",
+          url: config.exclusiveUrl,
+          clip: "page-exclusive",
+          label: "O site Rota do Sim no celular: da capa ao rodapé",
+        },
+      ]
+    : []),
 ];
 const couples = realCouples.map((couple) => ({
   name: couple.names,
@@ -108,7 +120,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
       <div class="take-chapter take-chapter-models">
         <div class="take-block take-sites" data-step={stepOf("models")}>
           <h2 id="models-title">Escolham o modelo<br /><em>de vocês.</em></h2>
-          <p class="take-lede">As ferramentas são as mesmas em todos. Personalizamos fotos, cores e textos com vocês.</p>
+          <p class="take-lede">As ferramentas são as mesmas em todos. Personalizamos fotos, cores e textos com vocês; no Exclusivo, também as seções.</p>
           <SiteDeck step={stepOf("models")} sites={models} action="Ver demonstração" name="Modelos">
             <p class="take-note">Marina &amp; Caio, o casal das demonstrações, é fictício.</p>
           </SiteDeck>

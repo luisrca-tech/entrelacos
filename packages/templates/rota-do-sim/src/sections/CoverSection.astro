@@ -1,0 +1,60 @@
+---
+import { type CoverContent, validateCoverContent } from "../content";
+import { countdownLabel, daysUntil } from "../runtime/countdown";
+
+interface Props {
+  content: CoverContent;
+}
+const { content } = Astro.props;
+validateCoverContent(content);
+const countdown = countdownLabel(daysUntil(new Date(), content.date, content.timeZone));
+const [primary, secondary] = content.actions;
+---
+<section id={content.id} class="route-cover" aria-labelledby={`${content.id}-title`} data-route-dark-top>
+  <figure class="route-cover-photo">
+    <img src={content.photo.src} alt={content.photo.alt} width={content.photo.width} height={content.photo.height} fetchpriority="high" />
+  </figure>
+  <div class="route-cover-copy">
+    <p class="route-eyebrow" data-route-intro style="--i: 0">{content.eyebrow}</p>
+    <h1 class="route-names" id={`${content.id}-title`} data-route-intro style="--i: 1">
+      <span>{content.names[0]}</span>
+      <span><em>&amp;</em> {content.names[1]}</span>
+    </h1>
+  </div>
+  <div class="route-boarding" data-route-intro style="--i: 5">
+    <div class="route-boarding-main">
+      <p class="route-boarding-caption route-mono"><span>{content.boardLabel}</span><span aria-hidden="true">{content.names.join(" & ")}</span></p>
+      <dl class="route-board" aria-label={content.boardLabel}>
+        {content.board.map((row) => (
+          <div class="route-board-row">
+            <dt class="route-mono">{row.label}</dt>
+            <dd>
+              <span class="sr-only">{row.value}</span>
+              <span class="route-flaps" data-route-flaps aria-hidden="true">
+                {Array.from(row.value).map((character) => (
+                  <i class="route-flap" data-flap data-blank={character === " " ? "" : undefined}>{character}</i>
+                ))}
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+    <div class="route-boarding-stub">
+      {countdown && <p class="route-countdown" data-route-countdown data-date={content.date} data-zone={content.timeZone}>{countdown}</p>}
+      <a class="route-button route-button--sun" href={primary.href}>{primary.label}</a>
+      {secondary && <a class="route-link" href={secondary.href}>{secondary.label}</a>}
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>

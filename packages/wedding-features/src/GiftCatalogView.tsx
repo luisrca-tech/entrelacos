@@ -7,7 +7,7 @@ import { cn, giftPaymentsComingSoonMessage } from "@entrelacos/ui";
 import { type CSSProperties, useId, useState } from "react";
 import { GiftPagingBar } from "./GiftPagingBar";
 import { GiftSearchField } from "./GiftSearchField";
-import { useCompactViewport, useScrolledPast } from "./giftCatalogViewport";
+import { useCompactViewport, useListReached } from "./giftCatalogViewport";
 import { SiteDialog, siteDialogCloseClass } from "./SiteDialog";
 
 type Mode = "disabled" | "sandbox" | "live" | "demonstration";
@@ -191,6 +191,8 @@ function rowPrice(gift: PublicGiftItem, mode: Mode): string {
   return currencyFormatter.format((startingAtCents ?? gift.nominalCents) / 100);
 }
 
+const loadingMessage = "Carregando presentes…";
+
 export function GiftCatalogView({
   gifts,
   mode,
@@ -206,15 +208,19 @@ export function GiftCatalogView({
   const comingSoonId = useId();
   const detailHeadingId = useId();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [list, setList] = useState<HTMLDivElement | null>(null);
   const viewportCompact = useCompactViewport();
   const isCompact = compact ?? viewportCompact;
   const [listStart, setListStart] = useState<HTMLElement | null>(null);
-  const listStarted = useScrolledPast(listStart);
+  const listReached = useListReached(listStart);
   const [detailId, setDetailId] = useState<string | null>(null);
   if (mode === "disabled" || (gifts.length === 0 && !paging)) return null;
   const firstPosition = paging
     ? (paging.page - 1) * giftCatalogLimits.pageSize + 1
     : 1;
+  // Page 2 of 1 happens when gifts leave the list: keep the way back.
+  const hasPages =
+    paging !== undefined && (paging.totalPages > 1 || paging.page > 1);
   const query = paging?.query?.trim() ?? "";
   const onSearch = paging?.onSearch;
   const detailGift = gifts.find((gift) => gift.id === detailId) ?? null;
@@ -222,15 +228,10 @@ export function GiftCatalogView({
 
   const goToPage = (page: number) => {
     paging?.onPage(page);
-    const node = root;
-    if (node && node.getBoundingClientRect().top < 0)
-      node.scrollIntoView?.({
-        block: "start",
-        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-          .matches
-          ? "auto"
-          : "smooth",
-      });
+    if (list && root && root.getBoundingClientRect().top < 0)
+      // Not smooth: the new page is often shorter, and the way up would cross
+      // the sections after the list, flashing their controls.
+      list.scrollIntoView?.({ block: "start", behavior: "instant" });
   };
   const actionProps = {
     mode,
@@ -251,10 +252,7 @@ export function GiftCatalogView({
   ) : null;
 
   return (
-    <div
-      ref={setRoot}
-      className="grid min-w-0 scroll-mt-[calc(var(--template-header-height,4rem)+1rem)] gap-5 text-template-ink"
-    >
+    <div ref={setRoot} className="grid min-w-0 gap-5 text-template-ink">
       {mode === "demonstration" && (
         <p role="status" className="m-0 text-template-muted">
           Demonstração da lista de presentes. Contribuições indisponíveis;
@@ -267,9 +265,9 @@ export function GiftCatalogView({
           <div data-gift-summary className="grid min-w-0 gap-3">
             {searchField}
             <p className="m-0 text-template-muted" aria-live="polite">
-              {!paging.loading && !paging.error && (
-                <>{paging.total} presentes</>
-              )}
+              {paging.loading
+                ? loadingMessage
+                : !paging.error && <>{paging.total} presentes</>}
             </p>
           </div>
         ) : (
@@ -278,17 +276,19 @@ export function GiftCatalogView({
             className="flex min-w-0 flex-wrap items-center justify-between gap-3"
           >
             <p className="m-0 text-template-muted" aria-live="polite">
-              {!paging.loading && !paging.error && (
-                <>
-                  Página {paging.page} de {paging.totalPages} · {paging.total}{" "}
-                  presentes
-                </>
-              )}
+              {paging.loading
+                ? loadingMessage
+                : !paging.error && (
+                    <>
+                      {hasPages &&
+                        `Página ${paging.page} de ${paging.totalPages} · `}
+                      {paging.total} presentes
+                    </>
+                  )}
             </p>
             {searchField}
           </div>
         ))}
-      {paging?.loading && <p role="status">Carregando presentes…</p>}
       {paging && !paging.loading && !paging.error && gifts.length === 0 && (
         <div className="grid justify-items-start gap-3">
           <p role="status" className="m-0">
@@ -308,7 +308,12 @@ export function GiftCatalogView({
         </div>
       )}
 
-      <div className="relative min-w-0">
+      {/* Pages scroll here; every template pads the document for its header. */}
+      <div
+        ref={setList}
+        data-gift-list
+        className="relative min-w-0 scroll-mt-3"
+      >
         <span
           ref={setListStart}
           aria-hidden="true"
@@ -411,15 +416,15 @@ export function GiftCatalogView({
         )}
       </div>
 
-      {paging && (
+      {paging && hasPages && (
         <GiftPagingBar
           compact={isCompact}
-          visible={listStarted}
+          visible={listReached}
           page={paging.page}
           pageSize={giftCatalogLimits.pageSize}
           total={paging.total}
           totalPages={paging.totalPages}
-          disabled={paging.loading || paging.error}
+          disabled={paging.loading}
           onPage={goToPage}
         />
       )}
