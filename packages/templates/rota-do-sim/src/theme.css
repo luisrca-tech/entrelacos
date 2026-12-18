@@ -392,10 +392,6 @@ html[data-wedding-theme="route"] :focus-visible {
   transform: translateY(1.5rem);
 }
 
-.route-dock[data-yielded] .route-dock-list {
-  pointer-events: none;
-}
-
 .route-dock-list {
   display: flex;
   max-width: 100%;
@@ -450,6 +446,20 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-dock a[data-emphasis] {
   background: var(--route-sun);
   color: #fff;
+}
+
+/* Every shortcut fits the smallest phones; "Confirmar" is the last one. */
+@media (max-width: 374px) {
+  .route-dock-list {
+    gap: 0;
+    padding: 0.25rem;
+  }
+
+  .route-dock a {
+    min-width: 3rem;
+    padding: 0.35rem 0.3rem;
+    font-size: 0.66rem;
+  }
 }
 
 @media (min-width: 820px) {
@@ -1242,9 +1252,23 @@ html[data-wedding-theme="route"] :focus-visible {
   border-radius: 0.75rem;
 }
 
-/* Below the top bar once the list scrolls away. */
+/* Takes the dock's place, so it takes its shape; below the top bar. */
 .route-feature [data-gift-paging-bar] {
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
   z-index: 20;
+}
+
+.route-feature [data-gift-paging-bar] > div {
+  border: 1px solid rgba(243, 231, 204, 0.16);
+  border-radius: 1.25rem;
+  padding: 0.35rem;
+  background: color-mix(in srgb, var(--route-navy) 94%, transparent);
+  box-shadow: 0 1.25rem 2.5rem rgba(15, 27, 49, 0.28);
+}
+
+.route-feature [data-gift-paging-bar] button {
+  height: 3rem;
+  border-radius: 0.95rem;
 }
 
 [data-gift-section][hidden] {
@@ -1781,8 +1805,13 @@ html[data-wedding-theme="route"] :focus-visible {
   }
 }
 
+/* The number keeps its own column; every text sits beside it. */
+.route-place > * {
+  grid-column: 2;
+}
+
 .route-place::before {
-  grid-row: span 2;
+  grid-row: 1 / span 3;
   color: var(--route-sun);
   content: counter(place, decimal-leading-zero);
   font-family: var(--route-sans);

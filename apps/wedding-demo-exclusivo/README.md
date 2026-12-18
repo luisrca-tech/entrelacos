@@ -26,7 +26,7 @@ gifts and mural use `src/preview/previewApi.ts`: an in-browser stand-in for the
 public API that answers the same routes with contract-valid shapes. Any valid
 phone with any six-digit PIN opens an example invitation; answers and messages stay
 in the tab's `sessionStorage`; gifts are a demonstration catalog without
-checkout. Nothing leaves the browser, and the page says so next to each form.
+checkout. Nothing leaves the browser; the footer says the couple is fictional.
 
 To make the features real, provision the tenant and rebuild:
 

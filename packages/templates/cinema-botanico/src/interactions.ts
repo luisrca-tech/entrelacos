@@ -221,11 +221,26 @@ export function setupSmoothScroll(
   };
   const onAnchorClick = (event: MouseEvent) =>
     handleTemplateAnchorClick(event, view, instance);
+  // Restarting drops the wheel momentum, which would undo the jump to the list.
+  // Capture runs before the list handles the same click.
+  const onGiftPageClick = (event: MouseEvent) => {
+    const node = event.target as Element | null;
+    if (
+      !instance ||
+      locked ||
+      !node?.closest?.("[data-gift-paging-bar] button")
+    )
+      return;
+    instance.stop?.();
+    instance.start?.();
+  };
+  document?.addEventListener("click", onGiftPageClick, true);
   document?.addEventListener("click", onAnchorClick);
   create();
   const unsubscribe = subscribeToMotionChange(query, onMotionChange);
   return () => {
     unsubscribe();
+    document?.removeEventListener("click", onGiftPageClick, true);
     document?.removeEventListener("click", onAnchorClick);
     destroy();
   };

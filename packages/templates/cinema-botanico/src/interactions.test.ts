@@ -89,6 +89,54 @@ describe("template smooth-scroll lifecycle", () => {
     expect(instances[1]?.destroyed).toBe(true);
   });
 
+  it("drops its momentum before the gift list changes page", () => {
+    const media = createMediaQuery(false);
+    const listeners: Array<[string, (event: unknown) => void, unknown]> = [];
+    const calls: string[] = [];
+    class FakeLenis {
+      stop() {
+        calls.push("stop");
+      }
+      start() {
+        calls.push("start");
+      }
+      destroy() {}
+    }
+    const cleanup = setupSmoothScroll(
+      {
+        matchMedia: () => media,
+        document: {
+          documentElement: {
+            hasAttribute: () => false,
+            style: {},
+          },
+          body: { hasAttribute: () => false, style: {} },
+          querySelector: () => null,
+          addEventListener: (
+            type: string,
+            listener: (event: unknown) => void,
+            capture: unknown,
+          ) => listeners.push([type, listener, capture]),
+          removeEventListener: () => {},
+        },
+      } as unknown as Pick<Window, "matchMedia">,
+      FakeLenis as unknown as SmoothScrollConstructor,
+    );
+    const capture = listeners.find(([, , options]) => options === true);
+    const click = (match: boolean) =>
+      capture?.[1]({
+        target: {
+          closest: (selector: string) =>
+            match && selector.includes("data-gift-paging-bar") ? {} : null,
+        },
+      });
+    click(false);
+    expect(calls).toEqual([]);
+    click(true);
+    expect(calls).toEqual(["stop", "start"]);
+    cleanup();
+  });
+
   it("does not instantiate while reduced motion is active, then starts after it is disabled", () => {
     const media = createMediaQuery(true);
     let created = 0;

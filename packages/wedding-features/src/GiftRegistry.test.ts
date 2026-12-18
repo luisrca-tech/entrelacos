@@ -236,6 +236,9 @@ describe("mounted server catalog runtime", () => {
     top.mockRestore();
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
     // A smooth scroll would cross whatever follows a list that just got shorter.
+    expect(scrollIntoView.mock.contexts[0]).toBe(
+      surface.querySelector("[data-gift-list]"),
+    );
     expect(scrollIntoView).toHaveBeenCalledWith({
       block: "start",
       behavior: "instant",

@@ -125,6 +125,20 @@ export function setupSmoothScroll(
     event.preventDefault();
     instance.scrollTo(destination, { duration: 1.15, lerp: 0 });
   }
+  // Restarting drops the wheel momentum, which would undo the jump to the list.
+  // Capture runs before the list handles the same click.
+  function onGiftPageClick(event: MouseEvent) {
+    const node = event.target as Element | null;
+    if (
+      !instance ||
+      locked ||
+      !node?.closest?.("[data-gift-paging-bar] button")
+    )
+      return;
+    instance.stop();
+    instance.start();
+  }
+  doc.addEventListener("click", onGiftPageClick, true);
   doc.addEventListener("click", onAnchorClick);
   const observer = new MutationObserver(syncLock);
   observer.observe(doc.documentElement, {
@@ -157,6 +171,7 @@ export function setupSmoothScroll(
     if (disposed) return;
     disposed = true;
     observer.disconnect();
+    doc.removeEventListener("click", onGiftPageClick, true);
     doc.removeEventListener("click", onAnchorClick);
     preference.removeEventListener("change", sync);
     browser.removeEventListener("pagehide", hide);

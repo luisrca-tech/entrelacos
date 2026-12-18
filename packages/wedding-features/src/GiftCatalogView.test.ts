@@ -297,6 +297,37 @@ const pagingBase = {
 };
 const gifts = [gift, { ...gift, id: "gift-2", title: "Passeio de barco" }];
 
+describe("gift catalog between pages", () => {
+  const render = (compact: boolean, paging: Partial<typeof pagingBase>) =>
+    renderToStaticMarkup(
+      createElement(GiftCatalogView, {
+        gifts,
+        mode: "live",
+        busy: false,
+        onSelect: vi.fn(),
+        compact,
+        paging: { ...pagingBase, ...paging },
+      }),
+    );
+  it.each([true, false])(
+    "says it is loading in the count's own line, so the list keeps its place (compact: %s)",
+    (compact) => {
+      const html = render(compact, { loading: true });
+      expect(html.match(/Carregando presentes/g)).toHaveLength(1);
+      expect(html).toMatch(
+        /<p[^>]*aria-live="polite"[^>]*>Carregando presentes/,
+      );
+    },
+  );
+  it("lets guests try a page again after a failure", () => {
+    const next = render(true, { error: true }).match(
+      /<button[^>]*>(?:(?!<\/button>).)*Próxima página/,
+    )?.[0];
+    expect(next).toBeDefined();
+    expect(next).not.toContain("disabled=");
+  });
+});
+
 describe("gift catalog with a single page", () => {
   const render = (compact: boolean, page: number, totalPages: number) =>
     renderToStaticMarkup(

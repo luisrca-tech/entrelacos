@@ -71,7 +71,8 @@ export function GiftPagingBar({
               : "h-14 gap-2 text-base max-lg:w-14 lg:pr-6 lg:pl-4",
           )}
           disabled={disabled || page <= 1}
-          onClick={() => onPage(page - 1)}
+          // Straight back to the last page when this one no longer exists.
+          onClick={() => onPage(Math.max(1, Math.min(page - 1, totalPages)))}
         >
           <Chevron direction="left" />
           <span className={compact ? "sr-only" : "max-lg:sr-only"}>
