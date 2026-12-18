@@ -7,7 +7,7 @@ import { type RouteLayoutProps, validateRouteLayoutProps } from "../content";
 interface Props extends RouteLayoutProps {}
 
 validateRouteLayoutProps(Astro.props);
-const { locale, site, seo, pages, currentPage, dock, dockLabel = "Atalhos desta página", footer } = Astro.props;
+const { locale, site, seo, pages, currentPage, darkTop = false, dock, dockLabel = "Atalhos desta página", footer } = Astro.props;
 const initials = site.name
   .split(/\s*&\s*/)
   .map((name) => name.trim().charAt(0).toUpperCase());
@@ -44,7 +44,7 @@ const initials = site.name
     <slot name="head" />
   </head>
   <body class="route-body">
-    <header class="route-topbar" data-route-topbar data-tone="paper">
+    <header class="route-topbar" data-route-topbar data-tone={darkTop ? "dark" : "paper"}>
       <a class="route-brand" href={site.href}><Monogram initials={initials} /><span>{site.name}</span></a>
       <nav class="route-pages" aria-label="Páginas do site">
         {pages.map((page) => (

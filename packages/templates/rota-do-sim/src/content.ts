@@ -43,6 +43,8 @@ export type RouteLayoutProps = {
   /** The site's pages, shown as a switch at the top. */
   pages: RouteLink[];
   currentPage: string;
+  /** The page opens on a dark cover: the top bar is light from the first paint. */
+  darkTop?: boolean;
   /** In-page shortcuts in the bottom dock. */
   dock: DockLink[];
   dockLabel?: string;

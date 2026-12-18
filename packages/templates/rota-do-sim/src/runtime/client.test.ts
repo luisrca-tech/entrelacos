@@ -95,4 +95,31 @@ describe("route client behaviour", () => {
     expect(links[1].dataset.active).toBe("");
     expect(links[0].hasAttribute("data-active")).toBe(false);
   });
+
+  it("gives the bottom edge to the gift pages while they sit over the dock", async () => {
+    document.body.innerHTML =
+      '<section data-gift-section><nav data-gift-paging-bar data-visible="false"></nav></section><nav data-route-dock></nav>';
+    const dock = document.querySelector<HTMLElement>("[data-route-dock]");
+    const bar = document.querySelector<HTMLElement>("[data-gift-paging-bar]");
+    if (!dock || !bar) throw new Error("Missing bars");
+    Object.defineProperties(dock, {
+      offsetTop: { value: 700 },
+      offsetHeight: { value: 60 },
+    });
+    let top = 690;
+    bar.getBoundingClientRect = () => ({ top, bottom: top + 72 }) as DOMRect;
+    const cleanup = setupNavigation(document, window);
+    expect(dock.inert).toBeFalsy();
+
+    bar.dataset.visible = "true";
+    await Promise.resolve();
+    expect(dock.inert).toBe(true);
+    expect(dock.dataset.yielded).toBe("");
+
+    top = 600; // resting after the last gift, above the dock
+    window.dispatchEvent(new Event("scroll"));
+    expect(dock.inert).toBe(false);
+    expect(dock.hasAttribute("data-yielded")).toBe(false);
+    cleanup();
+  });
 });

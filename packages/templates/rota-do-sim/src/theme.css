@@ -381,6 +381,21 @@ html[data-wedding-theme="route"] :focus-visible {
   pointer-events: none;
 }
 
+.route-dock {
+  transition:
+    opacity 260ms ease,
+    transform 260ms var(--route-ease);
+}
+
+.route-dock[data-yielded] {
+  opacity: 0;
+  transform: translateY(1.5rem);
+}
+
+.route-dock[data-yielded] .route-dock-list {
+  pointer-events: none;
+}
+
 .route-dock-list {
   display: flex;
   max-width: 100%;
@@ -1248,9 +1263,9 @@ html[data-wedding-theme="route"] :focus-visible {
   letter-spacing: 0.04em;
 }
 
-/* The dock already owns the bottom edge, so the pages rest after the list. */
+/* Below the top bar once the list scrolls away. */
 .route-feature [data-gift-paging-bar] {
-  position: static;
+  z-index: 20;
 }
 
 [data-gift-section][hidden] {

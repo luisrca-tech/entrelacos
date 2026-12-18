@@ -9,7 +9,8 @@ Cartas do Nosso Sim or Cinema Botânico. Import components and content types fro
 
 - **Navigation.** A page switch at the top (invitation / travel guide) and a
   bottom dock with the sections of the current page, highlighted as you scroll.
-  It is built for the thumb: guests open the site on the phone.
+  Over a paged gift list it gives its place to the page controls and comes back
+  after the last gift. It is built for the thumb: guests open the site on the phone.
 - **Two pages.** The home page invites; `GuideCover`, `Arrival`, `Stay`,
   `Checklist`, `Essentials` and `Outings` compose a travel guide page.
 - **Type and colour.** Fraunces for names and headings, Figtree for text and

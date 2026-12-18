@@ -147,7 +147,7 @@ export const weekend: WeekendContent = {
   eyebrow: "Roteiro",
   title: "Três dias, <em>um sim.</em>",
   description:
-    "Quem vem de longe ganha mais tempo junto. Só o sábado é o casamento; sexta e domingo são para quem puder.",
+    "O casamento é no sábado. Como muita gente vem de longe, marcamos também um encontro na sexta e outro no domingo. Venham nos três dias ou só no sábado, como for melhor para vocês.",
   timeZone: "Europe/Lisbon",
   days: [
     {

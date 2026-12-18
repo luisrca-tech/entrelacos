@@ -176,10 +176,15 @@ export function setupCalendarDownloads(root: Document, view: Window): void {
   }
 }
 
-/** Highlights the dock entry of the section in view; tints the top bar off the cover. */
+/**
+ * Highlights the dock entry of the section in view, tints the top bar off the
+ * cover and hides the dock while the gift pages occupy the same bottom edge.
+ */
 export function setupNavigation(root: Document, view: Window): Cleanup {
   const topbar = root.querySelector<HTMLElement>("[data-route-topbar]");
   const cover = root.querySelector<HTMLElement>("[data-route-dark-top]");
+  const dock = root.querySelector<HTMLElement>("[data-route-dock]");
+  const gifts = root.querySelector<HTMLElement>("[data-gift-section]");
   const links = [
     ...root.querySelectorAll<HTMLAnchorElement>(
       "[data-route-dock] a[href^='#']",
@@ -188,7 +193,22 @@ export function setupNavigation(root: Document, view: Window): Cleanup {
   const sections = links
     .map((link) => root.getElementById(link.hash.slice(1)))
     .filter((section): section is HTMLElement => section !== null);
+  const updateDock = () => {
+    if (!dock || !gifts) return;
+    const pages = gifts.querySelector<HTMLElement>(
+      "[data-gift-paging-bar][data-visible=true]",
+    );
+    const box = pages?.getBoundingClientRect();
+    // offsetTop ignores the dock's own slide, so hiding it cannot flicker.
+    const yielded =
+      box !== undefined &&
+      box.bottom > dock.offsetTop &&
+      box.top < dock.offsetTop + dock.offsetHeight;
+    dock.inert = yielded;
+    dock.toggleAttribute("data-yielded", yielded);
+  };
   const update = () => {
+    updateDock();
     if (topbar) {
       const dark = cover
         ? cover.getBoundingClientRect().bottom > topbar.offsetHeight
@@ -205,9 +225,19 @@ export function setupNavigation(root: Document, view: Window): Cleanup {
     }
   };
   update();
+  // The gift list mounts and pages without any scroll.
+  const observer = gifts && new MutationObserver(updateDock);
+  if (gifts)
+    observer?.observe(gifts, {
+      attributes: true,
+      attributeFilter: ["data-visible"],
+      childList: true,
+      subtree: true,
+    });
   view.addEventListener("scroll", update, { passive: true });
   view.addEventListener("resize", update);
   return () => {
+    observer?.disconnect();
     view.removeEventListener("scroll", update);
     view.removeEventListener("resize", update);
   };

@@ -7,7 +7,7 @@ import { access, cover, footer, guideTeaser, homeDock, homeSeo, inactive, landin
 import "../styles/tailwind.css";
 ---
 
-<RouteLayout locale="pt-BR" site={site} seo={homeSeo} pages={pages} currentPage="/" dock={inactive ? [] : homeDock} footer={inactive ? undefined : footer}>
+<RouteLayout locale="pt-BR" site={site} seo={homeSeo} pages={pages} currentPage="/" darkTop dock={inactive ? [] : homeDock} footer={inactive ? undefined : footer}>
   <Fragment slot="head"><link rel="icon" href="/marina-caio-monogram.svg" type="image/svg+xml" /></Fragment>
   {inactive ? <InactivePage /> : (
     <Fragment>
