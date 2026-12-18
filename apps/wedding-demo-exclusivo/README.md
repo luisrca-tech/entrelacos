@@ -42,7 +42,8 @@ To make the features real, provision the tenant and rebuild:
    `bunx wrangler deploy --config apps/wedding-demo-exclusivo/wrangler.jsonc --keep-vars`
    (append `--env dev` for development).
 
-None of these steps were run; the prepared names are not proof of deployment.
+Only the production Worker and its domain exist (first deployed by hand on
+2026-12-18). The tenant and the development Worker do not.
 
 ## Media
 
