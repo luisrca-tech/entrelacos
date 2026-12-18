@@ -7,7 +7,7 @@ import { cn, giftPaymentsComingSoonMessage } from "@entrelacos/ui";
 import { type CSSProperties, useId, useState } from "react";
 import { GiftPagingBar } from "./GiftPagingBar";
 import { GiftSearchField } from "./GiftSearchField";
-import { useCompactViewport, useScrolledPast } from "./giftCatalogViewport";
+import { useCompactViewport, useListReached } from "./giftCatalogViewport";
 import { SiteDialog, siteDialogCloseClass } from "./SiteDialog";
 
 type Mode = "disabled" | "sandbox" | "live" | "demonstration";
@@ -209,7 +209,7 @@ export function GiftCatalogView({
   const viewportCompact = useCompactViewport();
   const isCompact = compact ?? viewportCompact;
   const [listStart, setListStart] = useState<HTMLElement | null>(null);
-  const listStarted = useScrolledPast(listStart);
+  const listReached = useListReached(listStart);
   const [detailId, setDetailId] = useState<string | null>(null);
   if (mode === "disabled" || (gifts.length === 0 && !paging)) return null;
   const firstPosition = paging
@@ -227,13 +227,9 @@ export function GiftCatalogView({
     paging?.onPage(page);
     const node = root;
     if (node && node.getBoundingClientRect().top < 0)
-      node.scrollIntoView?.({
-        block: "start",
-        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-          .matches
-          ? "auto"
-          : "smooth",
-      });
+      // Not smooth: the new page is often shorter, and the way up would cross
+      // the sections after the list, flashing their controls.
+      node.scrollIntoView?.({ block: "start", behavior: "instant" });
   };
   const actionProps = {
     mode,
@@ -418,7 +414,7 @@ export function GiftCatalogView({
       {paging && hasPages && (
         <GiftPagingBar
           compact={isCompact}
-          visible={listStarted}
+          visible={listReached}
           page={paging.page}
           pageSize={giftCatalogLimits.pageSize}
           total={paging.total}

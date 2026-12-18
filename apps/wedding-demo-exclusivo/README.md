@@ -24,7 +24,7 @@ bun scripts/buildShowcase.ts exclusive development
 The showcase has no database site yet. While `PUBLIC_SITE_ID` is empty, RSVP,
 gifts and mural use `src/preview/previewApi.ts`: an in-browser stand-in for the
 public API that answers the same routes with contract-valid shapes. Any valid
-phone with PIN `180927` opens an example invitation; answers and messages stay
+phone with any six-digit PIN opens an example invitation; answers and messages stay
 in the tab's `sessionStorage`; gifts are a demonstration catalog without
 checkout. Nothing leaves the browser, and the page says so next to each form.
 

@@ -2,14 +2,12 @@
 import { FeatureSection, GiftSection } from "@entrelacos/template-rota-do-sim/v1";
 import { GiftRegistry, GuestAccess, MessageMural } from "@entrelacos/wedding-features";
 import FeatureFallback from "@entrelacos/wedding-features/FeatureFallback.astro";
-import { access, gifts, previewFeatures, previewNotes } from "../demoContent";
-import PreviewNote from "./PreviewNote.astro";
+import { access, gifts, previewFeatures } from "../demoContent";
 import { PreviewGifts, PreviewGuestAccess, PreviewMural } from "./PreviewFeatures";
 
 const live = { siteId: access.siteId, apiOrigin: access.apiOrigin };
 ---
 <FeatureSection id="guest-access" label="Confirmação de presença">
-  {previewFeatures && <PreviewNote slot="note" {...previewNotes.rsvp} />}
   {previewFeatures ? (
     <PreviewGuestAccess client:only="react">
       <FeatureFallback slot="fallback" loading="Carregando confirmação de presença…" unavailable="A confirmação de presença está indisponível no momento." />
@@ -28,7 +26,6 @@ const live = { siteId: access.siteId, apiOrigin: access.apiOrigin };
   )}
 </GiftSection>
 <FeatureSection id="mural" label="Mural dos convidados" mural>
-  {previewFeatures && <PreviewNote slot="note" {...previewNotes.mural} />}
   {previewFeatures ? (
     <PreviewMural client:only="react">
       <FeatureFallback slot="fallback" loading="Carregando mural…" unavailable="O mural está indisponível no momento." />

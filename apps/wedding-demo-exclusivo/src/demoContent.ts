@@ -277,17 +277,6 @@ export const gifts: SectionContent = {
     "Vamos emendar o casamento com alguns dias por Portugal. Se quiser, presenteie com um pedaço da viagem.",
 };
 
-export const previewNotes = {
-  rsvp: {
-    label: "Prévia",
-    body: "Use qualquer telefone e o PIN 180927. Nada é enviado: as respostas ficam só neste navegador.",
-  },
-  mural: {
-    label: "Prévia",
-    body: "Sua mensagem aparece só neste navegador.",
-  },
-};
-
 export const guideCover: GuideCoverContent = {
   id: "guia-de-viagem",
   eyebrow: "Guia do convidado",

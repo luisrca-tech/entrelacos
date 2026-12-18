@@ -24,31 +24,34 @@ export function useCompactViewport(): boolean {
   );
 }
 
+/** How much of the list shows before its page controls take the bottom edge. */
+const listPeek = 64;
+
 /**
- * True once the element has scrolled above the top of the viewport. Without
- * IntersectionObserver it counts as scrolled past, so controls stay available.
+ * True from the moment the start of the list rises above the bottom edge of the
+ * viewport, however far it goes after that. A short last page therefore keeps
+ * its controls, and so does a jump over the whole list. Without
+ * IntersectionObserver it counts as reached, so controls stay available.
  */
-export function useScrolledPast(target: Element | null): boolean {
-  const [past, setPast] = useState(
+export function useListReached(start: Element | null): boolean {
+  const [reached, setReached] = useState(
     () => typeof IntersectionObserver === "undefined",
   );
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
-    if (!target) {
-      setPast(false);
+    if (!start) {
+      setReached(false);
       return;
     }
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry)
-          setPast(entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0));
+      (entries) => {
+        const last = entries.at(-1);
+        if (last) setReached(last.isIntersecting);
       },
-      // Everything below the viewport counts as in view. Otherwise an anchor
-      // jump from above the list to below it never changes the intersection.
-      { rootMargin: "0px 0px 1000000px 0px" },
+      { rootMargin: `1000000px 0px -${listPeek}px 0px` },
     );
-    observer.observe(target);
+    observer.observe(start);
     return () => observer.disconnect();
-  }, [target]);
-  return past;
+  }, [start]);
+  return reached;
 }

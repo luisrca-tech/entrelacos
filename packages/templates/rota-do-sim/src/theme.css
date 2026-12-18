@@ -383,8 +383,8 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-dock {
   transition:
-    opacity 260ms ease,
-    transform 260ms var(--route-ease);
+    opacity 200ms ease,
+    transform 200ms var(--route-ease);
 }
 
 .route-dock[data-yielded] {
@@ -1240,27 +1240,6 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-feature :is(button, input, textarea, select) {
   border-radius: 0.75rem;
-}
-
-.route-preview-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.75rem;
-  max-width: 44rem;
-  margin: 0 0 1.75rem;
-  border: 1px dashed var(--route-line-strong);
-  border-radius: 0.75rem;
-  padding: 0.8rem 1rem;
-  color: var(--route-muted);
-  font-size: 0.9rem;
-}
-
-.route-preview-note strong {
-  color: var(--route-ink);
-  font-family: var(--route-sans);
-  font-weight: 500;
-  letter-spacing: 0.04em;
 }
 
 /* Below the top bar once the list scrolls away. */

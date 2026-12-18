@@ -8,6 +8,5 @@ interface Props {
 const { id, label, mural = false } = Astro.props;
 ---
 <section id={id} class="route-feature" aria-label={label} data-mural-section={mural ? "" : undefined}>
-  <slot name="note" />
   <slot />
 </section>

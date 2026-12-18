@@ -14,9 +14,6 @@ import { previewGifts } from "./previewGifts";
  */
 export const PREVIEW_SITE_ID = "exclusive-preview";
 export const PREVIEW_API_ORIGIN = "https://preview.invalid";
-/** Shown next to the form: the wedding date, 18/09/27. */
-export const PREVIEW_PIN = "180927";
-
 /** The contract wants an HTTPS photo; the page shows its own copy instead. */
 export function previewImageUrl(url: string): string {
   return url.startsWith(`${PREVIEW_API_ORIGIN}/`)
@@ -194,8 +191,7 @@ export function createPreviewFetcher(
     if (url.pathname === `${site}/invitation/access` && method === "POST") {
       const parsed = invitationAccessInputSchema.safeParse(await body(init));
       if (!parsed.success) return error(400, "VALIDATION_ERROR");
-      if (parsed.data.accessPin !== PREVIEW_PIN)
-        return error(403, "INVITATION_ACCESS_INVALID");
+      // No hint on the page, so every well-formed PIN opens the example.
       return json({ sessionToken: SESSION_TOKEN, ...session() });
     }
     if (url.pathname === "/v1/public/invitation/session" && method === "GET")

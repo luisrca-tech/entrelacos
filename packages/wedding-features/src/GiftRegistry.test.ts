@@ -227,7 +227,19 @@ describe("mounted server catalog runtime", () => {
     expect(
       surface.querySelector('button[aria-label="Apagar busca"]'),
     ).toBeNull();
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const top = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ top: -900 } as DOMRect);
     await click(surface, "Próxima página");
+    top.mockRestore();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    // A smooth scroll would cross whatever follows a list that just got shorter.
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "instant",
+    });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(query(fetcher.mock.calls[1][0])).toMatchObject({ page: 2, q: "" });
     expect(surface.textContent).toContain("Página 2 de 2");

@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 import {
   createPreviewFetcher,
   PREVIEW_API_ORIGIN,
-  PREVIEW_PIN,
   PREVIEW_SITE_ID,
   previewImageUrl,
 } from "./previewApi";
@@ -48,13 +47,13 @@ const accessPath = `/v1/public/sites/${PREVIEW_SITE_ID}/invitation/access`;
 async function signIn(call: ReturnType<typeof client>["call"]) {
   const { body } = await call(accessPath, {
     method: "POST",
-    body: { phone: "(11) 3333-4444", accessPin: PREVIEW_PIN },
+    body: { phone: "(11) 3333-4444", accessPin: "123456" },
   });
   return invitationSessionResponseSchema.parse(body).sessionToken;
 }
 
 describe("in-browser preview API", () => {
-  it("opens the example invitation with any valid phone and the preview PIN", async () => {
+  it("opens the example invitation with any valid phone and six-digit PIN", async () => {
     const { call } = client();
     const token = await signIn(call);
     const session = await call("/v1/public/invitation/session", { token });
@@ -63,11 +62,11 @@ describe("in-browser preview API", () => {
     ).toHaveLength(3);
     const wrong = await call(accessPath, {
       method: "POST",
-      body: { phone: "(11) 3333-4444", accessPin: "000000" },
+      body: { phone: "(11) 3333-4444", accessPin: "12" },
     });
     expect(wrong).toMatchObject({
-      status: 403,
-      body: { code: "INVITATION_ACCESS_INVALID" },
+      status: 400,
+      body: { code: "VALIDATION_ERROR" },
     });
   });
 

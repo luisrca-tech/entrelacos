@@ -3,7 +3,7 @@ import { pageRange, pageWindow } from "./giftCatalogPaging";
 
 type Props = {
   compact: boolean;
-  /** Shown once the list has been scrolled into; it rests after the last gift. */
+  /** Shown while the list is on screen; it rests after the last gift. */
   visible: boolean;
   page: number;
   pageSize: number;
@@ -52,7 +52,7 @@ export function GiftPagingBar({
       data-visible={visible}
       inert={!visible}
       className={cn(
-        "pointer-events-none sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none",
+        "pointer-events-none sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none",
         visible ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0",
       )}
     >
@@ -66,13 +66,15 @@ export function GiftPagingBar({
           type="button"
           className={cn(
             roundButtonClass,
-            compact ? "size-12" : "h-14 gap-2 pr-6 pl-4 text-base",
+            compact
+              ? "size-12"
+              : "h-14 gap-2 text-base max-lg:w-14 lg:pr-6 lg:pl-4",
           )}
           disabled={disabled || page <= 1}
           onClick={() => onPage(page - 1)}
         >
           <Chevron direction="left" />
-          <span className={compact ? "sr-only" : undefined}>
+          <span className={compact ? "sr-only" : "max-lg:sr-only"}>
             Página anterior
           </span>
         </button>
@@ -127,12 +129,14 @@ export function GiftPagingBar({
           type="button"
           className={cn(
             roundButtonClass,
-            compact ? "size-12" : "h-14 gap-2 pr-4 pl-6 text-base",
+            compact
+              ? "size-12"
+              : "h-14 gap-2 text-base max-lg:w-14 lg:pr-4 lg:pl-6",
           )}
           disabled={disabled || page >= totalPages}
           onClick={() => onPage(page + 1)}
         >
-          <span className={compact ? "sr-only" : undefined}>
+          <span className={compact ? "sr-only" : "max-lg:sr-only"}>
             Próxima página
           </span>
           <Chevron direction="right" />

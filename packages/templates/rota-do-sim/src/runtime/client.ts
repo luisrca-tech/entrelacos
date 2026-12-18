@@ -234,10 +234,17 @@ export function setupNavigation(root: Document, view: Window): Cleanup {
       childList: true,
       subtree: true,
     });
+  // A shorter page moves the bar without any scroll.
+  const resize =
+    gifts && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(updateDock)
+      : null;
+  if (gifts) resize?.observe(gifts);
   view.addEventListener("scroll", update, { passive: true });
   view.addEventListener("resize", update);
   return () => {
     observer?.disconnect();
+    resize?.disconnect();
     view.removeEventListener("scroll", update);
     view.removeEventListener("resize", update);
   };
