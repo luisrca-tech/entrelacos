@@ -142,6 +142,7 @@ describe("mounted server catalog runtime", () => {
       demo?: boolean;
       liveDemoSiteId?: string;
       panelOrigin?: string;
+      resolveImageUrl?: (url: string) => string;
     } = {},
   ) {
     const surface = document.createElement("section");
@@ -226,11 +227,50 @@ describe("mounted server catalog runtime", () => {
     expect(
       surface.querySelector('button[aria-label="Apagar busca"]'),
     ).toBeNull();
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const top = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ top: -900 } as DOMRect);
     await click(surface, "Próxima página");
+    top.mockRestore();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    // A smooth scroll would cross whatever follows a list that just got shorter.
+    expect(scrollIntoView.mock.contexts[0]).toBe(
+      surface.querySelector("[data-gift-list]"),
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "instant",
+    });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(query(fetcher.mock.calls[1][0])).toMatchObject({ page: 2, q: "" });
     expect(surface.textContent).toContain("Página 2 de 2");
     expect(surface.textContent).toContain("Dinner 20");
+  });
+  it("shows catalog photos at the address the host resolves", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (url) => {
+      const q = query(url);
+      const value = page(q.siteId, q.page, q.q);
+      return reply({
+        ...value,
+        gifts: value.gifts.map((gift, index) => ({
+          ...gift,
+          image:
+            index === 0
+              ? { url: "https://photos.example/a.webp", alt: "Foto" }
+              : null,
+        })),
+      });
+    });
+    const { surface } = await mount(fetcher, "wedding-a", {
+      resolveImageUrl: (url: string) =>
+        url.replace("https://photos.example", ""),
+    });
+    const photos = [...surface.querySelectorAll("img")];
+    expect(photos.map((photo) => photo.getAttribute("src"))).toEqual([
+      "/a.webp",
+    ]);
   });
   it("filters the whole catalog while typing, from page one, with a debounce", async () => {
     const fetcher = vi.fn<typeof fetch>(async (url) => {

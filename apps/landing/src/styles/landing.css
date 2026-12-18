@@ -293,6 +293,10 @@ summary:focus-visible {
   margin-top: auto;
   font-size: 0.75rem;
 }
+.plan-example {
+  align-self: flex-start;
+  color: var(--muted);
+}
 .process-list {
   list-style: none;
   padding: 0;

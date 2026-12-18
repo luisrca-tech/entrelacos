@@ -42,6 +42,38 @@ describe("landing public destinations", () => {
       ),
     ).toThrow("independent");
   });
+  it("points the exclusive model at its local demo during development", () => {
+    expect(landingConfig({}, false).exclusiveUrl).toBe(
+      "http://localhost:4325/",
+    );
+  });
+  it("hides the exclusive model when production has no destination yet", () => {
+    expect(landingConfig(env, true).exclusiveUrl).toBeNull();
+    expect(
+      landingConfig({ ...env, PUBLIC_EXCLUSIVE_DEMO_URL: "" }, true)
+        .exclusiveUrl,
+    ).toBeNull();
+  });
+  it("keeps a configured exclusive destination exact and safe", () => {
+    expect(
+      landingConfig(
+        { ...env, PUBLIC_EXCLUSIVE_DEMO_URL: "https://exclusivo.example/" },
+        true,
+      ).exclusiveUrl,
+    ).toBe("https://exclusivo.example/");
+    expect(() =>
+      landingConfig(
+        { ...env, PUBLIC_EXCLUSIVE_DEMO_URL: "http://localhost:4325/" },
+        true,
+      ),
+    ).toThrow("PUBLIC_EXCLUSIVE_DEMO_URL");
+    expect(() =>
+      landingConfig(
+        { ...env, PUBLIC_EXCLUSIVE_DEMO_URL: env.PUBLIC_LETTERS_DEMO_URL },
+        true,
+      ),
+    ).toThrow("independent");
+  });
   it("accepts an explicitly configured contact destination", () => {
     expect(
       landingConfig(

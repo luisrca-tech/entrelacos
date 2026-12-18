@@ -1,0 +1,26 @@
+---
+import { ArrivalSection, ChecklistSection, EssentialsSection, GuideCoverSection, OutingsSection, RouteLayout, StaySection } from "@entrelacos/template-rota-do-sim/v1";
+import InactivePage from "../../components/InactivePage.astro";
+import { arrival, documents, essentials, footer, guideCover, guideDock, guideSeo, inactive, landingUrl, outings, pages, site, stay } from "../../demoContent";
+import "../../styles/tailwind.css";
+---
+
+<RouteLayout locale="pt-BR" site={site} seo={guideSeo} pages={pages} currentPage="/guia/" dock={inactive ? [] : guideDock} footer={inactive ? undefined : footer}>
+  <Fragment slot="head"><link rel="icon" href="/marina-caio-monogram.svg" type="image/svg+xml" /></Fragment>
+  {inactive ? <InactivePage /> : (
+    <Fragment>
+      <GuideCoverSection content={guideCover} />
+      <ArrivalSection content={arrival} />
+      <StaySection content={stay} />
+      <ChecklistSection content={documents} />
+      <EssentialsSection content={essentials} />
+      <OutingsSection content={outings}>
+        <div class="route-cta" data-route-reveal>
+          <p class="route-lede">Já sabe se vai? A confirmação leva um minuto.</p>
+          <a class="route-button route-button--sun" href="/#guest-access">Confirmar presença</a>
+        </div>
+      </OutingsSection>
+    </Fragment>
+  )}
+  <Fragment slot="footer-attribution"><a href={landingUrl}>{footer.attribution}</a></Fragment>
+</RouteLayout>

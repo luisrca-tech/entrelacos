@@ -3,12 +3,13 @@ import { showcaseBuildEnvironment } from "./showcaseBuildEnvironment";
 
 const [app, environment] = process.argv.slice(2);
 const publicEnvironment = showcaseBuildEnvironment(app, environment);
-const directory =
-  app === "landing"
-    ? "landing"
-    : app === "letters"
-      ? "wedding-demo-cartas"
-      : "wedding-demo-botanico";
+const directories: Record<string, string> = {
+  landing: "landing",
+  letters: "wedding-demo-cartas",
+  exclusive: "wedding-demo-exclusivo",
+  botanical: "wedding-demo-botanico",
+};
+const directory = directories[app];
 const result = spawnSync(
   "bun",
   ["run", "--cwd", `apps/${directory}`, "build"],

@@ -1,0 +1,22 @@
+---
+import type { OutingsContent } from "../content";
+import SectionHead from "./SectionHead.astro";
+
+interface Props {
+  content: OutingsContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <SectionHead id={content.id} eyebrow={content.eyebrow} title={content.title} description={content.description} split />
+  <ol class="route-places">
+    {content.places.map((place) => (
+      <li class="route-place" data-route-reveal>
+        <span class="route-mono">{place.area}</span>
+        <h3>{place.name}</h3>
+        <p>{place.body}</p>
+      </li>
+    ))}
+  </ol>
+  <slot />
+</section>

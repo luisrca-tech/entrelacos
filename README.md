@@ -36,6 +36,7 @@ Install the pinned Bun version using the [official installation instructions](ht
 | API | `http://localhost:8080/v1/health` | Hono API; startup verifies database identity |
 | Botanical demo | `http://localhost:4321` | Cinema Botânico showcase |
 | Letters demo | `http://localhost:4322` | Cartas do Nosso Sim showcase |
+| Exclusive demo | `http://localhost:4325` | Rota do Sim showcase (`bun run dev:exclusive` also starts the linked landing) |
 | Marketing landing | `http://localhost:4323` | General product story and model discovery |
 
 Run individual apps with `bun run --filter @entrelacos/admin dev`, `bun run --filter @entrelacos/api dev` or `bun run --filter @entrelacos/wedding-demo-botanico dev`.
@@ -53,11 +54,13 @@ apps/
   landing/           General product narrative, Astro static
   wedding-demo-botanico/  Cinema Botânico showcase
   wedding-demo-cartas/    Cartas do Nosso Sim showcase
+  wedding-demo-exclusivo/ Rota do Sim showcase (Exclusive plan example)
   template-fixture/      Technical Botanical consumer
 packages/
   templates/         Independent visual templates
     cinema-botanico/       Botanical composition, styles and motion
     cartas-do-nosso-sim/    Letters composition, styles and motion
+    rota-do-sim/            Destination-wedding composition, travel guide and motion
   wedding-features/  Shared guest-facing feature presentation/integration
   ui/                shadcn/Base UI primitives and Sonner
   contracts/         Public API types and runtime schemas

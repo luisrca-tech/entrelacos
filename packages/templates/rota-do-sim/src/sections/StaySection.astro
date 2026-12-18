@@ -1,0 +1,30 @@
+---
+import type { StayContent } from "../content";
+import SectionHead from "./SectionHead.astro";
+
+interface Props {
+  content: StayContent;
+}
+const { content } = Astro.props;
+---
+<section id={content.id} class="route-section" aria-labelledby={`${content.id}-title`}>
+  <SectionHead id={content.id} eyebrow={content.eyebrow} title={content.title} description={content.description} split />
+  <ul class="route-areas">
+    {content.areas.map((area, index) => (
+      <li class="route-area" data-route-reveal style={`--i: ${index}`}>
+        <span class="route-mono">{area.distance}</span>
+        <h3>{area.name}</h3>
+        <p>{area.body}</p>
+        <a class="route-link" href={area.search.href} target="_blank" rel="noopener noreferrer">{area.search.label} <span aria-hidden="true">↗</span></a>
+      </li>
+    ))}
+  </ul>
+  {content.block && (
+    <aside class="route-block" data-route-reveal aria-label={content.block.title}>
+      <h3>{content.block.title}</h3>
+      <p>{content.block.body}</p>
+      <p class="route-mono">{content.block.note}</p>
+      <span class="route-block-code">{content.block.code}</span>
+    </aside>
+  )}
+</section>

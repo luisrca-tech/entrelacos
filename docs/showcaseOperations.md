@@ -1,11 +1,14 @@
 # Showcase operations
 
-The independent hosts are apps/wedding-demo-botanico and apps/wedding-demo-cartas. Their visual packages are packages/templates/cinema-botanico and packages/templates/cartas-do-nosso-sim. The fixture consumes the Botanical public entrypoint. Each host must be built and deployed separately.
+The independent hosts are apps/wedding-demo-botanico, apps/wedding-demo-cartas and apps/wedding-demo-exclusivo. Their visual packages are packages/templates/cinema-botanico, packages/templates/cartas-do-nosso-sim and packages/templates/rota-do-sim. The fixture consumes the Botanical public entrypoint. Each host must be built and deployed separately.
 
 | Host | Database site | Production Worker | Development Worker | Local port |
 | --- | --- | --- | --- | --- |
 | Cinema Botânico | demo-wedding | demo | demo-dev | 4321 |
 | Cartas do Nosso Sim | demo-wedding-cartas | demo-cartas | demo-cartas-dev | 4322 |
+| Rota do Sim (Exclusive example) | none yet (in-browser preview) | demo-exclusivo | demo-exclusivo-dev (prepared, not deployed) | 4325 |
+
+The production Worker of Rota do Sim was first deployed by hand on 2026-12-18 at https://demo-exclusivo.entrelacosbr.site/. The owner chose production only, so the development landing links to it too. With no tenant yet, its RSVP, gifts and mural run as an in-browser preview that sends nothing. The steps to provision the tenant are in apps/wedding-demo-exclusivo/README.md.
 
 The existing Botanical Worker and site identity are preserved. Public Worker origins follow the existing entrelacos.workers.dev convention; a prepared name is not proof that deployment succeeded.
 
@@ -16,6 +19,7 @@ Run from the repository root with an explicit app and environment:
 ```sh
 bun scripts/buildShowcase.ts botanical development
 bun scripts/buildShowcase.ts letters development
+bun scripts/buildShowcase.ts exclusive development
 bun scripts/buildShowcase.ts landing development
 ```
 

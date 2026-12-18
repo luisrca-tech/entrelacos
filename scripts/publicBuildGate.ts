@@ -4,6 +4,7 @@ import { dirname, join, normalize, relative, resolve } from "node:path";
 export const publicConsumerApps = [
   "wedding-demo-botanico",
   "wedding-demo-cartas",
+  "wedding-demo-exclusivo",
   "template-fixture",
   "landing",
 ] as const;

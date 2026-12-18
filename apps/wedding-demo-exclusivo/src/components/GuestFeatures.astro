@@ -1,0 +1,38 @@
+---
+import { FeatureSection, GiftSection } from "@entrelacos/template-rota-do-sim/v1";
+import { GiftRegistry, GuestAccess, MessageMural } from "@entrelacos/wedding-features";
+import FeatureFallback from "@entrelacos/wedding-features/FeatureFallback.astro";
+import { access, gifts, previewFeatures } from "../demoContent";
+import { PreviewGifts, PreviewGuestAccess, PreviewMural } from "./PreviewFeatures";
+
+const live = { siteId: access.siteId, apiOrigin: access.apiOrigin };
+---
+<FeatureSection id="guest-access" label="Confirmação de presença">
+  {previewFeatures ? (
+    <PreviewGuestAccess client:only="react">
+      <FeatureFallback slot="fallback" loading="Carregando confirmação de presença…" unavailable="A confirmação de presença está indisponível no momento." />
+    </PreviewGuestAccess>
+  ) : (
+    <GuestAccess {...live} client:only="react">
+      <FeatureFallback slot="fallback" loading="Carregando confirmação de presença…" unavailable="A confirmação de presença está indisponível no momento." />
+    </GuestAccess>
+  )}
+</FeatureSection>
+<GiftSection content={gifts}>
+  {previewFeatures ? (
+    <PreviewGifts client:only="react" />
+  ) : (
+    <GiftRegistry {...live} demo={true} liveDemoSiteId={import.meta.env.PUBLIC_LIVE_DEMO_SITE_ID} client:only="react" />
+  )}
+</GiftSection>
+<FeatureSection id="mural" label="Mural dos convidados" mural>
+  {previewFeatures ? (
+    <PreviewMural client:only="react">
+      <FeatureFallback slot="fallback" loading="Carregando mural…" unavailable="O mural está indisponível no momento." />
+    </PreviewMural>
+  ) : (
+    <MessageMural {...live} client:only="react">
+      <FeatureFallback slot="fallback" loading="Carregando mural…" unavailable="O mural está indisponível no momento." />
+    </MessageMural>
+  )}
+</FeatureSection>
