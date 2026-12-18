@@ -8,7 +8,7 @@ checked on 2026-12-17 and their sources are named on the page.
 
 | Page | Content |
 | --- | --- |
-| `/` | Departure-board cover, postcard invitation, weekend itinerary with an `.ics` download, venue map, guide teaser, RSVP, gifts, mural |
+| `/` | Full-photo cover with a boarding pass, postcard invitation, weekend itinerary with an `.ics` download, venue map, guide teaser, RSVP, gifts, mural |
 | `/guia/` | Guest travel guide: live clocks, airport and transfers, where to stay, a documents checklist saved in the browser, climate and packing, outings |
 
 ## Run

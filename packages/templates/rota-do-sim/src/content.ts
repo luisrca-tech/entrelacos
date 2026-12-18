@@ -59,6 +59,7 @@ export type CoverContent = {
   /** YYYY-MM-DD at the destination, for the countdown. */
   date: string;
   timeZone: string;
+  /** Fills the cover; keep the couple to the right, the names sit on the left. */
   photo: ImageMedia;
   actions: [RouteLink, RouteLink?];
 };

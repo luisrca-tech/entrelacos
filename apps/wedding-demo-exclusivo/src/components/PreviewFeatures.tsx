@@ -7,6 +7,7 @@ import {
   createPreviewFetcher,
   PREVIEW_API_ORIGIN,
   PREVIEW_SITE_ID,
+  previewImageUrl,
 } from "../preview/previewApi";
 
 /** One stand-in API per tab, shared by the three islands of the page. */
@@ -41,5 +42,12 @@ export function PreviewMural() {
 }
 
 export function PreviewGifts() {
-  return <GiftRegistry {...preview} demo={true} fetcher={previewFetcher()} />;
+  return (
+    <GiftRegistry
+      {...preview}
+      demo={true}
+      fetcher={previewFetcher()}
+      resolveImageUrl={previewImageUrl}
+    />
+  );
 }

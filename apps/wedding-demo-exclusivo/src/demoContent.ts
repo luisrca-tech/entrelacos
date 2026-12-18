@@ -102,7 +102,7 @@ export const cover: CoverContent = {
   id: "inicio",
   eyebrow: "Vamos casar em Portugal",
   names: ["Marina", "Caio"],
-  boardLabel: "Partidas",
+  boardLabel: "Cartão de embarque",
   board: [
     { label: "Destino", value: "SINTRA PT" },
     { label: "Data", value: "18 SET 2027" },
@@ -112,10 +112,10 @@ export const cover: CoverContent = {
   date: "2027-09-18",
   timeZone: "Europe/Lisbon",
   photo: {
-    src: "/marina-caio-gallery-five.webp",
-    alt: "Marina dança de mãos dadas com Caio em um campo ao pôr do sol",
-    width: 1448,
-    height: 1086,
+    src: "/marina-caio-hero.webp",
+    alt: "Marina e Caio se beijam em um campo ao pôr do sol",
+    width: 1536,
+    height: 1024,
   },
   actions: [
     { label: "Confirmar presença", href: "#guest-access" },

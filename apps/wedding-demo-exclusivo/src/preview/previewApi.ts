@@ -1,9 +1,11 @@
 import {
   createPublicSiteMessageRequestSchema,
+  giftCatalogLimits,
   invitationAccessInputSchema,
   invitationRsvpWriteInputSchema,
   type RsvpGuestRecord,
 } from "@entrelacos/contracts";
+import { previewGifts } from "./previewGifts";
 
 /**
  * A stand-in for the public API while this showcase has no tenant. It answers
@@ -14,6 +16,13 @@ export const PREVIEW_SITE_ID = "exclusive-preview";
 export const PREVIEW_API_ORIGIN = "https://preview.invalid";
 /** Shown next to the form: the wedding date, 18/09/27. */
 export const PREVIEW_PIN = "180927";
+
+/** The contract wants an HTTPS photo; the page shows its own copy instead. */
+export function previewImageUrl(url: string): string {
+  return url.startsWith(`${PREVIEW_API_ORIGIN}/`)
+    ? url.slice(PREVIEW_API_ORIGIN.length)
+    : url;
+}
 
 const SESSION_TOKEN = "preview-session-token-0000000000000000000000".slice(
   0,
@@ -77,46 +86,6 @@ const initialMessages = [
     authorName: "Helena Duarte · exemplo",
     text: "Que alegria atravessar o oceano para ver vocês dois dizendo sim.",
     createdAt: "2026-12-02T10:05:00.000Z",
-  },
-];
-
-/** Nominal example values, like the other showcases: not retail quotes. */
-const gifts = [
-  {
-    id: "gift-01",
-    title: "Jantar à beira do Tejo",
-    description: "Uma noite em Lisboa no primeiro dia da lua de mel.",
-    nominalCents: 35000,
-  },
-  {
-    id: "gift-02",
-    title: "Passeio de elétrico pela Alfama",
-    description: "Bilhetes e um pastel de nata no fim da subida.",
-    nominalCents: 12000,
-  },
-  {
-    id: "gift-03",
-    title: "Garrafa de vinho do Douro",
-    description: "Para brindar à nossa primeira noite de casados.",
-    nominalCents: 18000,
-  },
-  {
-    id: "gift-04",
-    title: "Um dia na praia em Cascais",
-    description: "Guarda-sol, almoço e o fim de tarde no mar.",
-    nominalCents: 25000,
-  },
-  {
-    id: "gift-05",
-    title: "Malas prontas para os Açores",
-    description: "Uma contribuição para a segunda parte da viagem.",
-    nominalCents: 60000,
-  },
-  {
-    id: "gift-06",
-    title: "Aula de azulejo para dois",
-    description: "Uma lembrança feita à mão para levar para casa.",
-    nominalCents: 22000,
   },
 ];
 
@@ -300,27 +269,33 @@ export function createPreviewFetcher(
     if (url.pathname === `${site}/gifts` && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").trim();
       const needle = q.toLocaleLowerCase("pt-BR");
-      const matches = gifts.filter((gift) =>
+      const matches = previewGifts.filter((gift) =>
         `${gift.title} ${gift.description}`
           .toLocaleLowerCase("pt-BR")
           .includes(needle),
       );
+      const { pageSize } = giftCatalogLimits;
+      const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
+      const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+      const offset = (page - 1) * pageSize;
       return json({
         siteId: PREVIEW_SITE_ID,
         mode: "demonstration",
-        gifts: matches.map((gift, index) => ({
-          ...gift,
-          siteId: PREVIEW_SITE_ID,
-          currency: "BRL",
-          image: null,
-          sortOrder: index,
-        })),
-        page: 1,
-        pageSize: 20,
+        gifts: matches
+          .slice(offset, offset + pageSize)
+          .map(({ photo, alt, ...gift }, index) => ({
+            ...gift,
+            siteId: PREVIEW_SITE_ID,
+            currency: "BRL",
+            image: { url: `${PREVIEW_API_ORIGIN}/gifts/${photo}.webp`, alt },
+            sortOrder: offset + index,
+          })),
+        page,
+        pageSize,
         q,
         total: matches.length,
-        totalPages: 1,
-        hasNext: false,
+        totalPages,
+        hasNext: page < totalPages,
       });
     }
     return error(404, "NOT_FOUND");

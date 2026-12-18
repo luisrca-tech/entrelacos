@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import {
   createPublicSiteMessageResponseSchema,
   invitationRsvpResponseSchema,
@@ -13,6 +14,7 @@ import {
   PREVIEW_API_ORIGIN,
   PREVIEW_PIN,
   PREVIEW_SITE_ID,
+  previewImageUrl,
 } from "./previewApi";
 
 const now = () => new Date("2026-12-17T12:00:00.000Z");
@@ -192,6 +194,28 @@ describe("in-browser preview API", () => {
     expect(found.gifts.length).toBeGreaterThan(0);
     expect(found.gifts.length).toBeLessThan(all.gifts.length);
     expect(found.q).toBe("vinho");
+  });
+
+  it("splits the gifts into pages and ships a photo for each one", async () => {
+    const { call } = client();
+    const gifts = `/v1/public/sites/${PREVIEW_SITE_ID}/gifts`;
+    const read = async (page: number) =>
+      publicGiftCatalogPageResponseSchema.parse(
+        (await call(`${gifts}?page=${page}`)).body,
+      );
+    const [first, second] = [await read(1), await read(2)];
+    expect(first.gifts).toHaveLength(first.pageSize);
+    expect(first).toMatchObject({ totalPages: 2, hasNext: true });
+    expect(second).toMatchObject({ page: 2, hasNext: false });
+    const all = [...first.gifts, ...second.gifts];
+    expect(new Set(all.map((gift) => gift.id)).size).toBe(first.total);
+    for (const gift of all) {
+      const path = previewImageUrl(gift.image?.url ?? "");
+      expect(path).toMatch(/^\/gifts\//);
+      expect(existsSync(new URL(`../../public${path}`, import.meta.url))).toBe(
+        true,
+      );
+    }
   });
 
   it("keeps state in memory when the browser gives no storage", async () => {

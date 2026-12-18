@@ -12,13 +12,19 @@ Cartas do Nosso Sim or Cinema Botânico. Import components and content types fro
   It is built for the thumb: guests open the site on the phone.
 - **Two pages.** The home page invites; `GuideCover`, `Arrival`, `Stay`,
   `Checklist`, `Essentials` and `Outings` compose a travel guide page.
-- **Type and colour.** Instrument Serif for names and headings, DM Mono for
-  everything a traveller reads on a ticket, the system sans for text. Navy and
-  paper with one sunset accent. Both fonts are self-hosted under the SIL Open
-  Font License (`src/assets/*-OFL.txt`).
-- **Motion.** A split-flap departure board settles the date and destination;
+- **Type and colour.** Fraunces for names and headings, Figtree for text and
+  labels, DM Mono only for the board, clocks and codes. Navy and paper with one
+  sunset accent. All fonts are self-hosted under the SIL Open Font License (`src/assets/*-OFL.txt`).
+- **Cover.** The couple's photo fills the screen and the facts sit on a boarding
+  pass. Pick a wide photo with the couple to the right: names go on the left.
+- **Monogram.** `Monogram.astro` draws any two initials in an aircraft window,
+  parted by a flight line, in the top bar and the footer.
+- **Page edges.** The same inset as the other templates, with no extra maximum
+  width, so wide screens are used in full.
+- **Motion.** An aircraft window widens into the cover photo; a split-flap board
+  settles the date and destination;
   stamps are pressed onto the postcard; the route draws itself and a plane flies
-  it; the cover window's shade opens. Under reduced motion everything is still
+  it. Under reduced motion everything is still
   and the board shows its final text. Without scripts, all content is visible.
 
 ## Behaviour (tested in `src/runtime`)

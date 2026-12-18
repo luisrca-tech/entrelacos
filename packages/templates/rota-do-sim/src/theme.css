@@ -1,23 +1,32 @@
 /*
  * Rota do Sim: a wedding in another city or country, told as a trip.
- * Navy and paper, one sunset accent, a serif for names and a mono for
- * everything a traveller reads on a ticket. Motion: split-flap board, stamps
+ * Navy and paper, one sunset accent, a soft serif for names and a mono kept
+ * for the board, clocks and codes. Motion: a window that opens into the cover
+ * photo, a split-flap board, stamps
  * pressed onto paper and a route that draws itself.
  */
 @font-face {
-  font-family: "Instrument Serif";
+  font-family: "Fraunces";
   font-style: normal;
-  font-weight: 400;
+  font-weight: 300 600;
   font-display: swap;
-  src: url("./assets/instrument-serif-latin-400.woff2") format("woff2");
+  src: url("./assets/fraunces-latin-variable.woff2") format("woff2");
 }
 
 @font-face {
-  font-family: "Instrument Serif";
+  font-family: "Fraunces";
   font-style: italic;
-  font-weight: 400;
+  font-weight: 300 600;
   font-display: swap;
-  src: url("./assets/instrument-serif-latin-400-italic.woff2") format("woff2");
+  src: url("./assets/fraunces-latin-variable-italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/figtree-latin-variable.woff2") format("woff2");
 }
 
 @font-face {
@@ -35,14 +44,17 @@
   --color-template-ink: var(--template-ink);
   --color-template-muted: var(--template-muted);
   --color-template-line: var(--template-line);
-  --font-template-serif:
-    "Instrument Serif", "Iowan Old Style", "Palatino Linotype", serif;
+  --font-template-serif: Fraunces, Georgia, "Times New Roman", serif;
   --template-ivory: #f5f0e6;
   --template-olive: #22408f;
   --template-ink: #13233f;
   --template-muted: #545e72;
   --template-line: rgba(19, 35, 63, 0.16);
-  --template-page-inset: clamp(1.25rem, 5vw, 5.5rem);
+  --template-page-inset: max(
+    clamp(1.25rem, 2.7778vw, 2.5rem),
+    calc(2.5rem + (100vw - 1440px) / 6),
+    calc((100vw - 120rem) / 2 + 7.5rem)
+  );
 }
 
 html[data-wedding-theme="route"] {
@@ -59,13 +71,17 @@ html[data-wedding-theme="route"] {
   --route-line: rgba(19, 35, 63, 0.16);
   --route-line-strong: rgba(19, 35, 63, 0.32);
   --route-board-text: #f3e7cc;
-  --route-serif:
-    "Instrument Serif", "Iowan Old Style", "Palatino Linotype", serif;
+  --route-serif: Fraunces, Georgia, "Times New Roman", serif;
   --route-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --route-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --route-inset: clamp(1.25rem, 5vw, 5.5rem);
-  --route-max: 76rem;
+    Figtree, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  /* Same page edges as the other templates. */
+  --route-inset: max(
+    clamp(1.25rem, 2.7778vw, 2.5rem),
+    calc(2.5rem + (100vw - 1440px) / 6),
+    calc((100vw - 120rem) / 2 + 7.5rem)
+  );
   --route-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --route-dock-space: 6.5rem;
 
@@ -131,28 +147,28 @@ html[data-wedding-theme="route"] :focus-visible {
 }
 
 .route-mono {
-  font-family: var(--route-mono);
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.14em;
+  font-family: var(--route-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .route-eyebrow {
   margin: 0 0 1rem;
   color: var(--route-sun);
-  font-family: var(--route-mono);
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.16em;
+  font-family: var(--route-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .route-title {
   margin: 0;
   font-family: var(--route-serif);
-  font-size: clamp(2.6rem, 8vw, 5.5rem);
-  font-weight: 400;
+  font-size: clamp(2.5rem, 5.6vw, 6rem);
+  font-weight: 360;
   line-height: 0.98;
   letter-spacing: -0.02em;
 }
@@ -171,8 +187,7 @@ html[data-wedding-theme="route"] :focus-visible {
 }
 
 .route-section {
-  width: min(100% - 2 * var(--route-inset), var(--route-max));
-  margin-inline: auto;
+  margin-inline: var(--route-inset);
   padding-block: clamp(3.5rem, 8vw, 6rem);
 }
 
@@ -286,13 +301,26 @@ html[data-wedding-theme="route"] :focus-visible {
   white-space: nowrap;
 }
 
-.route-brand-code {
-  border: 1px solid currentColor;
-  border-radius: 0.3rem;
-  padding: 0.15rem 0.4rem;
-  font-family: var(--route-mono);
-  font-size: 0.62rem;
-  letter-spacing: 0.12em;
+.route-monogram {
+  width: auto;
+  height: 3.1rem;
+  flex: none;
+  overflow: visible;
+}
+
+.route-monogram text {
+  fill: currentColor;
+  font-family: var(--route-serif);
+  font-size: 25px;
+  font-weight: 400;
+}
+
+.route-monogram-line {
+  stroke: var(--route-sun);
+}
+
+.route-monogram-plane {
+  fill: var(--route-sun);
 }
 
 .route-pages {
@@ -302,6 +330,10 @@ html[data-wedding-theme="route"] :focus-visible {
   padding: 0.2rem;
 }
 
+.route-topbar[data-tone="dark"] .route-pages {
+  background: rgba(15, 27, 49, 0.4);
+}
+
 .route-pages a {
   display: inline-flex;
   min-height: 2.5rem;
@@ -309,11 +341,10 @@ html[data-wedding-theme="route"] :focus-visible {
   border-radius: 999px;
   padding: 0 0.95rem;
   color: inherit;
-  font-family: var(--route-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.1em;
+  font-family: var(--route-sans);
+  font-size: 0.88rem;
+  font-weight: 600;
   text-decoration: none;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -330,7 +361,7 @@ html[data-wedding-theme="route"] :focus-visible {
 }
 
 @media (max-width: 420px) {
-  .route-brand-code {
+  .route-brand > span {
     display: none;
   }
 
@@ -380,11 +411,10 @@ html[data-wedding-theme="route"] :focus-visible {
   border-radius: 0.95rem;
   padding: 0.35rem 0.55rem;
   color: rgba(243, 231, 204, 0.72);
-  font-family: var(--route-mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.06em;
+  font-family: var(--route-sans);
+  font-size: 0.72rem;
+  font-weight: 600;
   text-decoration: none;
-  text-transform: uppercase;
   white-space: nowrap;
   transition:
     background-color 220ms ease,
@@ -413,41 +443,48 @@ html[data-wedding-theme="route"] :focus-visible {
     gap: 0.45rem;
     min-height: 2.9rem;
     padding: 0.35rem 0.9rem;
-    font-size: 0.64rem;
+    font-size: 0.85rem;
   }
 }
 
-/* ───────── Cover: departure board ───────── */
+/* ───────── Cover: photo to the edges, boarding pass on top ───────── */
 .route-cover {
   position: relative;
+  isolation: isolate;
   display: grid;
   min-height: 100svh;
-  align-content: center;
-  gap: clamp(2rem, 5vw, 3rem);
-  padding: 6.5rem var(--route-inset) calc(var(--route-dock-space) + 1.5rem);
-  background:
-    radial-gradient(
-      120% 80% at 85% 0%,
-      rgba(212, 87, 47, 0.22),
-      transparent 60%
-    ),
-    var(--route-navy);
+  align-content: end;
+  gap: clamp(1.5rem, 3.5svh, 2.5rem);
+  padding: 5rem var(--route-inset) calc(var(--route-dock-space) + 0.5rem);
+  background: var(--route-navy);
   color: var(--route-board-text);
   overflow: hidden;
 }
 
-.route-cover-grid {
-  display: grid;
-  width: min(100%, var(--route-max));
-  margin-inline: auto;
-  gap: clamp(2rem, 5vw, 4rem);
+.route-cover-photo {
+  /* Centre of the couple: where the opening window sits. */
+  --window-x: 66%;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  margin: 0;
 }
 
-@media (min-width: 960px) {
-  .route-cover-grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    align-items: center;
-  }
+.route-cover-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 68% 12%;
+}
+
+.route-cover-photo::after {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(15, 27, 49, 0.55), transparent 22%),
+    linear-gradient(0deg, rgba(15, 27, 49, 0.9), transparent 52%),
+    linear-gradient(90deg, rgba(15, 27, 49, 0.72), transparent 58%);
+  content: "";
 }
 
 .route-cover .route-eyebrow {
@@ -457,10 +494,10 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-names {
   margin: 0;
   font-family: var(--route-serif);
-  font-size: clamp(3.6rem, 15vw, 9.5rem);
-  font-weight: 400;
-  line-height: 0.86;
-  letter-spacing: -0.03em;
+  font-size: clamp(4rem, min(11.5vw, 21svh), 13rem);
+  font-weight: 330;
+  line-height: 0.88;
+  letter-spacing: -0.045em;
 }
 
 .route-names span {
@@ -468,47 +505,217 @@ html[data-wedding-theme="route"] :focus-visible {
 }
 
 .route-names em {
-  margin-right: 0.12em;
   color: var(--route-sun-soft);
-  font-size: 0.55em;
-  font-style: italic;
-  vertical-align: 0.35em;
+  font-weight: 300;
+}
+
+.route-boarding {
+  --notch: 0.8rem;
+  display: grid;
+  color: var(--route-ink);
+  filter: drop-shadow(0 1.25rem 2rem rgba(8, 15, 29, 0.35));
+}
+
+.route-boarding-main,
+.route-boarding-stub {
+  background: var(--route-card);
+}
+
+.route-boarding-main {
+  border-radius: 1.1rem 1.1rem 0 0;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.route-boarding-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid var(--route-line);
+  padding-bottom: 0.7rem;
+  color: var(--route-muted);
+}
+
+.route-boarding-stub {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  border-top: 2px dashed var(--route-line-strong);
+  border-radius: 0 0 1.1rem 1.1rem;
+  padding: 1.1rem 1.25rem;
+  text-align: center;
 }
 
 .route-board {
   display: grid;
-  margin: clamp(1.5rem, 4vw, 2.25rem) 0 0;
-  border-top: 1px solid rgba(243, 231, 204, 0.2);
-}
-
-.route-board-rows {
-  margin: 0;
-}
-
-.route-board-caption {
-  margin: 0;
-  display: flex;
+  grid-template-columns: repeat(2, auto);
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.7rem 0;
-  color: rgba(243, 231, 204, 0.6);
+  gap: 1rem 0.75rem;
+  margin: 0;
 }
 
 .route-board-row {
   display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.75rem;
-  border-top: 1px solid rgba(243, 231, 204, 0.12);
-  padding: 0.55rem 0;
+  align-content: start;
+  gap: 0.4rem;
 }
 
 .route-board-row dt {
-  color: rgba(243, 231, 204, 0.6);
+  color: var(--route-muted);
 }
 
 .route-board-row dd {
   margin: 0;
+}
+
+.route-countdown {
+  margin: 0;
+  font-family: var(--route-serif);
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+/* Narrow covers put the names over the dress: a deeper shade keeps them legible. */
+@media (min-width: 700px) and (max-width: 1099px) {
+  .route-cover-photo::after {
+    background:
+      linear-gradient(180deg, rgba(15, 27, 49, 0.55), transparent 16%),
+      linear-gradient(
+        0deg,
+        var(--route-navy) 20%,
+        rgba(15, 27, 49, 0.66) 56%,
+        transparent 74%
+      );
+  }
+}
+
+/* Phones: one line per fact, so a date never breaks across two rows. */
+@media (max-width: 699px) {
+  .route-cover-photo {
+    --window-x: 58%;
+  }
+
+  .route-cover-photo img {
+    height: 78svh;
+    object-position: 74% 0;
+  }
+
+  .route-cover-photo::after {
+    background:
+      linear-gradient(180deg, rgba(15, 27, 49, 0.5), transparent 14%),
+      linear-gradient(
+        0deg,
+        var(--route-navy) 30%,
+        rgba(15, 27, 49, 0.74) 60%,
+        transparent 78%
+      );
+  }
+
+  .route-boarding-caption {
+    display: none;
+  }
+
+  .route-board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .route-board-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .route-boarding-stub {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .route-boarding-stub .route-countdown {
+    font-size: 1.25rem;
+  }
+
+  /* The dock below already links the guide. */
+  .route-boarding-stub .route-link {
+    display: none;
+  }
+}
+
+@media (min-width: 1100px) {
+  .route-boarding {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .route-boarding-main {
+    border-radius: 1.1rem 0 0 1.1rem;
+    padding: 1.1rem 2rem 1.5rem;
+    -webkit-mask:
+      radial-gradient(
+        circle at 100% 0,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      top / 100% 51% no-repeat,
+      radial-gradient(
+        circle at 100% 100%,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      bottom / 100% 51% no-repeat;
+    mask:
+      radial-gradient(
+        circle at 100% 0,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      top / 100% 51% no-repeat,
+      radial-gradient(
+        circle at 100% 100%,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      bottom / 100% 51% no-repeat;
+  }
+
+  .route-boarding-stub {
+    -webkit-mask:
+      radial-gradient(
+        circle at 0 0,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      top / 100% 51% no-repeat,
+      radial-gradient(
+        circle at 0 100%,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      bottom / 100% 51% no-repeat;
+    mask:
+      radial-gradient(
+        circle at 0 0,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      top / 100% 51% no-repeat,
+      radial-gradient(
+        circle at 0 100%,
+        transparent var(--notch),
+        #000 calc(var(--notch) + 0.5px)
+      )
+      bottom / 100% 51% no-repeat;
+    min-width: 17rem;
+    border-top: 0;
+    border-left: 2px dashed var(--route-line-strong);
+    border-radius: 0 1.1rem 1.1rem 0;
+    padding-inline: 2rem;
+  }
+
+  .route-board {
+    grid-template-columns: repeat(4, auto);
+  }
 }
 
 .route-flaps {
@@ -516,7 +723,7 @@ html[data-wedding-theme="route"] :focus-visible {
   flex-wrap: wrap;
   gap: 0.14rem;
   font-family: var(--route-mono);
-  font-size: clamp(0.82rem, 3.4vw, 1.05rem);
+  font-size: clamp(0.72rem, 0.35rem + 0.85vw, 1.35rem);
   font-weight: 500;
   font-style: normal;
   letter-spacing: 0;
@@ -566,76 +773,6 @@ html[data-wedding-theme="route"] :focus-visible {
   }
 }
 
-.route-cover-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1rem;
-  margin-top: clamp(1.75rem, 4vw, 2.5rem);
-}
-
-.route-countdown {
-  flex-basis: 100%;
-  margin: 0 0 0.25rem;
-  color: var(--route-sun-soft);
-}
-
-.route-window {
-  position: relative;
-  justify-self: center;
-  width: min(100%, 23rem);
-  aspect-ratio: 3 / 4;
-  border-radius: 46% / 34%;
-  padding: clamp(0.8rem, 2.5vw, 1.1rem);
-  background: linear-gradient(160deg, #e9e1cf, #b9b09c);
-  box-shadow:
-    0 2rem 4rem rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
-}
-
-.route-window-glass {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 46% / 34%;
-  box-shadow: inset 0 0 0 0.35rem rgba(15, 27, 49, 0.55);
-}
-
-.route-window-glass img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.route-window-glass::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    115deg,
-    rgba(255, 255, 255, 0.28),
-    transparent 38%
-  );
-  content: "";
-  pointer-events: none;
-}
-
-.route-window-shade {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 1;
-  height: 100%;
-  background: linear-gradient(180deg, #d9d1bf, #c4bba7);
-  transform-origin: top;
-  transform: scaleY(0);
-}
-
-@media (max-width: 959px) {
-  .route-window {
-    order: -1;
-    width: min(52vw, 13.5rem);
-  }
-}
-
 /* ───────── Postcard ───────── */
 .route-postcard {
   position: relative;
@@ -663,7 +800,7 @@ html[data-wedding-theme="route"] :focus-visible {
   width: 100%;
   height: 100%;
   min-height: 18rem;
-  max-height: 34rem;
+  max-height: 46rem;
   border-radius: 0.2rem;
   object-fit: cover;
 }
@@ -685,7 +822,7 @@ html[data-wedding-theme="route"] :focus-visible {
   padding-right: 6rem;
   font-family: var(--route-serif);
   font-size: clamp(2.1rem, 5vw, 3.4rem);
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1;
 }
 
@@ -743,12 +880,12 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-stamp strong {
   font-family: var(--route-serif);
   font-size: 1.9rem;
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1;
 }
 
 .route-stamp span {
-  font-family: var(--route-mono);
+  font-family: var(--route-sans);
   font-size: 0.5rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -868,7 +1005,7 @@ html[data-wedding-theme="route"] :focus-visible {
   margin: 0;
   font-family: var(--route-serif);
   font-size: clamp(1.8rem, 4vw, 2.4rem);
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1.05;
 }
 
@@ -890,7 +1027,7 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-event time {
   color: var(--route-cobalt);
-  font-family: var(--route-mono);
+  font-family: var(--route-sans);
   font-size: 0.95rem;
 }
 
@@ -950,8 +1087,12 @@ html[data-wedding-theme="route"] :focus-visible {
   margin: 0;
   font-family: var(--route-serif);
   font-size: clamp(2rem, 5vw, 3rem);
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1;
+}
+
+.route-venue-card .route-button {
+  justify-self: start;
 }
 
 .route-venue-card p {
@@ -969,6 +1110,8 @@ html[data-wedding-theme="route"] :focus-visible {
   position: relative;
   min-height: 20rem;
   aspect-ratio: 4 / 3;
+  max-height: 34rem;
+  width: 100%;
   overflow: hidden;
   border-radius: 1rem;
   background: var(--route-paper-deep);
@@ -1051,7 +1194,7 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-facts strong {
   font-family: var(--route-serif);
   font-size: 1.6rem;
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1.1;
 }
 
@@ -1061,8 +1204,7 @@ html[data-wedding-theme="route"] :focus-visible {
 
 /* ───────── Guest features (shared components inside the route frame) ───────── */
 .route-feature {
-  width: min(100% - 2 * var(--route-inset), var(--route-max));
-  margin-inline: auto;
+  margin-inline: var(--route-inset);
   padding-block: clamp(3.5rem, 8vw, 6rem);
   border-top: 1px solid var(--route-line);
 }
@@ -1101,9 +1243,14 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-preview-note strong {
   color: var(--route-ink);
-  font-family: var(--route-mono);
+  font-family: var(--route-sans);
   font-weight: 500;
   letter-spacing: 0.04em;
+}
+
+/* The dock already owns the bottom edge, so the pages rest after the list. */
+.route-feature [data-gift-paging-bar] {
+  position: static;
 }
 
 [data-gift-section][hidden] {
@@ -1120,8 +1267,6 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-guide-cover-inner {
   display: grid;
-  width: min(100%, var(--route-max));
-  margin-inline: auto;
   gap: 2rem;
 }
 
@@ -1167,7 +1312,7 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-route text {
   fill: currentColor;
-  font-family: var(--route-mono);
+  font-family: var(--route-sans);
   font-size: 11px;
   letter-spacing: 0.1em;
 }
@@ -1266,7 +1411,7 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-ticket-code strong {
   font-family: var(--route-serif);
   font-size: clamp(4.5rem, 16vw, 7.5rem);
-  font-weight: 400;
+  font-weight: 360;
   line-height: 0.85;
 }
 
@@ -1327,7 +1472,7 @@ html[data-wedding-theme="route"] :focus-visible {
   margin: 0;
   font-family: var(--route-serif);
   font-size: 1.7rem;
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1.05;
 }
 
@@ -1346,7 +1491,7 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-option ol li::marker {
   color: var(--route-sun);
-  font-family: var(--route-mono);
+  font-family: var(--route-sans);
 }
 
 .route-duration {
@@ -1383,7 +1528,7 @@ html[data-wedding-theme="route"] :focus-visible {
   margin: 0;
   font-family: var(--route-serif);
   font-size: 2rem;
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1;
 }
 
@@ -1558,7 +1703,7 @@ html[data-wedding-theme="route"] :focus-visible {
 .route-tile strong {
   font-family: var(--route-serif);
   font-size: 2rem;
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1.05;
 }
 
@@ -1599,7 +1744,7 @@ html[data-wedding-theme="route"] :focus-visible {
   margin: 0;
   font-family: var(--route-serif);
   font-size: 2rem;
-  font-weight: 400;
+  font-weight: 360;
 }
 
 .route-tag ul {
@@ -1646,14 +1791,14 @@ html[data-wedding-theme="route"] :focus-visible {
   grid-row: span 2;
   color: var(--route-sun);
   content: counter(place, decimal-leading-zero);
-  font-family: var(--route-mono);
+  font-family: var(--route-sans);
 }
 
 .route-place h3 {
   margin: 0;
   font-family: var(--route-serif);
   font-size: 1.7rem;
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1.1;
 }
 
@@ -1701,8 +1846,6 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-footer-inner {
   display: grid;
-  width: min(100%, var(--route-max));
-  margin-inline: auto;
   gap: 2rem;
 }
 
@@ -1717,7 +1860,7 @@ html[data-wedding-theme="route"] :focus-visible {
   display: block;
   font-family: var(--route-serif);
   font-size: clamp(2.5rem, 8vw, 4.5rem);
-  font-weight: 400;
+  font-weight: 360;
   line-height: 1;
 }
 
@@ -1737,6 +1880,16 @@ html[data-wedding-theme="route"] :focus-visible {
 
 .route-footer small {
   color: rgba(243, 231, 204, 0.6);
+}
+
+.route-footer-names {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.route-footer-names .route-monogram {
+  height: clamp(5.5rem, 12vw, 8rem);
 }
 
 /* ───────── Motion: entrances, stamps and the route ───────── */
@@ -1782,8 +1935,12 @@ html[data-wedding-theme="route"] :focus-visible {
     animation: route-fly 2.2s var(--route-ease) 300ms forwards;
   }
 
-  [data-route-js] .route-window-shade {
-    animation: route-shade 1.4s var(--route-ease) 400ms both reverse;
+  [data-route-js] .route-cover-photo {
+    animation: route-window-open 1.7s cubic-bezier(0.7, 0, 0.2, 1) 250ms both;
+  }
+
+  [data-route-js] .route-cover-photo img {
+    animation: route-approach 2.4s var(--route-ease) 250ms both;
   }
 
   [data-route-js] .route-cover [data-route-intro] {
@@ -1820,13 +1977,27 @@ html[data-wedding-theme="route"] :focus-visible {
   }
 }
 
-@keyframes route-shade {
+/* An aircraft window that widens until the photo fills the cover. */
+@keyframes route-window-open {
   from {
-    transform: scaleY(0);
+    clip-path: inset(
+      9svh calc(100% - var(--window-x) - 17svh) calc(100% - 56svh)
+        calc(var(--window-x) - 17svh) round 16svh
+    );
   }
 
   to {
-    transform: scaleY(1);
+    clip-path: inset(0 round 0);
+  }
+}
+
+@keyframes route-approach {
+  from {
+    transform: scale(1.12);
+  }
+
+  to {
+    transform: none;
   }
 }
 
@@ -1853,9 +2024,5 @@ html[data-wedding-theme="route"] :focus-visible {
 
   html[data-wedding-theme="route"] *:not([data-feature-fallback-state]) {
     animation: none !important;
-  }
-
-  .route-window-shade {
-    display: none;
   }
 }
