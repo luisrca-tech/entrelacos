@@ -2,6 +2,7 @@
 import PublicHeader from "../components/PublicHeader.astro";
 import PublicFooter from "../components/PublicFooter.astro";
 import LandingTracking from "../components/LandingTracking.astro";
+import { robotsContent } from "../indexability";
 import { landingConfig } from "../landingConfig";
 import { BUSINESS_IDENTITY, formatCnpj, siteOnlineLabel } from "../landingOffer";
 import "../styles/landing.css";
@@ -21,7 +22,7 @@ const cnpj = formatCnpj(BUSINESS_IDENTITY.cnpj);
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content={robotsContent(config.siteUrl)} />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="pt_BR" />
     <meta property="og:title" content="Política de privacidade — Entrelaços" />

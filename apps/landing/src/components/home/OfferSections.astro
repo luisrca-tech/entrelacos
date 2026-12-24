@@ -1,6 +1,7 @@
 ---
 import TutorialLink from "../TutorialLink.astro";
 import { included, offer, questions, steps, type homeContent } from "../../home/content";
+import { SITE_PLANS } from "../../landingOffer";
 
 /** Plans, questions and closing. */
 interface Props {
@@ -13,14 +14,14 @@ const films = { fees: feesFilm, privacy: privacyFilm };
   <div class="plans-intro reveal"><h2 id="plans-title">Do primeiro contato<br /><em>à publicação.</em></h2><p>Vocês não montam nada sozinhos. Acompanhamos o casal do fechamento ao lançamento, e ninguém precisa entender de tecnologia.</p></div>
   <div class="plan-grid">
     <article class="plan reveal" aria-labelledby="plan-model-title">
-      <h3 id="plan-model-title">Site Modelo</h3>
+      <h3 id="plan-model-title">{SITE_PLANS.model.name}</h3>
       <p class="plan-price">{offer.modelPrice}<small class="plan-split">tudo incluso, em até {offer.siteInstallments}x de {offer.installmentPrice}</small></p>
       <ul>{included.map((item) => <li>{item}</li>)}</ul>
       <p class="plan-terms">Pronto em {offer.delivery}, contados do recebimento de todo o material. No ar {offer.online}, ou por mais tempo, se combinarmos antes. Pix, boleto ou cartão.</p>
       <a class="button button-wine plan-cta" href={config.contactUrl} data-track-position="planos">{contactLabel}<span aria-hidden="true">↗</span></a>
     </article>
     <article class="plan plan-exclusive reveal" style="--i: 1" aria-labelledby="plan-exclusive-title">
-      <h3 id="plan-exclusive-title">Site Exclusivo</h3>
+      <h3 id="plan-exclusive-title">{SITE_PLANS.exclusive.name}</h3>
       <p class="plan-price"><small>até</small> {offer.exclusivePrice}</p>
       <p>Para quem quer mais personalização: seções e estrutura feitas sob medida.</p>
       <ul><li>Tudo o que o Site Modelo inclui</li><li>Estrutura e seções sob medida</li><li>Valor combinado antes de fechar</li></ul>
