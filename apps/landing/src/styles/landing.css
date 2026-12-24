@@ -297,6 +297,12 @@ summary:focus-visible {
   align-self: flex-start;
   color: var(--muted);
 }
+.plan-guides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2.5rem;
+  margin: -2rem 0 3.5rem;
+}
 .process-list {
   list-style: none;
   padding: 0;
@@ -466,37 +472,45 @@ summary:focus-visible {
 }
 .site-footer {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1.3fr 1.2fr 1fr 1fr;
   align-items: start;
-  gap: 2rem;
-  padding: 3rem var(--inset) 1.5rem;
+  gap: 2.5rem 2rem;
+  padding: 3.5rem var(--inset) 1.5rem;
 }
 .site-footer .wordmark {
   font-size: 2rem;
 }
-.site-footer > p {
-  font-size: 0.75rem;
+.footer-brand p {
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
   color: var(--muted);
 }
-.site-footer > div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.7rem;
-  font-size: 0.7rem;
+.site-footer nav > p {
+  margin-bottom: 0.5rem;
+  font: italic 1.05rem / 1.4 var(--serif);
+  color: var(--wine);
 }
-.site-footer > div a {
-  padding: 0.2rem 0;
+.site-footer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.site-footer > div a:hover {
+.site-footer li a {
+  display: inline-block;
+  padding: 0.35rem 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.site-footer li a:hover {
   text-decoration: underline;
 }
 .site-footer > small {
-  font-size: 0.56rem;
+  grid-column: 1 / -1;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.7rem;
+  line-height: 1.6;
   color: var(--muted);
-  grid-column: 2 / -1;
-  align-self: center;
-  justify-self: end;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
@@ -606,6 +620,9 @@ summary:focus-visible {
   .plan-grid {
     margin-bottom: 3rem;
   }
+  .plan-guides {
+    margin: -1.25rem 0 2.5rem;
+  }
   .plan {
     padding: 1.5rem;
   }
@@ -649,23 +666,17 @@ summary:focus-visible {
   }
   .site-footer {
     grid-template-columns: 1fr 1fr;
-    gap: 1.5rem;
-    padding-top: 2rem;
+    gap: 2rem 1.25rem;
+    padding-top: 2.5rem;
   }
   .site-footer .wordmark {
     font-size: 1.7rem;
+  }
+  .footer-brand {
     grid-column: 1 / -1;
   }
-  .site-footer > p {
-    font-size: 0.65rem;
-  }
-  .site-footer > div {
-    font-size: 0.6rem;
-  }
-  .site-footer > small {
-    grid-column: 1 / -1;
-    justify-self: start;
-    font-size: 0.52rem;
+  .site-footer li a {
+    padding: 0.45rem 0;
   }
 }
 
