@@ -33,6 +33,46 @@ describe("public pricing example", () => {
     );
   });
 
+  it("is the lowest card price of the year, and the exact Pix price", () => {
+    const start = Date.UTC(2026, 11, 24);
+    const totals = faqPricingExamples.map(({ method, installmentCents }) =>
+      Array.from(
+        { length: 365 },
+        (_, day) =>
+          quoteGiftV2(
+            faqPricingExampleNominalCents,
+            method,
+            installmentCents.length,
+            {
+              pricedOn: new Date(start + day * 86_400_000)
+                .toISOString()
+                .slice(0, 10),
+            },
+          ).totalCents,
+      ),
+    );
+    faqPricingExamples.forEach(({ method, totalCents }, index) => {
+      expect(Math.min(...totals[index])).toBe(totalCents);
+      const highest = Math.max(...totals[index]);
+      if (method === "PIX") expect(highest).toBe(totalCents);
+      // "Alguns centavos" in the copy.
+      else {
+        expect(highest).toBeGreaterThan(totalCents);
+        expect(highest - totalCents).toBeLessThan(100);
+      }
+    });
+  });
+
+  it("says on the questions page that card prices are the lowest", () => {
+    const source = readFileSync(
+      new URL("./components/PricingExample.astro", import.meta.url),
+      "utf8",
+    );
+    expect(source).toContain(
+      "No cartão, são os valores mínimos: o total sobe alguns centavos conforme a data da compra.",
+    );
+  });
+
   it("keeps fixed amounts out of the component copy", () => {
     const source = readFileSync(
       new URL("./components/PricingExample.astro", import.meta.url),

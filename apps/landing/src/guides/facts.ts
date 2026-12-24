@@ -27,7 +27,9 @@ export const facts = {
   giftShort: formatPlanPrice(faqPricingExampleNominalCents),
   pixTotal: formatBrl(pix.totalCents),
   pixFees: formatBrl(pix.combinedFeesCents),
+  /** Card amounts are the lowest of the year: write "a partir de" before them. */
   cardOnceTotal: formatBrl(cardOnce.totalCents),
+  cardOnceFees: formatBrl(cardOnce.combinedFeesCents),
   cardSplitTotal: formatBrl(cardSplit.totalCents),
   cardSplitParts: `${lastInstallment} de ${formatBrl(cardSplit.installmentCents[0])} e 1 de ${formatBrl(cardSplit.installmentCents[lastInstallment])}`,
   serviceFee: `${GIFT_PLATFORM_TARIFFS.commissionBasisPoints / 100}%`,

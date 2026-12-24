@@ -161,7 +161,7 @@ export const questions: {
   },
   {
     question: "Quem paga as taxas dos presentes?",
-    answer: `O convidado, e ele vê o total antes de pagar. Num presente de ${offer.exampleGift}, ele paga ${offer.examplePix} no Pix, ou ${offer.exampleInstallments} em ${offer.giftInstallments}x no cartão, e ${offer.exampleGift} entram no saldo de vocês. A única tarifa do casal é a de saque: ${offer.withdrawalFee} por saque.`,
+    answer: `O convidado, e ele vê o total antes de pagar. Num presente de ${offer.exampleGift}, ele paga ${offer.examplePix} no Pix, ou a partir de ${offer.exampleInstallments} em ${offer.giftInstallments}x no cartão, e ${offer.exampleGift} entram no saldo de vocês. A única tarifa do casal é a de saque: ${offer.withdrawalFee} por saque.`,
     film: "fees",
   },
   {

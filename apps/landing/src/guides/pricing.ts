@@ -106,7 +106,7 @@ export const pricing: GuidePage = {
         },
         {
           type: "text",
-          text: `Uma conta simples, supondo que o casal assuma a taxa de ${listExample.rate}: em ${listExample.gifts} de presentes, seriam ${listExample.fee}. Se o convidado pagar a taxa, esse custo sai do bolso dele. Na Entrelaços, o convidado paga as taxas, o casal recebe 100% do valor cadastrado e cada saque custa ${facts.withdrawalFee}. Vejam a [comparação completa](${guidePaths.comparison}).`,
+          text: `Uma conta simples, supondo que o casal assuma a taxa de ${listExample.rate}: em ${listExample.gifts} de presentes, seriam ${listExample.fee}. Se o convidado pagar a taxa, esse custo sai do bolso dele. Na Entrelaços, o convidado paga as taxas: em um presente de ${facts.giftShort}, são ${facts.pixFees} no Pix e a partir de ${facts.cardOnceFees} no cartão. O casal recebe 100% do valor cadastrado e cada saque custa ${facts.withdrawalFee}. Vejam a [comparação completa](${guidePaths.comparison}).`,
         },
       ],
     },

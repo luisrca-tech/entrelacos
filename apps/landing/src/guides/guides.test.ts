@@ -11,15 +11,13 @@ import { guidePages } from "./registry";
 import type { GuidePage } from "./types";
 
 const siteUrl = "https://entrelacosbr.site/";
-const config = landingConfig(
-  {
-    PUBLIC_SITE_URL: siteUrl,
-    PUBLIC_BOTANICAL_DEMO_URL: "https://demo-botanico.entrelacosbr.site/",
-    PUBLIC_LETTERS_DEMO_URL: "https://demo-cartas.entrelacosbr.site/",
-    PUBLIC_EXCLUSIVE_DEMO_URL: "https://demo-exclusivo.entrelacosbr.site/",
-  },
-  true,
-);
+const landingEnv = {
+  PUBLIC_SITE_URL: siteUrl,
+  PUBLIC_BOTANICAL_DEMO_URL: "https://demo-botanico.entrelacosbr.site/",
+  PUBLIC_LETTERS_DEMO_URL: "https://demo-cartas.entrelacosbr.site/",
+  PUBLIC_EXCLUSIVE_DEMO_URL: "https://demo-exclusivo.entrelacosbr.site/",
+};
+const config = landingConfig(landingEnv, true);
 const now = new Date("2026-12-24T12:00:00Z");
 const pages = guidePages(config, now);
 const page = (slug: string) =>
@@ -167,7 +165,7 @@ describe("guide facts", () => {
       expect(
         readFileSync(new URL(path, import.meta.url), "utf8"),
         path,
-      ).not.toMatch(/até 2 dias úteis/);
+      ).not.toMatch(/[Aa]té 2 dias úteis/);
   });
 
   it("dates our own fees apart from the sources of the competitors", () => {
@@ -211,10 +209,29 @@ describe("guide facts", () => {
     const ours = (label: string) =>
       spaced(rows.find(({ cells }) => cells[0] === label)?.cells[3] ?? "");
     expect(ours("Parcelamento para o convidado")).toBe(
-      `Até 6 vezes; em um presente de R$ 100, o convidado paga ${once} à vista ou ${split} em 6 vezes, e o casal recebe R$ 100[^7]`,
+      `Até 6 vezes; em um presente de R$ 100, o convidado paga a partir de ${once} à vista ou de ${split} em 6 vezes, conforme a data, e o casal recebe R$ 100[^7]`,
     );
     expect(ours("Tarifa do presente")).toContain(
       "no cartão, o acréscimo é maior",
+    );
+  });
+
+  it("gives card prices as a minimum wherever they appear", async () => {
+    const { homeContent } = await import("../home/content");
+    const texts = [
+      ...pages.flatMap(strings),
+      ...strings(homeContent(landingEnv, true)),
+    ];
+    const [pix, once, split] = faqPricingExamples;
+    for (const total of [once, split].map((row) =>
+      spaced(formatBrl(row.totalCents)),
+    )) {
+      const quoted = texts.filter((text) => text.includes(total));
+      expect(quoted.length, total).toBeGreaterThan(0);
+      for (const text of quoted) expect(text).toMatch(/a partir de/i);
+    }
+    expect(textOf(page("/quanto-custa-um-site-de-casamento"))).toContain(
+      `em um presente de R$ 100, são ${spaced(formatBrl(pix.combinedFeesCents))} no Pix e a partir de ${spaced(formatBrl(once.combinedFeesCents))} no cartão`,
     );
   });
 

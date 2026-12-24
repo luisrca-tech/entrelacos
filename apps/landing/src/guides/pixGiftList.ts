@@ -47,14 +47,14 @@ export const pixGiftList: GuidePage = {
               {
                 cells: [
                   "Cartão à vista",
-                  `**${facts.cardOnceTotal}**`,
+                  `A partir de **${facts.cardOnceTotal}**`,
                   facts.exampleGift,
                 ],
               },
               {
                 cells: [
                   `Cartão em ${facts.giftInstallments} vezes`,
-                  `**${facts.cardSplitTotal}** (${facts.cardSplitParts})`,
+                  `A partir de **${facts.cardSplitTotal}** (${facts.cardSplitParts})`,
                   facts.exampleGift,
                 ],
               },
@@ -63,7 +63,7 @@ export const pixGiftList: GuidePage = {
         },
         {
           type: "text",
-          text: `O valor a mais cobre as taxas do pagamento e o serviço da Entrelaços, de ${facts.serviceFee}. Cada saque para a conta do casal custa ${facts.withdrawalFee}. Por isso, compensa juntar vários presentes antes de sacar. Valores consultados em ${facts.feesCheckedOn}.`,
+          text: `O valor a mais cobre as taxas do pagamento e o serviço da Entrelaços, de ${facts.serviceFee}. No cartão, o total sobe alguns centavos conforme a data da compra. Cada saque para a conta do casal custa ${facts.withdrawalFee}. Por isso, compensa juntar vários presentes antes de sacar. Valores consultados em ${facts.feesCheckedOn}.`,
         },
       ],
     },
