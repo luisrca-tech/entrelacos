@@ -5,6 +5,7 @@
  */
 .guide {
   overflow-x: clip;
+  border-bottom: 1px solid var(--line);
 }
 .guide a:not(.button, .text-link) {
   text-underline-offset: 0.25em;
@@ -251,6 +252,12 @@
 .guide-parts[data-count="5"] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
 }
+@media (min-width: 761px) {
+  /* Three options are compared: none goes to a second row. */
+  .guide-parts[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .guide-parts > div {
   padding-top: 1.1rem;
   border-top: 1px solid var(--wine);
@@ -428,6 +435,9 @@
 .guide-contact .button {
   font-size: 0.95rem;
 }
+.guide-contact a:focus-visible {
+  outline-color: #dfbca4;
+}
 .guide-contact p {
   max-width: 22rem;
   margin-top: 1rem;
@@ -461,6 +471,12 @@
 @media (min-width: 1600px) {
   .guide :is(.guide-hero, .guide-section, .guide-contact) {
     padding-inline: max(var(--inset), calc((100vw - 1600px) / 2));
+  }
+}
+@media (max-width: 1000px) {
+  /* Title, words and phone do not fit side by side. */
+  .guide-section[data-layout="beside"]:has(> .guide-with-phone) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 900px) {
@@ -516,53 +532,66 @@
     padding: 0.85rem 0;
   }
   /* One block per row: the row's name, then each column under its heading. */
-  .guide-table,
-  .guide-table :is(tbody, tr, th, td) {
+  .guide-table:not([data-compact]),
+  .guide-table:not([data-compact]) :is(tbody, tr, th, td) {
     display: block;
   }
-  .guide-table thead {
+  .guide-table:not([data-compact]) thead {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .guide-table tbody tr {
+  .guide-table:not([data-compact]) tbody tr {
     padding: 1.1rem 0;
     border-bottom: 1px solid #cdbfb0;
   }
-  .guide-table tbody :is(th, td) {
+  .guide-table:not([data-compact]) tbody :is(th, td) {
     padding: 0;
     border: 0;
   }
-  .guide-table[data-columns] tbody th {
+  .guide-table:not([data-compact])[data-columns] tbody th {
     width: auto;
     margin-bottom: 0.5rem;
     font: 1.25rem / 1.25 var(--serif);
   }
-  .guide-table tbody td {
+  .guide-table:not([data-compact]) tbody td {
     display: grid;
     grid-template-columns: 6.6rem minmax(0, 1fr);
     gap: 0.8rem;
     padding-block: 0.4rem;
   }
-  .guide-cell-label {
+  .guide-table:not([data-compact]) .guide-cell-label {
     display: block;
     color: var(--ink);
     font-size: 0.82rem;
     line-height: 1.8;
   }
-  .guide-table tbody td[data-ours] {
+  .guide-table:not([data-compact]) tbody td[data-ours] {
     margin-inline: -0.7rem;
     padding: 0.6rem 0.7rem;
   }
-  .guide-table tbody tr[data-ours] {
+  .guide-table:not([data-compact]) tbody tr[data-ours] {
     margin-inline: -0.7rem;
     padding-inline: 0.7rem;
     background: var(--sheet);
   }
-  .guide-table tr[data-ours] > th {
+  .guide-table:not([data-compact]) tr[data-ours] > th {
     padding-left: 0;
+  }
+  .guide-table[data-compact] {
+    font-size: 0.88rem;
+  }
+  .guide-table[data-compact] :is(th, td) {
+    padding: 0.7rem 0 0.7rem 0.9rem;
+  }
+  .guide-table[data-compact] :is(th, td):first-child {
+    width: 44%;
+    padding-left: 0;
+  }
+  .guide-table[data-compact] thead th {
+    font-size: 1.05rem;
   }
   .guide-screens {
     grid-template-columns: none;
@@ -570,7 +599,9 @@
     grid-auto-flow: column;
     gap: 1.75rem;
     margin-inline: calc(var(--inset) * -1);
-    padding: 0.6rem calc(var(--inset) + 0.5rem) 1.5rem;
+    /* Room for the shadow of the phones, which the scroller would cut. */
+    padding: 0.6rem calc(var(--inset) + 0.5rem) 3.5rem;
+    margin-bottom: -2rem;
     overflow-x: auto;
     scroll-padding-inline: var(--inset);
     scroll-snap-type: x mandatory;

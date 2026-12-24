@@ -2,6 +2,7 @@ import type { TutorialClipId } from "@entrelacos/ui/tutorial-video";
 import { GIFT_PLATFORM_TARIFFS } from "../../../packages/contracts/src/giftTariffs";
 import { faqPricingExampleNominalCents, formatBrl } from "./faqPricingExample";
 import {
+  cardReleaseLabel,
   exclusiveDeliveryLabel,
   formatPlanPrice,
   SITE_PLANS,
@@ -184,8 +185,7 @@ export const faqTopics: FaqTopic[] = [
       },
       {
         question: "Em quanto tempo um presente pago fica disponível?",
-        answer:
-          "No Pix, o valor fica disponível para saque assim que o pagamento é confirmado. No cartão, fica disponível em até 2 dias úteis, inteiro, seja qual for o número de parcelas escolhido pelo convidado.",
+        answer: `No Pix, o valor fica disponível para saque assim que o pagamento é confirmado. No cartão, fica disponível em ${cardReleaseLabel}, inteiro, seja qual for o número de parcelas escolhido pelo convidado.`,
       },
     ],
   },

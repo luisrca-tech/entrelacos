@@ -71,7 +71,7 @@ export const comparison: GuidePage = {
               {
                 cells: [
                   "Liberação do Pix",
-                  "2 dias úteis; a transferência leva até mais 2 dias úteis após o pedido[^4][^6]",
+                  "2 dias úteis; a transferência leva até mais 2 dias úteis após o pedido[^3][^4]",
                   "2 dias úteis na descrição do serviço; 3 dias nas perguntas frequentes da mesma página[^5]",
                   "Assim que confirmado",
                 ],
@@ -81,7 +81,7 @@ export const comparison: GuidePage = {
                   "Liberação do cartão",
                   "12 dias[^6]",
                   "Até 8 dias úteis[^5]",
-                  "Até 2 dias úteis",
+                  facts.cardRelease.replace(/^a/, "A"),
                 ],
               },
               {
@@ -176,8 +176,7 @@ export const comparison: GuidePage = {
     },
     {
       question: "Qual libera o cartão mais rápido?",
-      answer:
-        "Pelos prazos publicados, a Entrelaços, em até 2 dias úteis. O iCasei informa 12 dias e o Casar.com, até 8 dias úteis.",
+      answer: `Pelos prazos publicados, a Entrelaços, em ${facts.cardRelease}. O iCasei informa 12 dias e o Casar.com, até 8 dias úteis.`,
     },
     {
       question: "Dá para usar a lista de uma empresa e o site de outra?",

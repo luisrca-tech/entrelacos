@@ -192,11 +192,11 @@ curve, one gap. Lenis smooths wheel input with lerp 0.14 and wheel multiplier
 1.1, scrolls internal anchors in 0.7 seconds and preserves touch scrolling.
 Under reduced motion nothing is pinned or smoothed and no clip starts by itself.
 
-To add a model, add it to `models` in `OneTake.astro` and give it a page in
-`src/guides/models.ts`; to add a couple or their feedback, edit
-`src/home/realCouples.ts`. Each one needs its `page-*` clip, and a couple also
-needs three screens in `public/real`. Capture those only from the public page and
-look at each one: no guest names, phones, messages or amounts.
+To add a model, add it to `models` in `OneTake.astro` with its `page-*` clip, and
+give it a page in `src/guides/models.ts`; to add a couple or their feedback, edit
+`src/home/realCouples.ts`. A couple needs no clip, but three screens in
+`public/real`. Capture those only from the public page and look at each one: no
+guest names, phones, messages or amounts.
 The third model, Rota do Sim, is the example of the Site Exclusivo plan; its
 `page-exclusive` clip was recorded from a local build with
 `EXCLUSIVE_URL=http://localhost:4325/ python3 scripts/record_product_clips.py page-exclusive`
@@ -314,9 +314,9 @@ servidor para reduzir a perda por bloqueadores. Não faz parte desta entrega.
 
 ## Assets
 
-`public/product` holds recordings of the public demos, of a real client site and
-of the couple's panel with sample data. `public/team` holds photos of the two
-partners, supplied by them. The rings are original SVG geometry.
+`public/product` holds recordings and stills of the public demos and of the
+couple's panel with sample data. `public/real` holds screens of a real client
+site. `public/team` holds photos of the two partners, supplied by them. The rings are original SVG geometry.
 `public/favicon.svg` is Frame's original loop mark. `public/social-card.png` is
 original vector artwork rasterized to 1200 x 630.
 

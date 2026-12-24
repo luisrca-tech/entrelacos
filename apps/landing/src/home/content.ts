@@ -6,6 +6,7 @@ import {
 } from "../faqPricingExample";
 import { landingConfig } from "../landingConfig";
 import {
+  cardReleaseLabel,
   exclusiveDeliveryLabel,
   formatPlanPrice,
   SITE_PLANS,
@@ -165,8 +166,7 @@ export const questions: {
   },
   {
     question: "Quando o dinheiro fica disponível?",
-    answer:
-      "No Pix, assim que o pagamento é confirmado. No cartão, em até 2 dias úteis, mesmo que o convidado parcele. A Pagar.me, uma empresa Stone, processa os pagamentos.",
+    answer: `No Pix, assim que o pagamento é confirmado. No cartão, em ${cardReleaseLabel}, mesmo que o convidado parcele. A Pagar.me, uma empresa Stone, processa os pagamentos.`,
   },
   {
     question: "Minha avó vai conseguir usar?",

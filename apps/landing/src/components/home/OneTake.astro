@@ -83,6 +83,11 @@ const clips = {
   gift: { name: "page-gift", label: "Um convidado escolhe Café da manhã a dois e vê o total no Pix e no cartão" },
   payout: { name: "panel-payout", width: 906, height: 624, label: "Painel do casal: Café da manhã a dois, compra de R$ 162,90, taxas pagas pelo convidado R$ 12,90, para vocês R$ 150,00" },
 };
+// The couple's step is a still of their opening: a poster with no clip behind it.
+const posterOf = (shot: (typeof shots)[number]) =>
+  shot === "page-real"
+    ? couple.screens[0].src
+    : `/product/${shot.startsWith("page-") ? shot : `posters/${shot}-0`}.jpg`;
 const labels: Partial<Record<(typeof shots)[number], string>> = {
   "page-letters": models[0].label,
   "take-rsvp": clips.rsvp.label,
@@ -132,7 +137,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
       </div>
 
       <div class="take-chapter take-chapter-day">
-        <Question topic="time" clip={clips.time} />
+        <Question topic="time" clip={clips.time} note="Daqui em diante, telas da demonstração: Marina & Caio são um casal fictício." />
         <Question topic="place" clip={clips.place} />
       </div>
 
@@ -150,7 +155,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
         <div class="take-block" data-step={stepOf("gifts")}>
           <h2>Presentes para<br /><em>os planos do casal.</em></h2>
           <p class="take-lede">Montem uma lista para a lua de mel, a casa ou outros planos. <strong>Vocês recebem 100% do valor de cada presente.</strong></p>
-          <p class="take-note">No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em até 2 dias úteis. A única tarifa de vocês é a de saque: {offer.withdrawalFee} por saque. Pagamentos processados por Pagar.me, uma empresa Stone.</p>
+          <p class="take-note">No Pix, o valor fica disponível assim que o pagamento é confirmado; no cartão, em {facts.cardRelease}. A única tarifa de vocês é a de saque: {offer.withdrawalFee} por saque. Pagamentos processados por Pagar.me, uma empresa Stone.</p>
           <a class="text-link" href={guidePaths.pixGiftList}>Ver taxas e exemplo de {facts.giftShort}<span aria-hidden="true">→</span></a>
         </div>
         <Question topic="gift" clip={clips.gift} />
@@ -205,7 +210,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
       <div class="phone take-phone">
         {shots.map((shot, index) => (
           <div class="take-screen" data-screen data-on={index === 0 ? "" : undefined}>
-            <video data-shot={shot} data-src={`/product/${shot}.mp4`} loop={shot.startsWith("page-")} poster={shot.startsWith("page-") ? `/product/${shot}.jpg` : `/product/posters/${shot}-0.jpg`} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
+            <video data-shot={shot} data-src={shot === "page-real" ? undefined : `/product/${shot}.mp4`} loop={shot === "page-letters"} poster={posterOf(shot)} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
           </div>
         ))}
       </div>

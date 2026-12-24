@@ -23,8 +23,8 @@ export const guestConfirmation: GuidePage = {
       layout: "beside",
       tone: "sage",
       picture: {
-        src: "/product/page-rsvp.jpg",
-        alt: "Confirmação de presença no celular, na demonstração com o casal fictício Marina e Caio",
+        src: "/product/still-rsvp.webp",
+        alt: "Confirmação de presença no celular, com telefone e PIN preenchidos, na demonstração com o casal fictício Marina e Caio",
         width: 540,
         height: 1168,
       },

@@ -15,8 +15,6 @@ export type RealCouple = {
   place: string;
   city: string;
   url: string;
-  /** Phone clip in public/product (see scripts/record_product_clips.py). */
-  clip: string;
   /**
    * Opening, letter and one useful section, 540x1168 in public/real. Taken from
    * the public page only: no guest names, phones, messages or amounts.
@@ -29,8 +27,8 @@ export type RealCouple = {
 
 /**
  * Real client sites; the first one is shown on the home page, right after the
- * models, and on the examples page. To add a couple: record a tour of their
- * site, capture its three screens, append an entry here, and add `feedback` as
+ * models, and on the examples page. To add a couple: capture three screens of
+ * their site, append an entry here, and add `feedback` as
  * messages and audios arrive.
  */
 export const realCouples: RealCouple[] = [
@@ -40,7 +38,6 @@ export const realCouples: RealCouple[] = [
     place: "Chácara Espaço Beija Flor",
     city: "Goiânia",
     url: "https://luis-e-isabelly.entrelacosbr.site/",
-    clip: "page-real",
     screens: [
       {
         src: "/real/luis-e-isabelly-opening.webp",

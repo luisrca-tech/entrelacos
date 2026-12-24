@@ -10,7 +10,7 @@ import timelines from "../../public/product/timelines.json";
 const PASS = 1;
 
 type WoundClip = keyof typeof timelines;
-/** The whole site from cover to footer, looping (see the same script). */
+/** A whole site from cover to footer, looping; the real one is a still. */
 type Tour = "page-letters" | "page-real";
 
 const letters = timelines["take-letters"].cues;

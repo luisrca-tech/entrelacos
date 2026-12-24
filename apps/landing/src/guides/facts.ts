@@ -6,7 +6,12 @@ import {
   formatBrl,
 } from "../faqPricingExample";
 import { offer } from "../home/content";
-import { formatPlanPrice, SITE_PLANS, SUPPORT_HOURS } from "../landingOffer";
+import {
+  cardReleaseLabel,
+  formatPlanPrice,
+  SITE_PLANS,
+  SUPPORT_HOURS,
+} from "../landingOffer";
 
 const [pix, cardOnce, cardSplit] = faqPricingExamples;
 const lastInstallment = cardSplit.installmentCents.length - 1;
@@ -16,6 +21,9 @@ export const facts = {
   ...offer,
   deliveryDays: SITE_PLANS.model.deliveryDays,
   supportHours: SUPPORT_HOURS,
+  cardRelease: cardReleaseLabel,
+  /** Day our own fees were last compared with the product. */
+  feesCheckedOn: "24/12/2026",
   giftShort: formatPlanPrice(faqPricingExampleNominalCents),
   pixTotal: formatBrl(pix.totalCents),
   pixFees: formatBrl(pix.combinedFeesCents),

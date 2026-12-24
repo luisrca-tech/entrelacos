@@ -31,6 +31,9 @@ export const siteDeliveryLabel = `até ${SITE_PLANS.model.deliveryDays} dias`;
 export const exclusiveDeliveryLabel = `${SITE_PLANS.model.deliveryDays} dias, ajustável conforme a personalização`;
 export const siteOnlineLabel = `até ${SITE_PLANS.model.onlineMonthsAfterWedding} meses depois do casamento`;
 
+/** When a gift paid by card can be withdrawn (D+2). */
+export const cardReleaseLabel = "até 2 dias úteis";
+
 /** Longest wait for an answer on WhatsApp, any day of the week. */
 export const SUPPORT_HOURS = 8;
 export const supportLabel = `até ${SUPPORT_HOURS} horas, todos os dias`;

@@ -1,10 +1,11 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GIFT_PLATFORM_TARIFFS } from "../../../../packages/contracts/src/giftTariffs";
 import { faqPricingExamples, formatBrl } from "../faqPricingExample";
 import { landingConfig } from "../landingConfig";
 import { formatPlanPrice, SITE_PLANS } from "../landingOffer";
 import { guideStructuredData } from "../structuredData";
+import { facts } from "./facts";
 import { plainText, segments } from "./inline";
 import { guidePages } from "./registry";
 import type { GuidePage } from "./types";
@@ -90,6 +91,15 @@ describe("guide links", () => {
     ),
     ...item.actions.map(({ href }) => href),
     ...item.related.map(({ href }) => href),
+    ...item.sections.flatMap(({ blocks }) =>
+      blocks.flatMap((block) =>
+        block.type === "models"
+          ? block.items.flatMap(({ links }) => links.map(({ href }) => href))
+          : block.type === "couple"
+            ? block.actions.map(({ href }) => href)
+            : [],
+      ),
+    ),
   ];
 
   it("only leads to addresses that exist, in their canonical form", () => {
@@ -145,7 +155,18 @@ describe("guide facts", () => {
         expect(
           readFileSync(new URL(file, directory), "utf8").replace(/\s/g, " "),
           file,
-        ).not.toMatch(/R\$ ?\d/);
+        ).not.toMatch(/R\$ ?\d|[Aa]té 2 dias úteis/);
+  });
+
+  it("dates our own fees apart from the sources of the competitors", () => {
+    const source = readFileSync(
+      new URL("./pixGiftList.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).not.toContain("./competitors");
+    expect(textOf(page("/lista-de-presentes-em-pix"))).toContain(
+      `Valores consultados em ${facts.feesCheckedOn}.`,
+    );
   });
 
   it("derives the gift example from the checkout pricing", () => {
@@ -267,6 +288,58 @@ describe("guide structured data", () => {
   });
 });
 
+describe("guide pictures", () => {
+  const pictures = pages.flatMap(({ hero, sections }) => [
+    ...(hero.kind === "picture" ? hero.pictures : []),
+    ...sections.flatMap(({ picture }) => (picture ? [picture] : [])),
+  ]);
+
+  it("uses clean stills, not posters caught between two frames of a clip", () => {
+    const sources = pictures.map(({ src }) => src);
+    expect(sources).not.toContain("/product/page-gift.jpg");
+    expect(sources).not.toContain("/product/page-rsvp.jpg");
+    for (const src of sources)
+      expect(
+        existsSync(new URL(`../../public${src}`, import.meta.url)),
+        src,
+      ).toBe(true);
+  });
+});
+
+describe("guide colours", () => {
+  const css = ["../styles/landing.css", "../home/base.css"]
+    .map((path) => readFileSync(new URL(path, import.meta.url), "utf8"))
+    .join("\n");
+  const token = (name: string) =>
+    css.match(new RegExp(`--${name}: (#[0-9a-f]{6})`))?.[1] as string;
+  const luminance = (hex: string) =>
+    [1, 3, 5]
+      .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map((part) =>
+        part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
+      )
+      .reduce(
+        (sum, part, index) => sum + part * [0.2126, 0.7152, 0.0722][index],
+        0,
+      );
+
+  it("keeps the secondary text readable on every background", () => {
+    const pink = readFileSync(
+      new URL("../styles/guides.css", import.meta.url),
+      "utf8",
+    ).match(/data-tone="letters"\] \{\s*background: (#[0-9a-f]{6})/)?.[1];
+    for (const background of [
+      token("paper"),
+      token("sage"),
+      token("sand"),
+      pink as string,
+    ]) {
+      const [text, back] = [token("muted"), background].map(luminance);
+      expect((back + 0.05) / (text + 0.05), background).toBeGreaterThan(4.5);
+    }
+  });
+});
+
 describe("home and footer links to the guides", () => {
   const source = (path: string) =>
     readFileSync(new URL(path, import.meta.url), "utf8");
@@ -279,15 +352,20 @@ describe("home and footer links to the guides", () => {
     ]
       .map(source)
       .join("\n");
-    for (const label of [
-      "Conhecer o modelo",
-      "Ver todos os exemplos",
-      "Como funciona a confirmação de presença",
-      "Ver taxas e exemplo de",
-      "Quanto custa um site de casamento",
-      "Comparar com iCasei e Casar.com",
+    for (const [target, label] of [
+      ["site.page", "Conhecer o modelo"],
+      ["guidePaths.examples", "Ver todos os exemplos"],
+      [
+        "guidePaths.guestConfirmation",
+        "Como funciona a confirmação de presença",
+      ],
+      ["guidePaths.pixGiftList", "Ver taxas e exemplo de"],
+      ["guidePaths.pricing", "Quanto custa um site de casamento"],
+      ["guidePaths.comparison", "Comparar com iCasei e Casar.com"],
     ])
-      expect(home).toContain(label);
+      expect(home).toMatch(new RegExp(`href=\\{${target}\\}>${label}`));
+    for (const model of ["lettersModel", "botanicalModel", "routeModel"])
+      expect(home).toContain(`page: guidePaths.${model}`);
   });
 
   it("lists every page in the footer, with the new tagline", async () => {

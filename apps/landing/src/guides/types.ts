@@ -13,6 +13,8 @@ export type Table = {
   rows: { cells: string[]; ours?: boolean }[];
   /** Column of ours, when the table compares by column. */
   ours?: number;
+  /** Short values: stays a table on small screens. */
+  compact?: boolean;
 };
 
 /** A phone screen or a panel sheet from public/product or public/real. */

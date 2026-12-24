@@ -55,6 +55,7 @@ export const customizedSite: GuidePage = {
           type: "table",
           table: {
             caption: "O que entra no Site Modelo e no Site Exclusivo",
+            compact: true,
             head: ["O que entra", "Site Modelo", "Site Exclusivo"],
             rows: [
               { cells: ["Fotos, cores e textos do casal", "Sim", "Sim"] },

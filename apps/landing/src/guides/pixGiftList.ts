@@ -1,4 +1,3 @@
-import { checkedOnLabel } from "./competitors";
 import { facts, plainSpaces } from "./facts";
 import { guidePaths, homeCrumb } from "./links";
 import type { GuidePage } from "./types";
@@ -21,7 +20,7 @@ export const pixGiftList: GuidePage = {
     kind: "picture",
     pictures: [
       {
-        src: "/product/page-gift.jpg",
+        src: "/product/still-gift-list.webp",
         alt: "Lista de presentes no celular, na demonstração com o casal fictício Marina e Caio",
         width: 540,
         height: 1168,
@@ -64,7 +63,7 @@ export const pixGiftList: GuidePage = {
         },
         {
           type: "text",
-          text: `O valor a mais cobre as taxas do pagamento e o serviço da Entrelaços, de ${facts.serviceFee}. Cada saque para a conta do casal custa ${facts.withdrawalFee}. Por isso, compensa juntar vários presentes antes de sacar. Valores consultados em ${checkedOnLabel}.`,
+          text: `O valor a mais cobre as taxas do pagamento e o serviço da Entrelaços, de ${facts.serviceFee}. Cada saque para a conta do casal custa ${facts.withdrawalFee}. Por isso, compensa juntar vários presentes antes de sacar. Valores consultados em ${facts.feesCheckedOn}.`,
         },
       ],
     },
@@ -78,7 +77,7 @@ export const pixGiftList: GuidePage = {
             { title: "Pix", text: "Assim que o pagamento é confirmado." },
             {
               title: "Cartão",
-              text: "Em até 2 dias úteis, com o valor inteiro, mesmo quando o convidado parcela.",
+              text: `Em ${facts.cardRelease}, com o valor inteiro, mesmo quando o convidado parcela.`,
             },
           ],
         },
