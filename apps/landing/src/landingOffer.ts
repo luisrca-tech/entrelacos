@@ -1,3 +1,5 @@
+export const BRAND_NAME = "Entrelaços";
+
 /**
  * Commercial facts shown on the public landing. Keep them here so the home
  * page, the FAQ and the privacy page cannot drift apart.
@@ -5,6 +7,7 @@
 export const SITE_PLANS = {
   /** One of the existing styles, personalized with the couple's content. */
   model: {
+    name: "Site Modelo",
     priceCents: 30000,
     /** Site payment: Pix or boleto upfront, or card in up to 3 installments. */
     maxInstallments: 3,
@@ -20,7 +23,7 @@ export const SITE_PLANS = {
     onlineMonthsAfterWedding: 3,
   },
   /** Structure changed for the couple; costs at most this, agreed beforehand. */
-  exclusive: { upToCents: 50000 },
+  exclusive: { name: "Site Exclusivo", upToCents: 50000 },
 } as const;
 
 export const siteDeliveryLabel = `até ${SITE_PLANS.model.deliveryDays} dias`;

@@ -7,8 +7,10 @@ import LandingTracking from "../components/LandingTracking.astro";
 import TutorialDialog from "../components/TutorialDialog.astro";
 import TutorialLink from "../components/TutorialLink.astro";
 import { faqTopics } from "../faqContent";
+import { robotsContent } from "../indexability";
 import { landingConfig } from "../landingConfig";
 import { landingTutorialClip } from "../landingTutorials";
+import { faqMeta } from "../pageMeta";
 import "../styles/landing.css";
 import "../styles/faq.css";
 const config = landingConfig(import.meta.env, import.meta.env.PROD);
@@ -20,7 +22,6 @@ const hasTutorial = faqTopics.some((topic) =>
   topic.questions.some((item) => tutorialFor(item)),
 );
 const canonical = new URL("/duvidas", config.siteUrl).href;
-const description = "Tire suas dúvidas sobre personalização do site de casamento, presentes, taxas, parcelamento no cartão, recebimentos pela Pagar.me e saques no Entrelaços.";
 ---
 <!doctype html>
 <html lang="pt-BR">
@@ -40,15 +41,15 @@ const description = "Tire suas dúvidas sobre personalização do site de casame
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f0e7" />
-    <title>Dúvidas frequentes — Entrelaços</title>
-    <meta name="description" content={description} />
+    <title>{faqMeta.title}</title>
+    <meta name="description" content={faqMeta.description} />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content={robotsContent(config.siteUrl)} />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="pt_BR" />
-    <meta property="og:title" content="Dúvidas frequentes — Entrelaços" />
-    <meta property="og:description" content={description} />
+    <meta property="og:title" content={faqMeta.title} />
+    <meta property="og:description" content={faqMeta.description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={new URL("/social-card.png", config.siteUrl).href} />
     <meta property="og:image:alt" content="Duas alianças entrelaçadas, símbolo do Entrelaços." />

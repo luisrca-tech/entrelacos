@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GIFT_PLATFORM_TARIFFS } from "../../../packages/contracts/src/giftTariffs";
 import { faqTopics } from "./faqContent";
+import { faqMeta } from "./pageMeta";
 
 const brl = (cents: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
@@ -78,12 +78,24 @@ describe("public FAQ payment content", () => {
     expect(unique.size).toBe(questions.length);
   });
 
-  it("describes the FAQ page with the current provider", () => {
-    const page = readFileSync(
-      new URL("./pages/duvidas.astro", import.meta.url),
-      "utf8",
+  it("answers every subject promised by the page description", () => {
+    const text = faqTopics
+      .flatMap((topic) =>
+        topic.questions.flatMap((item) => [item.question, item.answer]),
+      )
+      .join("\n");
+    expect(faqMeta.description).toMatch(
+      /^Preço, prazo, personalização, presentes em Pix ou cartão, taxas e saques:/,
     );
-    const description = page.match(/const description = "([^"]+)"/)?.[1];
-    expect(description).toContain("Pagar.me");
+    for (const subject of [
+      /custa R\$/,
+      /prazo/,
+      /personalização/,
+      /Pix e cartão/,
+      /taxas/,
+      /saque/,
+    ])
+      expect(text).toMatch(subject);
+    expect(text).toContain("Pagar.me");
   });
 });
