@@ -96,7 +96,7 @@ const canonical = new URL("/duvidas", config.siteUrl).href;
       </div>
     </main>
     {hasTutorial && <TutorialDialog />}
-    <PublicFooter config={config} />
+    <PublicFooter />
     <script>
       import { mountFaqMotion } from "../faqMotion";
       mountFaqMotion(document, window, window.matchMedia("(prefers-reduced-motion: reduce)"));

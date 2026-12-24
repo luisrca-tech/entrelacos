@@ -57,7 +57,7 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
       <a class="button button-wine" href={config.contactUrl}>{contactLabel}<span aria-hidden="true">↗</span></a>
     </div>
     {(film || feesFilm || privacyFilm) && <TutorialDialog />}
-    <PublicFooter config={config} home />
+    <PublicFooter home />
     <script>
       import Lenis from "lenis";
       import { mountLandingMotion } from "../landingMotion";

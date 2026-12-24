@@ -1,4 +1,9 @@
-import { BRAND_NAME, formatPlanPrice, SITE_PLANS } from "./landingOffer";
+import {
+  BRAND_NAME,
+  formatPlanPrice,
+  SITE_PLANS,
+  siteDeliveryLabel,
+} from "./landingOffer";
 
 // Search results and link previews show plain text: no non-breaking space.
 const modelPrice = formatPlanPrice(SITE_PLANS.model.priceCents).replace(
@@ -7,8 +12,8 @@ const modelPrice = formatPlanPrice(SITE_PLANS.model.priceCents).replace(
 );
 
 export const homeMeta = {
-  title: `Site de casamento personalizado com presentes em Pix | ${BRAND_NAME}`,
-  description: `Nós montamos o site de casamento de vocês, com confirmação de presença, presentes em Pix ou cartão, mural de recados e painel do casal. ${SITE_PLANS.model.name} por ${modelPrice}.`,
+  title: `${BRAND_NAME}, site de casamento montado para vocês`,
+  description: `Site de casamento com fotos, confirmação de presença e lista de presentes em Pix. A ${BRAND_NAME} monta tudo por ${modelPrice}, em ${siteDeliveryLabel}.`,
 };
 
 export const faqMeta = {

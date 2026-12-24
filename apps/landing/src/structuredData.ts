@@ -1,3 +1,5 @@
+import { plainText } from "./guides/inline";
+import type { GuidePage } from "./guides/types";
 import { INSTAGRAM_URL, LINKEDIN_URL, profileLink } from "./landingConfig";
 import { BRAND_NAME, SITE_PLANS } from "./landingOffer";
 
@@ -53,6 +55,32 @@ export function homeStructuredData(siteUrl: string) {
         ],
       },
     ],
+  };
+}
+
+/** Breadcrumb and questions of a search page, from the data it renders. */
+export function guideStructuredData(page: GuidePage, siteUrl: string) {
+  const crumbs = [...page.trail, { label: page.name, href: page.slug }];
+  const breadcrumb = {
+    "@type": "BreadcrumbList",
+    itemListElement: crumbs.map(({ label, href }, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: label,
+      item: new URL(href, siteUrl).href,
+    })),
+  };
+  const questions = {
+    "@type": "FAQPage",
+    mainEntity: page.faq.map(({ question, answer }) => ({
+      "@type": "Question",
+      name: question,
+      acceptedAnswer: { "@type": "Answer", text: plainText(answer) },
+    })),
+  };
+  return {
+    "@context": "https://schema.org",
+    "@graph": page.faq.length > 0 ? [breadcrumb, questions] : [breadcrumb],
   };
 }
 

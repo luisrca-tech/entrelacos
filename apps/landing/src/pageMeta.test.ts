@@ -4,10 +4,9 @@ import { faqMeta, homeMeta, searchVerification } from "./pageMeta";
 describe("page titles and descriptions", () => {
   it("publishes the approved home copy with the current price", () => {
     expect(homeMeta).toEqual({
-      title:
-        "Site de casamento personalizado com presentes em Pix | Entrelaços",
+      title: "Entrelaços, site de casamento montado para vocês",
       description:
-        "Nós montamos o site de casamento de vocês, com confirmação de presença, presentes em Pix ou cartão, mural de recados e painel do casal. Site Modelo por R$ 300.",
+        "Site de casamento com fotos, confirmação de presença e lista de presentes em Pix. A Entrelaços monta tudo por R$ 300, em até 15 dias.",
     });
   });
 

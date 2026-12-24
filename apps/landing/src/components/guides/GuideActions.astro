@@ -1,0 +1,17 @@
+---
+import type { Action } from "../../guides/types";
+
+interface Props {
+  actions: Action[];
+  /** Name of what the links are about, for people who hear them alone. */
+  about?: string;
+}
+const { actions, about } = Astro.props;
+---
+{actions.length > 0 && (
+  <p class="guide-actions">
+    {actions.map(({ label, href, external }) => external
+      ? <a class="text-link" href={href} target="_blank" rel="noopener noreferrer">{label}<span class="sr-only">{about && `: ${about}`} (abre em nova aba)</span><span aria-hidden="true">↗</span></a>
+      : <a class="text-link" href={href}>{label}{about && <span class="sr-only">: {about}</span>}<span aria-hidden="true">→</span></a>)}
+  </p>
+)}

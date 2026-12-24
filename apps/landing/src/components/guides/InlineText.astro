@@ -1,0 +1,16 @@
+---
+import { segments } from "../../guides/inline";
+
+/** A text of guides/types.ts with its links, strong parts and sources. */
+interface Props {
+  text: string;
+}
+const parts = segments(Astro.props.text);
+---
+{parts.map((part) =>
+  part.kind === "link" ? (part.href.startsWith("/")
+    ? <a href={part.href}>{part.text}</a>
+    : <a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}<span class="sr-only"> (abre em nova aba)</span></a>)
+  : part.kind === "strong" ? <strong>{part.text}</strong>
+  : part.kind === "cite" ? <sup class="guide-cite"><a href={`#fonte-${part.source}`} aria-label={`Fonte ${part.source}`}>{part.source}</a></sup>
+  : part.text)}

@@ -1,0 +1,132 @@
+---
+import GuideActions from "../components/guides/GuideActions.astro";
+import GuideBlock from "../components/guides/GuideBlock.astro";
+import InlineText from "../components/guides/InlineText.astro";
+import LoopVideo from "../components/home/LoopVideo.astro";
+import LandingTracking from "../components/LandingTracking.astro";
+import PublicFooter from "../components/PublicFooter.astro";
+import PublicHeader from "../components/PublicHeader.astro";
+import "../styles/landing.css";
+import "../home/base.css";
+import "../styles/guides.css";
+import { guidePages } from "../guides/registry";
+import type { GuidePage } from "../guides/types";
+import { offer } from "../home/content";
+import { robotsContent } from "../indexability";
+import { landingConfig } from "../landingConfig";
+import { guideStructuredData, serializeJsonLd } from "../structuredData";
+
+/** One address per search page of guides/registry.ts. */
+export const getStaticPaths = () =>
+  guidePages(
+    landingConfig(import.meta.env, import.meta.env.PROD),
+    new Date(),
+  ).map((page) => ({ params: { slug: page.slug.slice(1) }, props: { page } }));
+
+interface Props {
+  page: GuidePage;
+}
+const { page } = Astro.props;
+const { hero } = page;
+const config = landingConfig(import.meta.env, import.meta.env.PROD);
+const canonical = new URL(page.slug, config.siteUrl).href;
+const socialCard = new URL("/social-card.png", config.siteUrl).href;
+const trackPosition = page.slug.slice(1).replaceAll("/", "-");
+---
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f0e7" />
+    <title>{page.title}</title>
+    <meta name="description" content={page.description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="robots" content={robotsContent(config.siteUrl)} />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content={page.title} />
+    <meta property="og:description" content={page.description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={socialCard} />
+    <meta property="og:image:alt" content="Duas alianças entrelaçadas, símbolo do Entrelaços." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={socialCard} />
+    <script is:inline type="application/ld+json" set:html={serializeJsonLd(guideStructuredData(page, config.siteUrl))} />
+  </head>
+  <body>
+    <a href="#conteudo" class="skip-link">Pular para o conteúdo</a>
+    <LandingTracking config={config} />
+    <PublicHeader contactUrl={config.contactUrl} />
+    <main id="conteudo" tabindex="-1" class="guide">
+      <header class="guide-hero" data-kind={hero.kind} data-tone={hero.kind === "tour" ? hero.tone : undefined}>
+        <div class="guide-hero-copy">
+          <nav class="guide-trail" aria-label="Caminho da página">
+            <ol>
+              {page.trail.map(({ label, href }) => <li><a href={href}>{label}</a></li>)}
+              <li aria-current="page">{page.name}</li>
+            </ol>
+          </nav>
+          <h1>{page.h1}</h1>
+          {page.lede.map((text) => <p class="guide-lede"><InlineText text={text} /></p>)}
+          {page.notice && <p class="guide-notice">{page.notice}</p>}
+          <GuideActions actions={page.actions} />
+        </div>
+        {hero.kind === "tour" && <div class="guide-hero-media"><div class="phone"><LoopVideo name={hero.clip} label={hero.label} width={540} height={1168} /></div></div>}
+        {hero.kind === "picture" && (
+          <div class="guide-hero-media" data-count={hero.pictures.length}>
+            {hero.pictures.map(({ src, alt, width, height }) => <div class="phone"><img {src} {alt} {width} {height} decoding="async" /></div>)}
+          </div>
+        )}
+      </header>
+
+      {page.sections.map(({ title, layout, tone, picture, blocks }) => (
+        <section class="guide-section" data-layout={layout} data-tone={tone}>
+          <h2>{title}</h2>
+          <div class:list={["guide-body", picture && (picture.width > picture.height ? "guide-with-sheet" : "guide-with-phone")]}>
+            <div class="guide-blocks">{blocks.map((block) => <GuideBlock block={block} />)}</div>
+            {picture && <div class={picture.width > picture.height ? "sheet" : "phone"}><img src={picture.src} alt={picture.alt} width={picture.width} height={picture.height} loading="lazy" decoding="async" /></div>}
+          </div>
+        </section>
+      ))}
+
+      {page.faq.length > 0 && (
+        <section class="guide-section" data-layout="beside">
+          <h2>Perguntas frequentes</h2>
+          <div class="faq-list guide-faq">
+            {page.faq.map(({ question, answer }) => <details><summary>{question}<span aria-hidden="true">+</span></summary><p><InlineText text={answer} /></p></details>)}
+          </div>
+        </section>
+      )}
+
+      {page.sources && (
+        <section class="guide-section guide-sources" data-layout="beside">
+          <h2>{page.sources.title}</h2>
+          <ol>{page.sources.items.map((item, index) => <li id={`fonte-${index + 1}`}><InlineText text={item} /></li>)}</ol>
+        </section>
+      )}
+
+      <section class="guide-contact" data-track-position={trackPosition} aria-labelledby="guide-contact-title">
+        <h2 id="guide-contact-title">Vamos preparar<br /><em>o site de vocês?</em></h2>
+        <div>
+          <a class="button button-ivory" href={config.contactUrl}>{page.contactLabel}<span aria-hidden="true">↗</span></a>
+          <p>Contem a data do casamento. Respondemos em {offer.support}.</p>
+        </div>
+      </section>
+
+      <nav class="guide-section guide-related" data-layout="beside" aria-labelledby="guide-related-title">
+        <h2 id="guide-related-title">Vejam também</h2>
+        <ul>{page.related.map(({ label, href }) => <li><a href={href}>{label}<span aria-hidden="true">→</span></a></li>)}</ul>
+      </nav>
+    </main>
+    <PublicFooter />
+    <script>
+      import { mountClipPlayback } from "../home/clipPlayback";
+      mountClipPlayback(
+        document,
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      );
+    </script>
+  </body>
+</html>

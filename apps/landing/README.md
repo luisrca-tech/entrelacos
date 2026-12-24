@@ -31,9 +31,10 @@ bun run --cwd apps/landing build
 bun run check:public-builds
 ```
 
-`PUBLIC_EXCLUSIVE_DEMO_URL` is optional: without it the Rota do Sim model, the
-example link in the Site Exclusivo card and the footer link stay hidden, so a
-build never points at a demo that is not deployed. `scripts/buildShowcase.ts`
+`PUBLIC_EXCLUSIVE_DEMO_URL` is optional: without it the Rota do Sim model
+on the home page, the example link in the Site Exclusivo card and the demo links
+of the search pages stay hidden, so a build never points at a demo that is not
+deployed. `scripts/buildShowcase.ts`
 sets it to `demo-exclusivo(-dev).entrelacosbr.site`; deploy that Worker before
 merging, or those links will not open.
 
@@ -87,7 +88,8 @@ development: crawlers must reach a page to read its `noindex`.
 `build.format` in `astro.config.mjs` match `html_handling` in `wrangler.jsonc`.
 
 **Structured data.** `src/structuredData.ts` renders the JSON-LD of the home page
-from the constants behind the visible text. State only what the page shows.
+and of the search pages from the constants behind the visible text. State only
+what the page shows.
 
 **Verification values.** Google Search Console and Bing Webmaster Tools give a
 meta tag; use only its `content` value. For production, commit it in
@@ -96,6 +98,24 @@ are public. `PUBLIC_GOOGLE_SITE_VERIFICATION` and
 `PUBLIC_BING_SITE_VERIFICATION`, when set in the environment, win over the
 committed ones. An empty value omits the tag and a malformed one fails the build.
 Keep the code after the verification: Google checks it again periodically.
+
+### Search pages
+
+`src/pages/[...slug].astro` renders every page listed in `src/guides/registry.ts`.
+A page is a typed object (`src/guides/types.ts`): title, description, headline,
+sections made of blocks, questions, sources and related pages. Copy may hold
+`[label](href)`, `**strong**` and `[^n]` for source n.
+
+To add one, write its content file, register it, and link it from another page
+or from `src/guides/footerLinks.ts`. The breadcrumb, the JSON-LD, the closing
+WhatsApp band and the sitemap entry come by themselves.
+
+- Our own prices, fees and deadlines come from `src/guides/facts.ts`, which reads
+  the constants of the product. Do not type them in the copy; a test looks for
+  literal prices.
+- Numbers of other companies live only in `src/guides/competitors.ts`, with their
+  sources. Change `checkedOn` only after opening every source again: the page
+  prints that date.
 
 ### Worker
 
@@ -108,7 +128,7 @@ Keep the code after the verification: Google checks it again periodically.
 - Everything else is the asset response.
 
 `run_worker_first` skips the hashed and heavy folders (`/_astro`, `/brand`,
-`/product`, `/team`) to save invocations, so those files get neither the redirect
+`/product`, `/real`, `/team`) to save invocations, so those files get neither the redirect
 nor the header. List a new heavy folder there.
 
 `env.dev` inherits `main`, `assets` and `preview_urls`; an `assets` block there
@@ -137,7 +157,7 @@ The opening (`OneTake.astro`) has two layouts over the same markup:
   page.
 - **Stage**, on wide screens with a mouse (`STAGE` in `src/home/scrollScene.ts`,
   the same query as in `one-take.css`): one pinned phone from the headline to the
-  real couples.
+  gifts.
 
 On the stage the scroll only picks a step:
 
@@ -149,7 +169,10 @@ On the stage the scroll only picks a step:
   on, read from `timelines.json`. `src/home/shotPlayer.ts` plays the clip on to
   that moment, or winds it when going back.
 - On the steps with a list of sites the phones fan out (`SiteDeck.astro`). Two
-  sites show both links; from three on, only the front one is open.
+  sites show both links; from three on, only the front one is open. The
+  real couple comes right after the models: the phone rests on their opening and
+  two more screens of the same site stand beside it (`CoupleShowcase.astro`, also
+  on the examples page).
 
 `scripts/record_product_clips.py` records every phone clip (Playwright, Pillow
 and ffmpeg):
@@ -169,8 +192,11 @@ curve, one gap. Lenis smooths wheel input with lerp 0.14 and wheel multiplier
 1.1, scrolls internal anchors in 0.7 seconds and preserves touch scrolling.
 Under reduced motion nothing is pinned or smoothed and no clip starts by itself.
 
-To add a model, add it to `models` in `OneTake.astro`; to add a couple or their
-feedback, edit `src/home/realCouples.ts`. Each one needs its `page-*` clip.
+To add a model, add it to `models` in `OneTake.astro` with its `page-*` clip, and
+give it a page in `src/guides/models.ts`; to add a couple or their feedback, edit
+`src/home/realCouples.ts`. A couple needs no clip, but three screens in
+`public/real`. Capture those only from the public page and look at each one: no
+guest names, phones, messages or amounts.
 The third model, Rota do Sim, is the example of the Site Exclusivo plan; its
 `page-exclusive` clip was recorded from a local build with
 `EXCLUSIVE_URL=http://localhost:4325/ python3 scripts/record_product_clips.py page-exclusive`
@@ -193,7 +219,7 @@ in `src/landingTutorials.ts`; the clip catalog lives in
 A landing (e só ela: nunca os sites dos casais, os demos ou o admin) pode
 carregar o Meta Pixel, que cobre Instagram e Facebook, e o Google Analytics 4.
 Tudo fica em `src/landingTracking.ts` e `src/components/LandingTracking.astro`,
-incluído em `index.astro` e `duvidas.astro`.
+incluído em `index.astro`, `duvidas.astro` e `[...slug].astro`.
 
 | Variável | Formato | Efeito quando vazia |
 | --- | --- | --- |
@@ -237,7 +263,7 @@ privacidade; quando existir, inclua o link no aviso.
 | Link para o Botânico | `fbq('track', 'ViewContent', …)` | `gtag('event', 'view_demo', …)` | `Cinema Botânico` |
 | Link para as Cartas ou o mural | `fbq('track', 'ViewContent', …)` | `gtag('event', 'view_demo', …)` | `Cartas do Nosso Sim` |
 | Link para a Rota do Sim | `fbq('track', 'ViewContent', …)` | `gtag('event', 'view_demo', …)` | `Rota do Sim` |
-| Link de contato (WhatsApp) | `fbq('track', 'Contact', …)` | `gtag('event', 'contact_whatsapp', …)` | `cabecalho`, `menu`, `inicio`, `fechamento` ou `duvidas` |
+| Link de contato (WhatsApp) | `fbq('track', 'Contact', …)` | `gtag('event', 'contact_whatsapp', …)` | `cabecalho`, `menu`, `inicio`, `fechamento`, `duvidas` ou o endereço da página de busca com `-` no lugar de `/` |
 
 A posição vem do atributo `data-track-position` mais próximo do link. O evento é
 registrado na fase de captura do clique, sem `preventDefault`, então a navegação
@@ -288,9 +314,9 @@ servidor para reduzir a perda por bloqueadores. Não faz parte desta entrega.
 
 ## Assets
 
-`public/product` holds recordings of the public demos, of a real client site and
-of the couple's panel with sample data. `public/team` holds photos of the two
-partners, supplied by them. The rings are original SVG geometry.
+`public/product` holds recordings and stills of the public demos and of the
+couple's panel with sample data. `public/real` holds screens of a real client
+site. `public/team` holds photos of the two partners, supplied by them. The rings are original SVG geometry.
 `public/favicon.svg` is Frame's original loop mark. `public/social-card.png` is
 original vector artwork rasterized to 1200 x 630.
 
@@ -307,12 +333,13 @@ Wrangler authentication-profile, configuration and environment-variable docs.
 
 ## Editorial structure
 
-The home page has five parts: the opening scene (headline, models, guests, gifts
-and a real couple), the people behind the service, plans and process, FAQ, and
+The home page has five parts: the opening scene (headline, models, a real couple,
+guests and gifts), the people behind the service, plans and process, FAQ, and
 the final action. Header links land on the topics of the scene; the older
 `experiencia` and `dashboard` anchors still reach the guests topic. Operational
 copy uses "painel do casal". The WhatsApp contact appears in the desktop header,
-the mobile menu, the introduction, the plans and the closing section.
+the mobile menu, the introduction, the plans and the closing section. Search
+pages have it in the header and once near the end.
 
 ### Listening
 

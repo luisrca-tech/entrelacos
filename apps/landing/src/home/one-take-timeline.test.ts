@@ -13,7 +13,6 @@ describe("one-take steps", () => {
         expect(until).toBeLessThanOrEqual(
           timelines[shot as keyof typeof timelines].duration,
         );
-      else expect(until).toBe(Number.POSITIVE_INFINITY);
     }
   });
 
@@ -24,13 +23,23 @@ describe("one-take steps", () => {
     });
   });
 
-  it("tours the whole site on the steps that list sites", () => {
+  it("shows a whole site on the steps that list sites", () => {
     const tours = steps.filter(({ shot }) => shot.startsWith("page-"));
     expect(tours.map(({ topic }) => topic)).toEqual(["models", "couple"]);
+    expect(tours[0].until).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it("ends on the real couple and stays short", () => {
-    expect(stepOf("couple")).toBe(steps.length - 1);
+  it("rests on the opening of the real site, beside its other screens", () => {
+    expect(steps[stepOf("couple")]).toMatchObject({
+      from: 0,
+      land: 0,
+      until: 0,
+    });
+  });
+
+  it("shows the real couple right after the models and stays short", () => {
+    expect(stepOf("couple")).toBe(stepOf("models") + 1);
+    expect(stepOf("payout")).toBe(steps.length - 1);
     expect(sceneLength).toBeLessThan(11);
   });
 

@@ -1,0 +1,28 @@
+---
+import type { Table } from "../../guides/types";
+import InlineText from "./InlineText.astro";
+
+/**
+ * A table that becomes one block per row on small screens, unless compact. The roles are
+ * spelled out because browsers drop table semantics when `display` changes.
+ */
+interface Props {
+  table: Table;
+}
+const { caption, head, rows, ours, compact } = Astro.props.table;
+---
+<table class="guide-table" data-columns={head.length} data-compact={compact ? "" : undefined} role="table">
+  <caption class="sr-only">{caption}</caption>
+  <thead role="rowgroup">
+    <tr role="row">{head.map((label, index) => <th scope="col" role="columnheader" data-ours={index === ours ? "" : undefined}>{label}</th>)}</tr>
+  </thead>
+  <tbody role="rowgroup">
+    {rows.map((row) => (
+      <tr role="row" data-ours={row.ours ? "" : undefined}>
+        {row.cells.map((cell, index) => index === 0
+          ? <th scope="row" role="rowheader"><InlineText text={cell} /></th>
+          : <td role="cell" data-ours={index === ours ? "" : undefined}><span class="guide-cell-label" aria-hidden="true">{head[index]}</span><span><InlineText text={cell} /></span></td>)}
+      </tr>
+    ))}
+  </tbody>
+</table>

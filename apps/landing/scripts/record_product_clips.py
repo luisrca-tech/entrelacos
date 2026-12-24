@@ -1,4 +1,4 @@
-"""Records the public demo sites and a real client site frame by frame.
+"""Records the public demo sites frame by frame.
 
 `take-*` clips follow the steps of the pinned opening scene and can be wound
 back and forth. `page-*` clips loop by themselves: they scroll, stop, and scroll
@@ -14,7 +14,7 @@ an RSVP, a message or a charge.
 
 Usage: record_product_clips.py [clip ...]   (needs Playwright, Pillow and ffmpeg)
 Set CHROMIUM to a browser binary to override Playwright's own.
-LETTERS_URL, BOTANICAL_URL, EXCLUSIVE_URL and REAL_URL record another copy of a
+LETTERS_URL, BOTANICAL_URL and EXCLUSIVE_URL record another copy of a
 site, such as a local server: EXCLUSIVE_URL=http://localhost:4325/ page-exclusive
 """
 import json
@@ -32,7 +32,6 @@ OUT = Path(__file__).resolve().parent.parent / "public" / "product"
 LETTERS = os.environ.get("LETTERS_URL", "https://demo-cartas.entrelacosbr.site/")
 BOTANICAL = os.environ.get("BOTANICAL_URL", "https://demo-botanico.entrelacosbr.site/")
 EXCLUSIVE = os.environ.get("EXCLUSIVE_URL", "https://demo-exclusivo.entrelacosbr.site/")
-REAL = os.environ.get("REAL_URL", "https://luis-e-isabelly.entrelacosbr.site/")
 PHONE = {"width": 390, "height": 844}
 WIDTH = 540
 FPS = 25
@@ -126,10 +125,6 @@ CLIPS = {
         (heading("O casamento", 150), 1.4), (heading("Na serra", 110), 1.4),
         (heading("Tudo para chegar", 140), 1.5), (heading("Confirme sua presença", 130), 1.2),
         (heading("Para a nossa", 110), 1.5), (heading("Mural dos convidados", 110), 1.4))),
-    "page-real": (REAL, tour(
-        (heading("Querida família", 110), 1.8), (heading("Programação", 470), 1.5),
-        (heading("Programação", 110), 1.4), (heading("Local", 100), 1.6),
-        (heading("Confirme sua presença", 130), 1.2))),
     "page-time": (LETTERS, [
         start_at(heading("Programação", 560)), rest(0.5), scroll(heading("Programação", 130)), rest(2.4),
         scroll(heading("Orientações práticas", 300)), rest(2.2), DISSOLVE,
@@ -243,8 +238,7 @@ def record(browser, name):
     page = context.new_page()
     page.goto(url, wait_until="load")
     warm_up(page)
-    if url != REAL:
-        page.evaluate(HIDE_VISITORS)
+    page.evaluate(HIDE_VISITORS)
     frames = Path(tempfile.mkdtemp())
     count, position, cues = 0, 0.0, {}
 
