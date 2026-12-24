@@ -21,11 +21,12 @@ export const contactMessage = contactMessageFor(null);
 // encodeURIComponent keeps spaces as %20, which WhatsApp renders reliably.
 export const defaultContactUrl = `https://wa.me/5562991339861?text=${encodeURIComponent(contactMessage)}`;
 
-// Public Instagram profile shown in the footer. Leave empty to hide the link.
+// Public profiles shown in the footer. Leave one empty to hide its link.
 export const INSTAGRAM_URL = "https://www.instagram.com/entrelacos.site/";
+export const LINKEDIN_URL = "https://www.linkedin.com/company/entrelacos";
 
 /** The profile URL when it is a public HTTPS address, otherwise null. */
-export function instagramLink(value: string): string | null {
+export function profileLink(value: string): string | null {
   try {
     const url = new URL(value.trim());
     if (url.protocol !== "https:" || url.username || url.password) return null;
