@@ -30,8 +30,9 @@ export const facts = {
   /** Card amounts are the lowest of the year: write "a partir de" before them. */
   cardOnceTotal: formatBrl(cardOnce.totalCents),
   cardOnceFees: formatBrl(cardOnce.combinedFeesCents),
+  cardSplitFees: formatBrl(cardSplit.combinedFeesCents),
   cardSplitTotal: formatBrl(cardSplit.totalCents),
-  cardSplitParts: `${lastInstallment} de ${formatBrl(cardSplit.installmentCents[0])} e 1 de ${formatBrl(cardSplit.installmentCents[lastInstallment])}`,
+  cardSplitParts: `${lastInstallment}\u00a0de ${formatBrl(cardSplit.installmentCents[0])} e 1\u00a0de ${formatBrl(cardSplit.installmentCents[lastInstallment])}`,
   serviceFee: `${GIFT_PLATFORM_TARIFFS.commissionBasisPoints / 100}%`,
   minimumGift: formatBrl(giftMinimumNominalCents),
   minimumInstallment: formatBrl(GIFT_PLATFORM_TARIFFS.minimumInstallmentCents),

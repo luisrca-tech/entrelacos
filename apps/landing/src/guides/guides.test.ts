@@ -231,7 +231,10 @@ describe("guide facts", () => {
       for (const text of quoted) expect(text).toMatch(/a partir de/i);
     }
     expect(textOf(page("/quanto-custa-um-site-de-casamento"))).toContain(
-      `em um presente de R$ 100, são ${spaced(formatBrl(pix.combinedFeesCents))} no Pix e a partir de ${spaced(formatBrl(once.combinedFeesCents))} no cartão`,
+      `em um presente de R$ 100, são ${spaced(formatBrl(pix.combinedFeesCents))} no Pix; no cartão, a partir de ${spaced(formatBrl(once.combinedFeesCents))} à vista ou de ${spaced(formatBrl(split.combinedFeesCents))} em 6 vezes`,
+    );
+    expect(textOf(page("/lista-de-presentes-em-pix"))).toContain(
+      "No cartão, são os valores mínimos: conforme a data da compra, o total sobe um pouco, e a diferença cresce com o valor do presente.",
     );
   });
 

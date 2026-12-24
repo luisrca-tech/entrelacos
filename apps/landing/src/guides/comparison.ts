@@ -89,7 +89,7 @@ export const comparison: GuidePage = {
                   "Parcelamento para o convidado",
                   `Até 6 vezes, com custo de ${icasei.installmentCost} ao mês[^6]`,
                   "Até 6 vezes[^5]",
-                  `Até ${facts.giftInstallments} vezes; em um presente de ${facts.giftShort}, o convidado paga a partir de ${facts.cardOnceTotal} à vista ou de ${facts.cardSplitTotal} em ${facts.giftInstallments} vezes, conforme a data, e o casal recebe ${facts.giftShort}[^7]`,
+                  `Até ${facts.giftInstallments} vezes; em um presente de ${facts.giftShort}, o convidado paga a partir de ${facts.cardOnceTotal} à vista ou de ${facts.cardSplitTotal} em ${facts.giftInstallments}\u00a0vezes, conforme a data, e o casal recebe ${facts.giftShort}[^7]`,
                 ],
               },
               {

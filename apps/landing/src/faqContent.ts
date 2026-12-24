@@ -155,7 +155,7 @@ export const faqTopics: FaqTopic[] = [
       {
         question: "O preço de um presente pode mudar?",
         answer:
-          "Pode, se as tarifas da Pagar.me mudarem. O preço de cada compra é calculado quando o convidado abre o pagamento e fica valendo para aquela compra; mudanças posteriores não alteram pagamentos já iniciados.",
+          "Pode. No cartão, o total varia conforme a data da compra, e as tarifas da Pagar.me também podem mudar. O preço de cada compra é calculado quando o convidado abre o pagamento e fica valendo para aquela compra; mudanças posteriores não alteram pagamentos já iniciados.",
       },
     ],
   },

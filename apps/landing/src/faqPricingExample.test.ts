@@ -55,10 +55,10 @@ describe("public pricing example", () => {
       expect(Math.min(...totals[index])).toBe(totalCents);
       const highest = Math.max(...totals[index]);
       if (method === "PIX") expect(highest).toBe(totalCents);
-      // "Alguns centavos" in the copy.
+      // "Um pouco" in the copy: under 1%.
       else {
         expect(highest).toBeGreaterThan(totalCents);
-        expect(highest - totalCents).toBeLessThan(100);
+        expect(highest / totalCents).toBeLessThan(1.01);
       }
     });
   });
@@ -69,7 +69,7 @@ describe("public pricing example", () => {
       "utf8",
     );
     expect(source).toContain(
-      "No cartão, são os valores mínimos: o total sobe alguns centavos conforme a data da compra.",
+      "No cartão, são os valores mínimos: conforme a data da compra, o total sobe um pouco, e a diferença cresce com o valor do presente.",
     );
   });
 

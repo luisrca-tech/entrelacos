@@ -63,7 +63,7 @@ export const pixGiftList: GuidePage = {
         },
         {
           type: "text",
-          text: `O valor a mais cobre as taxas do pagamento e o serviço da Entrelaços, de ${facts.serviceFee}. No cartão, o total sobe alguns centavos conforme a data da compra. Cada saque para a conta do casal custa ${facts.withdrawalFee}. Por isso, compensa juntar vários presentes antes de sacar. Valores consultados em ${facts.feesCheckedOn}.`,
+          text: `O valor a mais cobre as taxas do pagamento e o serviço da Entrelaços, de ${facts.serviceFee}. No cartão, são os valores mínimos: conforme a data da compra, o total sobe um pouco, e a diferença cresce com o valor do presente. Cada saque para a conta do casal custa ${facts.withdrawalFee}. Por isso, compensa juntar vários presentes antes de sacar. Valores consultados em ${facts.feesCheckedOn}.`,
         },
       ],
     },
