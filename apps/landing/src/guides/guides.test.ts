@@ -158,6 +158,18 @@ describe("guide facts", () => {
         ).not.toMatch(/R\$ ?\d|[Aa]té 2 dias úteis/);
   });
 
+  it("types the card deadline nowhere else on the landing", () => {
+    for (const path of [
+      "../home/content.ts",
+      "../faqContent.ts",
+      "../components/home/OneTake.astro",
+    ])
+      expect(
+        readFileSync(new URL(path, import.meta.url), "utf8"),
+        path,
+      ).not.toMatch(/até 2 dias úteis/);
+  });
+
   it("dates our own fees apart from the sources of the competitors", () => {
     const source = readFileSync(
       new URL("./pixGiftList.ts", import.meta.url),
@@ -366,6 +378,14 @@ describe("home and footer links to the guides", () => {
       expect(home).toMatch(new RegExp(`href=\\{${target}\\}>${label}`));
     for (const model of ["lettersModel", "botanicalModel", "routeModel"])
       expect(home).toContain(`page: guidePaths.${model}`);
+  });
+
+  it("shows the real couple as a still and labels the demo couple after it", () => {
+    const scene = source("../components/home/OneTake.astro");
+    expect(scene).toContain('shot === "page-real" ? undefined');
+    expect(
+      scene.indexOf("Marina & Caio são um casal fictício"),
+    ).toBeGreaterThan(scene.indexOf("<CoupleShowcase"));
   });
 
   it("lists every page in the footer, with the new tagline", async () => {

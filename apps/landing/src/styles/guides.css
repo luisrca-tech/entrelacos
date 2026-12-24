@@ -473,7 +473,7 @@
     padding-inline: max(var(--inset), calc((100vw - 1600px) / 2));
   }
 }
-@media (max-width: 1000px) {
+@media (max-width: 1180px) {
   /* Title, words and phone do not fit side by side. */
   .guide-section[data-layout="beside"]:has(> .guide-with-phone) {
     grid-template-columns: minmax(0, 1fr);
