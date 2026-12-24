@@ -1,6 +1,7 @@
 ---
 import TutorialLink from "../TutorialLink.astro";
 import { included, offer, questions, steps, type homeContent } from "../../home/content";
+import { guidePaths } from "../../guides/links";
 import { SITE_PLANS } from "../../landingOffer";
 
 /** Plans, questions and closing. */
@@ -29,6 +30,7 @@ const films = { fees: feesFilm, privacy: privacyFilm };
       {config.exclusiveUrl && <a class="text-link plan-example" href={config.exclusiveUrl} target="_blank" rel="noopener noreferrer">Ver um exemplo: Rota do Sim<span class="sr-only"> (abre em nova aba)</span><span aria-hidden="true">↗</span></a>}
     </article>
   </div>
+  <p class="plan-guides"><a class="text-link" href={guidePaths.pricing}>Quanto custa um site de casamento<span aria-hidden="true">→</span></a><a class="text-link" href={guidePaths.comparison}>Comparar com iCasei e Casar.com<span aria-hidden="true">→</span></a></p>
   <ol class="process-list">{steps.map(([title, text], index) => <li class="reveal" style={`--i: ${index}`}><div><h3>{title}</h3><p>{text}</p></div></li>)}</ol>
 </section>
 

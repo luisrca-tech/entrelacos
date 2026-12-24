@@ -132,6 +132,14 @@
   color: var(--muted);
   font-size: 0.95rem;
 }
+.deck-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.6rem;
+}
+.deck-links .text-link {
+  gap: 0.8rem;
+}
 .deck-foot {
   display: flex;
   align-items: center;
@@ -235,17 +243,20 @@
   .take-at-models {
     grid-row: 3;
   }
+  .take-chapter-couple,
+  .take-at-couple {
+    grid-row: 4;
+  }
+  .take-chapter-day {
+    grid-row: 5;
+  }
   .take-chapter-people,
   .take-at-people {
-    grid-row: 4;
+    grid-row: 6;
   }
   .take-chapter-gifts,
   .take-at-gifts {
-    grid-row: 5;
-  }
-  .take-chapter-couple,
-  .take-at-couple {
-    grid-row: 6;
+    grid-row: 7;
   }
   .take-chapter-models {
     z-index: 1;
@@ -256,10 +267,8 @@
   .take-chapter-gifts {
     background: var(--sand);
   }
-  /* The next section has the same paper: one gap between them, not two. */
   .take-chapter-couple {
-    padding-bottom: 0;
-    background: var(--paper);
+    background: var(--sand);
   }
   /* The phone of the headline, on its way through the rings. */
   .take-rig {
@@ -280,6 +289,9 @@
     display: grid;
     gap: 2rem;
     margin-top: 4.5rem;
+  }
+  .take-chapter-day .take-question:first-child {
+    margin-top: 0;
   }
   .take-question .phone {
     width: min(100% - 1rem, 17rem);
@@ -311,22 +323,19 @@
   .deck-copy {
     margin-top: 1.75rem;
   }
-  .deck[data-count="1"] .deck-rows {
-    justify-content: center;
-    grid-auto-columns: minmax(0, 1fr);
-    padding-bottom: 0;
+  .couple .deck-copy {
+    margin-top: 0;
   }
-  .deck[data-count="1"] .phone {
-    width: min(100% - 1rem, 21rem);
-    margin-inline: auto;
+  .couple .deck-copy p {
+    max-width: 34rem;
   }
-  .deck[data-count="1"] .deck-copy p {
-    max-width: none;
+  .couple .deck-foot {
+    display: none;
   }
   /* A site grows into its place as it comes in, under the finger. */
   @supports (animation-timeline: view(inline)) {
     @media (prefers-reduced-motion: no-preference) {
-      .deck:not([data-count="1"]) .deck-rows .phone {
+      .deck-rows .phone {
         animation: deck-arrive linear both;
         animation-timeline: view(inline);
       }
@@ -429,9 +438,6 @@
   }
   .paper-sand {
     background: var(--sand);
-  }
-  .paper-end {
-    background: var(--paper);
   }
 
   /* The one place where text lives; blocks take turns in the same cell. */
@@ -550,6 +556,10 @@
     z-index: 2;
     translate: 58% 0;
     scale: 0.8;
+  }
+  /* Out of the fan the rings would show behind the front phone. */
+  .take-rig[data-slot="2"] .take-rings {
+    visibility: hidden;
   }
   [data-slot="2"] {
     z-index: 1;
