@@ -198,6 +198,26 @@ describe("guide facts", () => {
     );
   });
 
+  it("states our card cost beside the installment cost of iCasei", () => {
+    const [, once, split] = faqPricingExamples.map(({ totalCents }) =>
+      spaced(formatBrl(totalCents)),
+    );
+    const rows = page("/icasei-casar-com-ou-entrelacos").sections.flatMap(
+      ({ blocks }) =>
+        blocks.flatMap((block) =>
+          block.type === "table" ? block.table.rows : [],
+        ),
+    );
+    const ours = (label: string) =>
+      spaced(rows.find(({ cells }) => cells[0] === label)?.cells[3] ?? "");
+    expect(ours("Parcelamento para o convidado")).toBe(
+      `Até 6 vezes; em um presente de R$ 100, o convidado paga ${once} à vista ou ${split} em 6 vezes, e o casal recebe R$ 100[^7]`,
+    );
+    expect(ours("Tarifa do presente")).toContain(
+      "no cartão, o acréscimo é maior",
+    );
+  });
+
   it("prices both plans from the offer, the exclusive one as a ceiling", () => {
     const model = spaced(formatPlanPrice(SITE_PLANS.model.priceCents));
     const exclusive = spaced(formatPlanPrice(SITE_PLANS.exclusive.upToCents));

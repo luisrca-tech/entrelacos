@@ -49,7 +49,7 @@ export const comparison: GuidePage = {
                   "Tarifa do presente",
                   `De ${icasei.highestFee} a ${icasei.lowestFee}, conforme plano e faixa[^2]`,
                   `${casar.fee}[^5]`,
-                  `Incluída no total do convidado: ${facts.pixFees} em um Pix de ${facts.giftShort}[^7]`,
+                  `Incluída no total do convidado: ${facts.pixFees} em um Pix de ${facts.giftShort}; no cartão, o acréscimo é maior[^7]`,
                 ],
               },
               {
@@ -89,7 +89,7 @@ export const comparison: GuidePage = {
                   "Parcelamento para o convidado",
                   `Até 6 vezes, com custo de ${icasei.installmentCost} ao mês[^6]`,
                   "Até 6 vezes[^5]",
-                  `Até ${facts.giftInstallments} vezes`,
+                  `Até ${facts.giftInstallments} vezes; em um presente de ${facts.giftShort}, o convidado paga ${facts.cardOnceTotal} à vista ou ${facts.cardSplitTotal} em ${facts.giftInstallments} vezes, e o casal recebe ${facts.giftShort}[^7]`,
                 ],
               },
               {
