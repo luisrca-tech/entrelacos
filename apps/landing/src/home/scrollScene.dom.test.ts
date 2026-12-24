@@ -111,6 +111,18 @@ describe("mountScrollScene", () => {
     page.dispose();
   });
 
+  it("fans out still screens too, turned by the buttons alone", () => {
+    const page = setup();
+    const mate = page.byId("mate");
+    mate.innerHTML = "<img alt=''>";
+    for (const row of document.querySelectorAll("[data-row]")) row.remove();
+    page.scroll(150, 1000);
+    expect(mate.dataset.slot).toBe("1");
+    document.querySelector<HTMLElement>("[data-turn]")?.click();
+    expect(mate.dataset.slot).toBe("0");
+    page.dispose();
+  });
+
   it("fans the phones out on their step and brings one to the front", () => {
     const page = setup();
     const slots = () => ["rig", "mate"].map((id) => page.byId(id).dataset.slot);

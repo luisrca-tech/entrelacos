@@ -1,0 +1,44 @@
+---
+import type { Block } from "../../guides/types";
+import { realCouples } from "../../home/realCouples";
+import GuideActions from "./GuideActions.astro";
+import GuideTable from "./GuideTable.astro";
+import InlineText from "./InlineText.astro";
+
+interface Props {
+  block: Block;
+}
+const { block } = Astro.props;
+---
+{block.type === "text" && <p class:list={["guide-text", block.small && "guide-small"]}><InlineText text={block.text} /></p>}
+{block.type === "list" && <ul class="guide-list">{block.items.map((item) => <li><InlineText text={item} /></li>)}</ul>}
+{block.type === "checks" && <ul class="guide-checks">{block.items.map((item) => <li><InlineText text={item} /></li>)}</ul>}
+{block.type === "steps" && <ol class="guide-steps">{block.items.map((item) => <li><span><InlineText text={item} /></span></li>)}</ol>}
+{block.type === "message" && (
+  <figure class="guide-message">
+    {block.title && <figcaption><h3>{block.title}</h3></figcaption>}
+    <blockquote><p>{block.text}</p></blockquote>
+  </figure>
+)}
+{block.type === "table" && <GuideTable table={block.table} />}
+{block.type === "parts" && (
+  <div class="guide-parts" data-count={block.items.length}>
+    {block.items.map(({ title, text }) => <div><h3>{title}</h3><p><InlineText text={text} /></p></div>)}
+  </div>
+)}
+{block.type === "couple" && (
+  <ul class="guide-screens" aria-label={`Telas do site de ${realCouples[0].names}`} tabindex="0">
+    {realCouples[0].screens.map(({ src, alt }) => <li class="phone"><img src={src} alt={alt} width="540" height="1168" loading="lazy" decoding="async" /></li>)}
+  </ul>
+  <GuideActions actions={block.actions} />
+)}
+{block.type === "models" && (
+  <ul class="guide-models">
+    {block.items.map(({ title, text, clip, links }) => (
+      <li>
+        <div class="phone"><img src={`/product/${clip}.jpg`} alt={`Demonstração do modelo ${title} no celular, com o casal fictício Marina e Caio`} width="540" height="1168" loading="lazy" decoding="async" /></div>
+        <div><h3>{title}</h3><p>{text}</p><GuideActions actions={links} about={title} /></div>
+      </li>
+    ))}
+  </ul>
+)}

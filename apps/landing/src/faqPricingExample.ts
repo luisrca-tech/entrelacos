@@ -38,8 +38,9 @@ const example = (
   };
 };
 
-// Derived from the same pricing the checkout uses, so the public example
-// cannot drift from the guest total.
+// Derived from the same pricing the checkout uses. Pix is exact; without a
+// purchase day the card rows are the lowest price, and checkout adds up to
+// about 0.6% on most dates (docs/giftPricingPanel.md). Say "a partir de".
 export const faqPricingExamples: FaqPricingExample[] = [
   example("Pix", "PIX", 1),
   example("Cartão à vista", "CREDIT_CARD", 1),

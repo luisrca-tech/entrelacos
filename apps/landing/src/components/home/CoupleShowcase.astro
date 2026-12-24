@@ -1,0 +1,35 @@
+---
+import type { RealCouple } from "../../home/realCouples";
+import { guidePaths } from "../../guides/links";
+
+/**
+ * A real couple's site in three screens. On the stage the pinned phone and its
+ * mates show them (see OneTake.astro), turned by the buttons; in the page
+ * layout they are swiped sideways.
+ */
+interface Props {
+  step: number;
+  couple: RealCouple;
+  line: string;
+}
+const { step, couple, line } = Astro.props;
+---
+<div class="deck couple" data-deck-nav={step} data-count={couple.screens.length}>
+  <ul class="deck-rows take-page" aria-label={`Telas do site de ${couple.names}`} tabindex="0">
+    {couple.screens.map(({ src, alt }) => <li><div class="phone"><img src={src} alt={alt} width="540" height="1168" loading="lazy" decoding="async" /></div></li>)}
+  </ul>
+  <div class="deck-copy">
+    <h3>{couple.names}</h3>
+    <p>{line} {couple.note}</p>
+    <div class="deck-links">
+      <a class="text-link" href={couple.url} target="_blank" rel="noopener noreferrer">Abrir o site deles<span class="sr-only"> (abre em nova aba)</span><span aria-hidden="true">↗</span></a>
+      <a class="text-link" href={guidePaths.examples}>Ver todos os exemplos<span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+  <div class="deck-foot">
+    <div class="deck-turn">
+      <button type="button" data-turn="-1" aria-label="Tela anterior"><span aria-hidden="true">←</span></button>
+      <button type="button" data-turn="1" aria-label="Próxima tela"><span aria-hidden="true">→</span></button>
+    </div>
+  </div>
+</div>

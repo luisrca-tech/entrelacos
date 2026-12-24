@@ -9,7 +9,8 @@ import LoopVideo from "./LoopVideo.astro";
 interface Props {
   /** Step of the scene this deck opens on. */
   step: number;
-  sites: { name: string; text: string; url: string; clip: string; label: string }[];
+  /** `url` is the site itself and `page` what we say about it. */
+  sites: { name: string; text: string; url: string; page: string; clip: string; label: string }[];
   action: string;
   /** What the list holds, for people who cannot see it. */
   name: string;
@@ -24,7 +25,10 @@ const { step, sites, action, name } = Astro.props;
         <div class="deck-copy">
           <h3>{site.name}</h3>
           <p>{site.text}</p>
-          <a class="text-link" href={site.url} target="_blank" rel="noopener noreferrer">{action} <span class="sr-only">: {site.name} (abre em nova aba)</span><span aria-hidden="true">↗</span></a>
+          <div class="deck-links">
+            <a class="text-link" href={site.url} target="_blank" rel="noopener noreferrer">{action} <span class="sr-only">: {site.name} (abre em nova aba)</span><span aria-hidden="true">↗</span></a>
+            <a class="text-link" href={site.page}>Conhecer o modelo<span class="sr-only">: {site.name}</span><span aria-hidden="true">→</span></a>
+          </div>
         </div>
       </li>
     ))}

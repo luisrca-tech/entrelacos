@@ -10,7 +10,7 @@ import timelines from "../../public/product/timelines.json";
 const PASS = 1;
 
 type WoundClip = keyof typeof timelines;
-/** The whole site from cover to footer, looping (see the same script). */
+/** A whole site from cover to footer, looping; the real one is a still. */
 type Tour = "page-letters" | "page-real";
 
 const letters = timelines["take-letters"].cues;
@@ -21,6 +21,7 @@ const gift = timelines["take-gift"].cues;
 const landings = [
   { topic: "hero", shot: "take-letters", land: 0 },
   { topic: "models", shot: "page-letters" },
+  { topic: "couple", shot: "page-real", land: 0 },
   { topic: "time", shot: "take-letters", land: letters.schedule },
   { topic: "place", shot: "take-letters", land: letters.place },
   { topic: "people", shot: "take-rsvp", land: rsvp.people },
@@ -29,10 +30,9 @@ const landings = [
   { topic: "gifts", shot: "take-gift", land: gift.list },
   { topic: "gift", shot: "take-gift", land: gift.pay },
   { topic: "payout", shot: "take-gift", land: gift.card },
-  { topic: "couple", shot: "page-real" },
 ] as const satisfies (
   | { topic: string; shot: WoundClip; land: number }
-  | { topic: string; shot: Tour }
+  | { topic: string; shot: Tour; land?: 0 }
 )[];
 export type TopicName = (typeof landings)[number]["topic"];
 
@@ -43,14 +43,15 @@ export type Step = {
   from: number;
   /** Clip second at which its screen is in place. */
   land: number;
-  /** The clip plays on by itself up to here, then waits. Tours never stop. */
+  /** The clip plays on by itself up to here, then waits. A tour without a `land` never stops. */
   until: number;
 };
 
 const round = (seconds: number) => Number(seconds.toFixed(2));
-/** The clip leaves for its next cue one PASS before it. */
-function restsUntil(shot: WoundClip, land: number) {
-  const { duration, cues } = timelines[shot];
+/** The clip leaves for its next cue one PASS before it; a tour has no cues. */
+function restsUntil(shot: WoundClip | Tour, land: number) {
+  if (!(shot in timelines)) return land;
+  const { duration, cues } = timelines[shot as WoundClip];
   const next = Math.min(...Object.values(cues).filter((cue) => cue > land));
   return Number.isFinite(next) ? round(next - PASS) : duration;
 }

@@ -12,6 +12,7 @@
       "!/_astro/*",
       "!/brand/*",
       "!/product/*",
+      "!/real/*",
       "!/team/*"
     ]
   },

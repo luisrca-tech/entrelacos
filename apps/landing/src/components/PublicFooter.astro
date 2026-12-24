@@ -1,12 +1,24 @@
 ---
-import { INSTAGRAM_URL, LINKEDIN_URL, profileLink, type landingConfig } from "../landingConfig";
-import { BUSINESS_IDENTITY, formatCnpj } from "../landingOffer";
+import { INSTAGRAM_URL, LINKEDIN_URL, profileLink } from "../landingConfig";
+import { footerGroups } from "../guides/footerLinks";
+import { BRAND_NAME, BUSINESS_IDENTITY, formatCnpj } from "../landingOffer";
 interface Props {
-  config: ReturnType<typeof landingConfig>;
   home?: boolean;
 }
-const { config, home = false } = Astro.props;
+const { home = false } = Astro.props;
 const instagram = profileLink(INSTAGRAM_URL);
 const linkedin = profileLink(LINKEDIN_URL);
 ---
-    <footer class="site-footer"><a class="wordmark" href={home ? "#inicio" : "/"} aria-label="Entrelaços, início"><img class="brand-mark" src="/brand/entrelacos-mark.svg" width="44" height="41" alt="" aria-hidden="true" />Entrelaços</a><p>Sites de casamento<br />preparados para vocês.</p><div><a href="/duvidas">Dúvidas frequentes</a><a href="/privacidade">Política de privacidade</a><a href={config.botanicalUrl} target="_blank" rel="noopener noreferrer">Cinema Botânico ↗</a><a href={config.lettersUrl} target="_blank" rel="noopener noreferrer">Cartas do Nosso Sim ↗</a>{config.exclusiveUrl && <a href={config.exclusiveUrl} target="_blank" rel="noopener noreferrer">Rota do Sim ↗</a>}{instagram && <a href={instagram} target="_blank" rel="noopener noreferrer">Instagram ↗</a>}{linkedin && <a href={linkedin} target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>}</div><small>© {new Date().getFullYear()} Entrelaços · {BUSINESS_IDENTITY.holder}, {BUSINESS_IDENTITY.role} · CNPJ {formatCnpj(BUSINESS_IDENTITY.cnpj)}</small></footer>
+    <footer class="site-footer">
+      <div class="footer-brand"><a class="wordmark" href={home ? "#inicio" : "/"} aria-label="Entrelaços, início"><img class="brand-mark" src="/brand/entrelacos-mark.svg" width="44" height="41" alt="" aria-hidden="true" />Entrelaços</a><p>{BRAND_NAME}, site de casamento</p></div>
+      {footerGroups.map(({ title, links }) => (
+        <nav aria-label={title}><p>{title}</p><ul>{links.map(({ label, href }) => <li><a href={href}>{label}</a></li>)}</ul></nav>
+      ))}
+      <nav aria-label="Entrelaços"><p>Entrelaços</p><ul>
+        <li><a href="/duvidas">Dúvidas frequentes</a></li>
+        <li><a href="/privacidade">Política de privacidade</a></li>
+        {instagram && <li><a href={instagram} target="_blank" rel="noopener noreferrer">Instagram ↗</a></li>}
+        {linkedin && <li><a href={linkedin} target="_blank" rel="noopener noreferrer">LinkedIn ↗</a></li>}
+      </ul></nav>
+      <small>© {new Date().getFullYear()} Entrelaços · {BUSINESS_IDENTITY.holder}, {BUSINESS_IDENTITY.role} · CNPJ {formatCnpj(BUSINESS_IDENTITY.cnpj)}</small>
+    </footer>

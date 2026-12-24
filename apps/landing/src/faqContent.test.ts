@@ -21,6 +21,13 @@ const text = faqTopics
   .replace(/\s/g, " ");
 
 describe("public FAQ payment content", () => {
+  it("says that the purchase day changes card prices", () => {
+    const answer = questions.find(
+      ({ question }) => question === "O preço de um presente pode mudar?",
+    )?.answer;
+    expect(answer).toMatch(/^Pode\. No cartão, o total varia conforme a data/);
+  });
+
   it("names Pagar.me as the payment provider", () => {
     expect(text).toContain("Pagar.me");
     for (const { reference } of questions)

@@ -1,0 +1,636 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: Section-owned descendants do not overlap; responsive overrides intentionally follow the desktop compositions. */
+/*
+ * The search pages, on top of landing.css and home/base.css. The palette, the
+ * type, the phone and the sheet are the site's own.
+ */
+.guide {
+  overflow-x: clip;
+  border-bottom: 1px solid var(--line);
+}
+.guide a:not(.button, .text-link) {
+  text-underline-offset: 0.25em;
+}
+.guide
+  :is(.guide-text, .guide-lede, .guide-sources li, .guide-faq details p)
+  > a,
+.guide td span > a,
+.guide-parts p > a {
+  color: var(--wine);
+  text-decoration: underline;
+}
+.guide strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.guide .phone img {
+  height: 100%;
+}
+.guide .sheet img {
+  width: 100%;
+}
+
+/* Opening */
+.guide-hero {
+  padding: 2.5rem var(--inset) 4.5rem;
+}
+.guide-hero-copy {
+  max-width: 62rem;
+}
+.guide-trail ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.guide-trail li {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+}
+.guide-trail li + li::before {
+  content: "/";
+  margin-right: 0.6rem;
+  color: #a3968b;
+}
+.guide-trail a:hover {
+  color: var(--wine);
+  text-decoration: underline;
+}
+.guide h1 {
+  margin: 1.4rem 0 1.6rem;
+  font-size: clamp(2.5rem, 5.2vw, 5.4rem);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.guide-lede {
+  max-width: 42rem;
+  color: var(--muted);
+  font-size: 1.12rem;
+}
+.guide-notice {
+  max-width: 42rem;
+  margin-top: 1.2rem;
+  padding-left: 1rem;
+  border-left: 2px solid var(--gold);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 2rem;
+  margin-top: 1.4rem;
+}
+.guide-actions .text-link {
+  gap: 0.9rem;
+  font-size: 0.9rem;
+}
+.guide-hero:is([data-kind="picture"], [data-kind="tour"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 6rem);
+  align-items: center;
+}
+.guide-hero:is([data-kind="picture"], [data-kind="tour"]) h1 {
+  font-size: clamp(2.5rem, 4.4vw, 4.8rem);
+}
+.guide-hero-media {
+  display: flex;
+  justify-content: center;
+}
+.guide-hero-media .phone {
+  width: min(17rem, 100%);
+}
+/* Two phones, one behind the other, as on the home page. */
+.guide-hero-media[data-count="2"] .phone {
+  width: min(14rem, 56%);
+}
+.guide-hero-media[data-count="2"] .phone:first-child {
+  z-index: 1;
+  margin-right: -2.5rem;
+}
+.guide-hero-media[data-count="2"] .phone:last-child {
+  translate: 0 2.5rem;
+}
+.guide-hero[data-tone="letters"] {
+  background: #ead9dc;
+}
+.guide-hero[data-tone="botanical"] {
+  background: var(--sage);
+}
+.guide-hero[data-tone="route"] {
+  background: var(--sand);
+}
+
+/* Sections */
+.guide-section {
+  padding: 4rem var(--inset);
+}
+.guide-section[data-tone="sage"] {
+  background: var(--sage);
+}
+.guide-section[data-tone="sand"] {
+  background: var(--sand);
+}
+.guide-section:not([data-tone]) + .guide-section:not([data-tone])::before {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  margin-top: -4rem;
+  border-top: 1px solid var(--line);
+}
+.guide-section h2 {
+  font-size: clamp(1.9rem, 3vw, 3.1rem);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.guide-section[data-layout="beside"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 1.5rem clamp(2rem, 6vw, 7rem);
+  align-items: start;
+}
+.guide-section[data-layout="wide"] > h2 {
+  max-width: 48rem;
+  margin-bottom: 2.2rem;
+}
+.guide-blocks {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.guide-text {
+  max-width: 44rem;
+  color: var(--muted);
+  font-size: 1.02rem;
+}
+.guide-small {
+  font-size: 0.85rem;
+}
+.guide-with-phone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 14rem);
+  gap: clamp(2rem, 4vw, 4rem);
+  align-items: start;
+}
+.guide-with-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+  gap: clamp(2rem, 5vw, 5rem);
+  align-items: start;
+}
+
+/* Lists */
+.guide :is(.guide-list, .guide-checks, .guide-steps) {
+  max-width: 44rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 1.02rem;
+  line-height: 1.6;
+}
+.guide :is(.guide-list, .guide-checks) li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.guide :is(.guide-list, .guide-checks) li:first-child {
+  border-top: 1px solid var(--line);
+}
+.guide-section[data-tone] :is(.guide-list, .guide-checks) li {
+  border-color: #c8b8a7;
+}
+.guide .guide-checks li {
+  position: relative;
+  padding-left: 1.8rem;
+}
+.guide-checks li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--wine);
+}
+.guide-steps {
+  display: grid;
+  gap: 1.1rem;
+  counter-reset: step;
+}
+.guide-steps li {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr);
+  align-items: baseline;
+  counter-increment: step;
+}
+.guide-steps li::before {
+  content: counter(step);
+  color: var(--wine);
+  font: 1.7rem / 1 var(--serif);
+}
+.guide-section[data-layout="wide"] .guide-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 2.5rem;
+  max-width: none;
+}
+.guide-section[data-layout="wide"] .guide-list li {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  padding: 1.1rem 0 1.6rem;
+}
+.guide-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 2rem 2.5rem;
+}
+.guide-parts[data-count="5"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+}
+@media (min-width: 761px) {
+  /* Three options are compared: none goes to a second row. */
+  .guide-parts[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.guide-parts > div {
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--wine);
+}
+.guide-parts h3 {
+  margin-bottom: 0.5rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.guide-parts p {
+  color: var(--muted);
+  font-size: 0.98rem;
+}
+
+/* A message to copy: a sheet of paper, as the letters of the couples. */
+.guide-message {
+  max-width: 44rem;
+  padding: 1.5rem 1.7rem;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+}
+.guide-message h3 {
+  margin-bottom: 0.7rem;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--wine);
+}
+.guide-message blockquote p {
+  font: italic 1.12rem / 1.6 var(--serif);
+}
+
+/* Tables */
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.guide-table :is(th, td) {
+  padding: 1rem 1.1rem;
+  border-bottom: 1px solid #cdbfb0;
+  vertical-align: top;
+}
+.guide-table :is(th, td):first-child {
+  padding-left: 0;
+}
+.guide-table thead th {
+  font: 1.25rem / 1.2 var(--serif);
+  color: var(--wine);
+  vertical-align: bottom;
+}
+@media (min-width: 761px) {
+  .guide-table[data-columns="4"] th:first-child {
+    width: 17%;
+  }
+}
+.guide-table tbody th {
+  font-weight: 600;
+}
+.guide-table tbody td {
+  color: var(--muted);
+}
+.guide-table [data-ours]:not(tr) {
+  background: var(--sheet);
+}
+.guide-table tr[data-ours] > * {
+  background: var(--sheet);
+}
+.guide-table tr[data-ours] > th {
+  padding-left: 1.1rem;
+}
+.guide-cell-label {
+  display: none;
+}
+.guide-cite {
+  margin-left: 0.15em;
+  font-size: 0.72em;
+  line-height: 0;
+}
+.guide-cite a {
+  padding: 0.3em 0.2em;
+  color: var(--wine);
+}
+
+/* Screens and models */
+.guide-screens {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 15rem));
+  gap: clamp(1.8rem, 4vw, 4rem);
+  margin: 1rem 0 0;
+  padding: 0.6rem;
+  list-style: none;
+}
+@media (min-width: 1000px) {
+  /* The words beside the three screens, not above them. */
+  .guide-blocks:has(> .guide-screens) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-rows: repeat(3, auto) 1fr;
+    column-gap: clamp(2rem, 5vw, 5rem);
+  }
+  .guide-blocks > .guide-screens {
+    grid-row: 1 / span 4;
+    grid-column: 2;
+    margin-top: 0;
+  }
+}
+.guide-models {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(2rem, 4vw, 4.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-models .phone {
+  width: min(13rem, 100% - 1rem);
+  margin: 0.5rem 0 2rem 0.45rem;
+}
+.guide-models h3 {
+  font-size: 1.8rem;
+  letter-spacing: -0.03em;
+}
+.guide-models p:not(.guide-actions) {
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.98rem;
+}
+.guide-models .guide-actions {
+  margin-top: 0.8rem;
+}
+
+/* Questions, sources and the way out */
+.guide-faq summary {
+  font-size: 1.02rem;
+}
+.guide-faq details > p {
+  max-width: 44rem;
+  font-size: 0.98rem;
+}
+.guide-sources ol {
+  margin: 0;
+  padding-left: 1.4rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+.guide-sources li {
+  padding: 0.35rem 0 0.35rem 0.3rem;
+  overflow-wrap: anywhere;
+}
+.guide-sources li:target {
+  background: var(--sheet);
+}
+.guide-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem 4rem;
+  padding: 4rem var(--inset);
+  background: var(--wine);
+  color: var(--paper);
+}
+.guide-contact h2 {
+  font-size: clamp(2.3rem, 4.2vw, 4.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+}
+.guide-contact h2 em {
+  color: #dfbca4;
+}
+.guide-contact .button {
+  font-size: 0.95rem;
+}
+.guide-contact a:focus-visible {
+  outline-color: #dfbca4;
+}
+.guide-contact p {
+  max-width: 22rem;
+  margin-top: 1rem;
+  color: #e3cfc6;
+  font-size: 0.85rem;
+}
+.guide-related ul {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.guide-related li a {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  font-size: 1.02rem;
+  text-decoration: none;
+}
+.guide-related li a:hover {
+  color: var(--wine);
+  text-decoration: underline;
+}
+.guide-related li span {
+  color: var(--wine);
+}
+
+@media (min-width: 1600px) {
+  .guide :is(.guide-hero, .guide-section, .guide-contact) {
+    padding-inline: max(var(--inset), calc((100vw - 1600px) / 2));
+  }
+}
+@media (max-width: 1180px) {
+  /* Title, words and phone do not fit side by side. */
+  .guide-section[data-layout="beside"]:has(> .guide-with-phone) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .guide-with-sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .guide-hero {
+    padding: 1.2rem var(--inset) 3rem;
+  }
+  .guide-hero:is([data-kind="picture"], [data-kind="tour"]),
+  .guide-section[data-layout="beside"],
+  .guide-with-phone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide h1,
+  .guide-hero:is([data-kind="picture"], [data-kind="tour"]) h1 {
+    margin: 0.9rem 0 1.2rem;
+    font-size: clamp(2.2rem, 10vw, 3.2rem);
+  }
+  .guide-lede {
+    font-size: 1.02rem;
+  }
+  .guide-hero-media {
+    margin-top: 0.8rem;
+  }
+  .guide-hero-media .phone,
+  .guide-with-phone .phone {
+    width: min(14rem, 66%);
+    margin-inline: auto;
+  }
+  .guide-hero-media[data-count="2"] {
+    padding-bottom: 2rem;
+  }
+  .guide-hero-media[data-count="2"] .phone {
+    margin-inline: 0;
+    width: 46%;
+  }
+  .guide-section {
+    padding-block: 2.75rem;
+  }
+  .guide-section:not([data-tone]) + .guide-section:not([data-tone])::before {
+    margin-top: -2.75rem;
+  }
+  .guide-section[data-layout="wide"] > h2 {
+    margin-bottom: 1.5rem;
+  }
+  .guide-section[data-layout="wide"] .guide-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-section[data-layout="wide"] .guide-list li {
+    padding: 0.85rem 0;
+  }
+  /* One block per row: the row's name, then each column under its heading. */
+  .guide-table:not([data-compact]),
+  .guide-table:not([data-compact]) :is(tbody, tr, th, td) {
+    display: block;
+  }
+  .guide-table:not([data-compact]) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .guide-table:not([data-compact]) tbody tr {
+    padding: 1.1rem 0;
+    border-bottom: 1px solid #cdbfb0;
+  }
+  .guide-table:not([data-compact]) tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+  .guide-table:not([data-compact])[data-columns] tbody th {
+    width: auto;
+    margin-bottom: 0.5rem;
+    font: 1.25rem / 1.25 var(--serif);
+  }
+  .guide-table:not([data-compact]) tbody td {
+    display: grid;
+    grid-template-columns: 6.6rem minmax(0, 1fr);
+    gap: 0.8rem;
+    padding-block: 0.4rem;
+  }
+  .guide-table:not([data-compact]) .guide-cell-label {
+    display: block;
+    color: var(--ink);
+    font-size: 0.82rem;
+    line-height: 1.8;
+  }
+  .guide-table:not([data-compact]) tbody td[data-ours] {
+    margin-inline: -0.7rem;
+    padding: 0.6rem 0.7rem;
+  }
+  .guide-table:not([data-compact]) tbody tr[data-ours] {
+    margin-inline: -0.7rem;
+    padding-inline: 0.7rem;
+    background: var(--sheet);
+  }
+  .guide-table:not([data-compact]) tr[data-ours] > th {
+    padding-left: 0;
+  }
+  .guide-table[data-compact] {
+    font-size: 0.88rem;
+  }
+  .guide-table[data-compact] :is(th, td) {
+    padding: 0.7rem 0 0.7rem 0.9rem;
+  }
+  .guide-table[data-compact] :is(th, td):first-child {
+    width: 44%;
+    padding-left: 0;
+  }
+  .guide-table[data-compact] thead th {
+    font-size: 1.05rem;
+  }
+  .guide-screens {
+    grid-template-columns: none;
+    grid-auto-columns: min(68%, 15rem);
+    grid-auto-flow: column;
+    gap: 1.75rem;
+    margin-inline: calc(var(--inset) * -1);
+    /* Room for the shadow of the phones, which the scroller would cut. */
+    padding: 0.6rem calc(var(--inset) + 0.5rem) 3.5rem;
+    margin-bottom: -2rem;
+    overflow-x: auto;
+    scroll-padding-inline: var(--inset);
+    scroll-snap-type: x mandatory;
+  }
+  .guide-screens li {
+    scroll-snap-align: start;
+  }
+  .guide-models {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3rem;
+  }
+  .guide-models li {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 2rem;
+    align-items: center;
+  }
+  .guide-models .phone {
+    width: 100%;
+    margin: 0 0 0 0.45rem;
+  }
+  .guide-models h3 {
+    font-size: 1.5rem;
+  }
+  .guide-contact .button {
+    width: 100%;
+    gap: 1rem;
+  }
+  .guide-contact > div {
+    width: 100%;
+  }
+}

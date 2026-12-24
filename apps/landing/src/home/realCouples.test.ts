@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatAudioLength, realCouples, weddingLine } from "./realCouples";
 
@@ -30,6 +31,18 @@ describe("realCouples", () => {
     expect(realCouples.length).toBeGreaterThan(0);
     for (const couple of realCouples)
       expect(new URL(couple.url).hostname).toMatch(/\.entrelacosbr\.site$/);
+  });
+  it("describes three distinct screens of each site", () => {
+    for (const { screens } of realCouples) {
+      expect(screens).toHaveLength(3);
+      expect(new Set(screens.map(({ src }) => src)).size).toBe(3);
+      for (const { src, alt } of screens) {
+        expect(existsSync(new URL(`../../public${src}`, import.meta.url))).toBe(
+          true,
+        );
+        expect(alt.length).toBeGreaterThan(20);
+      }
+    }
   });
   it("transcribes every voice message", () => {
     for (const { feedback = [] } of realCouples)
