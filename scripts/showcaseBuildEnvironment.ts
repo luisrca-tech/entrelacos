@@ -8,7 +8,8 @@ export const PAGARME_PUBLIC_KEYS = {
 // Search engine ownership codes of the production landing. They are public:
 // the home page prints them. Paste only the `content` value of each meta tag.
 export const LANDING_SITE_VERIFICATION = {
-  PUBLIC_GOOGLE_SITE_VERIFICATION: "",
+  PUBLIC_GOOGLE_SITE_VERIFICATION:
+    "vaIlEB2WYUa0G1yd4iJoxbaQm_Jxp_E_1uG0PVdQs7Q",
   PUBLIC_BING_SITE_VERIFICATION: "",
 };
 

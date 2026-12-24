@@ -95,6 +95,7 @@ meta tag; use only its `content` value. For production, commit it in
 are public. `PUBLIC_GOOGLE_SITE_VERIFICATION` and
 `PUBLIC_BING_SITE_VERIFICATION`, when set in the environment, win over the
 committed ones. An empty value omits the tag and a malformed one fails the build.
+Keep the code after the verification: Google checks it again periodically.
 
 ### Worker
 

@@ -150,6 +150,14 @@ describe("reviewed showcase build environments", () => {
           showcaseBuildEnvironment(app, environment, {}),
         ).not.toHaveProperty(key);
   });
+  it("keeps the Google ownership code on the production landing", () => {
+    // Google checks it again periodically: removing it drops the ownership.
+    const values = showcaseBuildEnvironment("landing", "production", {});
+    expect(values.PUBLIC_GOOGLE_SITE_VERIFICATION).toBe(
+      "vaIlEB2WYUa0G1yd4iJoxbaQm_Jxp_E_1uG0PVdQs7Q",
+    );
+    expect(values).not.toHaveProperty("PUBLIC_BING_SITE_VERIFICATION");
+  });
   it("rejects unknown targets rather than defaulting to production", () => {
     expect(() => showcaseBuildEnvironment("botanical", "prod")).toThrow();
     expect(() => showcaseBuildEnvironment("unknown", "production")).toThrow();
