@@ -13,6 +13,7 @@ export default {
     const ours =
       url.hostname === siteHost || url.hostname.endsWith(`.${siteHost}`);
     if (www || (ours && url.protocol === "http:")) {
+      url.port = "";
       url.protocol = "https:";
       if (www) url.hostname = siteHost;
       return Response.redirect(url.href, 301);

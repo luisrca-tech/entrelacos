@@ -118,13 +118,13 @@ describe("build output", () => {
       page("", `${origin}/duvidas`, robots).html,
     );
     writeFileSync(
-      join(directory, "guias/index.html"),
-      page("", `${origin}/guias`, robots).html,
+      join(directory, "guias/rsvp.html"),
+      page("", `${origin}/guias/rsvp`, robots).html,
     );
     return writeCrawlFiles(pathToFileURL(`${directory}/`), [
       { pathname: "" },
       { pathname: "duvidas" },
-      { pathname: "guias/" },
+      { pathname: "guias/rsvp" },
     ]);
   };
   const read = (file: string) => readFileSync(join(directory, file), "utf8");

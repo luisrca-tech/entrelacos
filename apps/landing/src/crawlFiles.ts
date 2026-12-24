@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { AstroIntegration } from "astro";
 import { SITE_ORIGIN } from "./indexability";
 
 export interface EmittedPage {
-  /** Path reported by Astro, such as "", "duvidas" or "guias/rsvp/". */
+  /** Path reported by Astro, such as "", "duvidas" or "guias/rsvp". */
   pathname: string;
   html: string;
 }
@@ -72,11 +72,8 @@ export function writeCrawlFiles(
   warn?: (message: string) => void,
 ) {
   const emitted = pages.map(({ pathname }) => {
-    const path = pathname.replace(/\/$/, "");
-    const file = [`${path || "index"}.html`, `${path}/index.html`]
-      .map((candidate) => new URL(`./${candidate}`, directory))
-      .find((candidate) => existsSync(candidate));
-    if (!file) throw new Error(`No emitted HTML for the page "${pathname}".`);
+    // build.format "file": every page is <path>.html.
+    const file = new URL(`./${pathname || "index"}.html`, directory);
     return { pathname, html: readFileSync(file, "utf8") };
   });
   const urls = sitemapUrls(emitted, warn);

@@ -23,6 +23,7 @@ describe("landing Worker redirects", () => {
       "http://www.entrelacosbr.site/privacidade?x=1",
       "https://entrelacosbr.site/privacidade?x=1",
     ],
+    ["http://entrelacosbr.site:8080/a", "https://entrelacosbr.site/a"],
     ["http://dev.entrelacosbr.site/a", "https://dev.entrelacosbr.site/a"],
     [
       "http://entrelacosbr.site//evil.example/a",
