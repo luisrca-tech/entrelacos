@@ -12,6 +12,11 @@ import "../styles/landing.css";
 import "lenis/dist/lenis.css";
 import "../home/motion.css";
 import "../home/base.css";
+// Keep these after the styles: imported earlier, they make Astro emit
+// landing.css last, and it overrides the home styles.
+import { robotsContent } from "../indexability";
+import { homeMeta, searchVerification } from "../pageMeta";
+import { homeStructuredData, serializeJsonLd } from "../structuredData";
 const content = homeContent(import.meta.env, import.meta.env.PROD);
 const { config, contactLabel, film, feesFilm, privacyFilm } = content;
 ---
@@ -21,20 +26,22 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f0e7" />
-    <title>Entrelaços — sites de casamento</title>
-    <meta name="description" content="Sites de casamento preparados para vocês, com confirmação de presença, mural, presentes em dinheiro e painel do casal. Conheça os modelos do Entrelaços." />
+    <title>{homeMeta.title}</title>
+    <meta name="description" content={homeMeta.description} />
     <link rel="canonical" href={config.siteUrl} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content={robotsContent(config.siteUrl)} />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="pt_BR" />
-    <meta property="og:title" content="Entrelaços — sites de casamento" />
-    <meta property="og:description" content="Conheça os modelos e reúna as informações do casamento, as confirmações e os recados dos convidados." />
+    <meta property="og:title" content={homeMeta.title} />
+    <meta property="og:description" content={homeMeta.description} />
     <meta property="og:url" content={config.siteUrl} />
     <meta property="og:image" content={new URL("social-card.png", config.siteUrl).href} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={new URL("social-card.png", config.siteUrl).href} />
     <meta property="og:image:alt" content="Duas alianças entrelaçadas, símbolo do Entrelaços." />
+    {searchVerification(import.meta.env).map((tag) => <meta name={tag.name} content={tag.content} />)}
+    <script is:inline type="application/ld+json" set:html={serializeJsonLd(homeStructuredData(config.siteUrl))} />
   </head>
   <body>
     <a href="#conteudo" class="skip-link">Pular para o conteúdo</a>

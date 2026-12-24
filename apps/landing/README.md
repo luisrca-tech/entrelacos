@@ -64,6 +64,64 @@ For a branch preview, run
 Append `--env dev` for `entrelacos-dev`. Existing previews keep their own
 settings, so check them individually after a change to the preview defaults.
 
+## Search engines
+
+**Indexability.** `src/indexability.ts` owns the only decision: a build is
+indexable when the origin of `PUBLIC_SITE_URL` is exactly
+`https://entrelacosbr.site`. Every other build (development, CI, localhost)
+renders `noindex, nofollow`. Each page prints
+`robotsContent(config.siteUrl)`; a test rejects a page that does not.
+
+**Sitemap.** `src/crawlFiles.ts` writes `/sitemap.xml` at the end of the build
+from the pages Astro emitted. New pages, including dynamic routes, enter the
+sitemap by themselves: there is no list to edit. The rendered HTML decides, so
+the 404 page, `noindex` pages and pages whose canonical is another URL stay
+out; the last case prints a build warning. There is no `lastmod`, because the
+build does not know when the content changed.
+
+**robots.txt** comes from the same hook. It always allows everything; only an
+indexable build has a sitemap and advertises it. Do not add `Disallow` to
+development: crawlers must reach a page to read its `noindex`.
+
+**URLs** have no trailing slash, except the home page. `trailingSlash` and
+`build.format` in `astro.config.mjs` match `html_handling` in `wrangler.jsonc`.
+
+**Structured data.** `src/structuredData.ts` renders the JSON-LD of the home page
+from the constants behind the visible text. State only what the page shows.
+
+**Verification values.** Google Search Console and Bing Webmaster Tools give a
+meta tag; use only its `content` value. For production, commit it in
+`LANDING_SITE_VERIFICATION` (`scripts/showcaseBuildEnvironment.ts`): the values
+are public. `PUBLIC_GOOGLE_SITE_VERIFICATION` and
+`PUBLIC_BING_SITE_VERIFICATION`, when set in the environment, win over the
+committed ones. An empty value omits the tag and a malformed one fails the build.
+
+### Worker
+
+`worker/index.ts` runs before the static assets:
+
+- `http://` and `www.entrelacosbr.site` go to the canonical HTTPS address with one
+  301 that keeps the path and query. Only `entrelacosbr.site` hosts redirect.
+- Every host other than `entrelacosbr.site` (development, workers.dev, previews)
+  gets `X-Robots-Tag: noindex, nofollow`, whatever the build was.
+- Everything else is the asset response.
+
+`run_worker_first` skips the hashed and heavy folders (`/_astro`, `/brand`,
+`/product`, `/team`) to save invocations, so those files get neither the redirect
+nor the header. List a new heavy folder there.
+
+`env.dev` inherits `main`, `assets` and `preview_urls`; an `assets` block there
+would replace the whole object. `dev.host` keeps `wrangler dev` on localhost:
+without it Wrangler hands the Worker the production host and every local request
+redirects to the real site. If the installed runtime is older than
+`compatibility_date`, `wrangler dev` does not start; pass the date it reports:
+
+```sh
+bun scripts/buildShowcase.ts landing production
+cd apps/landing
+node node_modules/wrangler/bin/wrangler.js dev --compatibility-date 2026-09-15
+```
+
 ## Story and motion
 
 The home page is `src/pages/index.astro`, made of the sections in

@@ -5,9 +5,31 @@ export const PAGARME_PUBLIC_KEYS = {
   production: "pk_V3br2mHMMhDBlE5Z",
 } as const;
 
+// Search engine ownership codes of the production landing. They are public:
+// the home page prints them. Paste only the `content` value of each meta tag.
+export const LANDING_SITE_VERIFICATION = {
+  PUBLIC_GOOGLE_SITE_VERIFICATION: "",
+  PUBLIC_BING_SITE_VERIFICATION: "",
+};
+
+type Environment = Record<string, string | undefined>;
+
+/** Committed values that are filled in and not already set by the environment. */
+export function committedVerification(
+  committed: Record<string, string>,
+  current: Environment,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(committed).filter(
+      ([key, value]) => value && !current[key]?.trim(),
+    ),
+  );
+}
+
 export function showcaseBuildEnvironment(
   app: string,
   environment: string,
+  current: Environment = process.env,
 ): Record<string, string> {
   if (
     !["botanical", "letters", "exclusive", "landing"].includes(app) ||
@@ -32,6 +54,9 @@ export function showcaseBuildEnvironment(
         ? ""
         : "demo-wedding";
   return {
+    ...(app === "landing" && environment === "production"
+      ? committedVerification(LANDING_SITE_VERIFICATION, current)
+      : {}),
     APP_ENV: environment,
     PUBLIC_SITE_INACTIVE: "false",
     PUBLIC_API_URL: `https://api${suffix}.entrelacosbr.site`,

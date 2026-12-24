@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { showcaseBuildEnvironment } from "./showcaseBuildEnvironment";
+import {
+  committedVerification,
+  LANDING_SITE_VERIFICATION,
+  showcaseBuildEnvironment,
+} from "./showcaseBuildEnvironment";
 
 describe("reviewed showcase build environments", () => {
   it.each([
@@ -111,6 +115,41 @@ describe("reviewed showcase build environments", () => {
       ).toBe("https://demo-exclusivo.entrelacosbr.site/");
     },
   );
+  it("fills committed verification values without overriding the environment", () => {
+    const committed = {
+      PUBLIC_GOOGLE_SITE_VERIFICATION: "committed-google",
+      PUBLIC_BING_SITE_VERIFICATION: "committed-bing",
+    };
+    expect(committedVerification(committed, {})).toEqual(committed);
+    expect(
+      committedVerification(committed, {
+        PUBLIC_GOOGLE_SITE_VERIFICATION: "from-environment",
+        PUBLIC_BING_SITE_VERIFICATION: " ",
+      }),
+    ).toEqual({ PUBLIC_BING_SITE_VERIFICATION: "committed-bing" });
+    expect(
+      committedVerification(
+        {
+          PUBLIC_GOOGLE_SITE_VERIFICATION: "",
+          PUBLIC_BING_SITE_VERIFICATION: "",
+        },
+        { PUBLIC_GOOGLE_SITE_VERIFICATION: "from-environment" },
+      ),
+    ).toEqual({});
+  });
+  it("commits verification values for the production landing only", () => {
+    expect(showcaseBuildEnvironment("landing", "production", {})).toMatchObject(
+      committedVerification(LANDING_SITE_VERIFICATION, {}),
+    );
+    for (const [app, environment] of [
+      ["landing", "development"],
+      ["botanical", "production"],
+    ])
+      for (const key of Object.keys(LANDING_SITE_VERIFICATION))
+        expect(
+          showcaseBuildEnvironment(app, environment, {}),
+        ).not.toHaveProperty(key);
+  });
   it("rejects unknown targets rather than defaulting to production", () => {
     expect(() => showcaseBuildEnvironment("botanical", "prod")).toThrow();
     expect(() => showcaseBuildEnvironment("unknown", "production")).toThrow();

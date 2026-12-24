@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { INSTAGRAM_URL, instagramLink, landingConfig } from "./landingConfig";
+import {
+  INSTAGRAM_URL,
+  LINKEDIN_URL,
+  landingConfig,
+  profileLink,
+} from "./landingConfig";
 
 describe("landing public destinations", () => {
   it("uses independent local demos during development", () => {
@@ -102,11 +107,11 @@ describe("landing public destinations", () => {
   );
 });
 
-describe("Instagram footer link", () => {
+describe("footer profile links", () => {
   it("stays hidden until the profile URL is filled in", () => {
-    expect(instagramLink("")).toBeNull();
-    expect(instagramLink("   ")).toBeNull();
-    expect(instagramLink(INSTAGRAM_URL)).toBe(
+    expect(profileLink("")).toBeNull();
+    expect(profileLink("   ")).toBeNull();
+    expect(profileLink(INSTAGRAM_URL)).toBe(
       INSTAGRAM_URL ? new URL(INSTAGRAM_URL).href : null,
     );
   });
@@ -116,10 +121,15 @@ describe("Instagram footer link", () => {
     "instagram.com/entrelacos",
     "https://user:secret@instagram.com/entrelacos",
   ])("rejects %s", (url) => {
-    expect(instagramLink(url)).toBeNull();
+    expect(profileLink(url)).toBeNull();
+  });
+  it("publishes the LinkedIn company page", () => {
+    expect(profileLink(LINKEDIN_URL)).toBe(
+      "https://www.linkedin.com/company/entrelacos",
+    );
   });
   it("accepts a public HTTPS profile", () => {
-    expect(instagramLink(" https://www.instagram.com/entrelacos/ ")).toBe(
+    expect(profileLink(" https://www.instagram.com/entrelacos/ ")).toBe(
       "https://www.instagram.com/entrelacos/",
     );
   });
