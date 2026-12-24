@@ -72,7 +72,7 @@ export const comparison: GuidePage = {
                 cells: [
                   "Liberação do Pix",
                   "2 dias úteis; a transferência leva até mais 2 dias úteis após o pedido[^4][^6]",
-                  "2 dias úteis[^5]",
+                  "2 dias úteis na descrição do serviço; 3 dias nas perguntas frequentes da mesma página[^5]",
                   "Assim que confirmado",
                 ],
               },

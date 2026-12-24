@@ -196,6 +196,15 @@ describe("guide facts", () => {
     expect(new Set(cited)).toEqual(new Set([1, 2, 3, 4, 5, 6, 7]));
   });
 
+  it("shows both Pix deadlines that Casar.com publishes, with their source", () => {
+    const row = strings(page("/icasei-casar-com-ou-entrelacos")).filter(
+      (text) => /^2 dias úteis.*\[\^5\]$/.test(text),
+    );
+    expect(row).toEqual([
+      "2 dias úteis na descrição do serviço; 3 dias nas perguntas frequentes da mesma página[^5]",
+    ]);
+  });
+
   it("speaks of the real wedding in the past once it is over", () => {
     const later = guidePages(config, new Date("2027-02-01T12:00:00Z"));
     const examples = (list: GuidePage[]) =>
