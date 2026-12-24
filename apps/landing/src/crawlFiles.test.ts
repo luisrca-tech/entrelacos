@@ -144,6 +144,6 @@ describe("build output", () => {
   it("fails when an emitted page has no file", () => {
     expect(() =>
       writeCrawlFiles(pathToFileURL(`${directory}/`), [{ pathname: "x" }]),
-    ).toThrow("x");
+    ).toThrow("x.html");
   });
 });
