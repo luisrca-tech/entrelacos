@@ -13,6 +13,8 @@ Nothing is submitted: the recording stops before any button that would create
 an RSVP, a message or a charge.
 
 Usage: record_product_clips.py [clip ...]   (needs Playwright, Pillow and ffmpeg)
+The gift clips quote today's fees, and the couple's panel clip shows the same
+gift: README.md says when to record them.
 Set CHROMIUM to a browser binary to override Playwright's own. The sites use
 Georgia: without it installed the text comes out in another typeface.
 LETTERS_URL, BOTANICAL_URL, EXCLUSIVE_URL and REAL_URL record another copy of a

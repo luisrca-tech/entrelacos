@@ -15,6 +15,8 @@ const settled = (video: HTMLVideoElement) =>
 export function createClipQueue(win: Window) {
   const { document: doc } = win;
   const isLoaded = (video: HTMLVideoElement) => video.hasAttribute("src");
+  /** Not asked again until the reader moves. */
+  const failed = new Set<HTMLVideoElement>();
   let wanted: readonly HTMLVideoElement[] = [];
   let current: { video: HTMLVideoElement; drop: AbortController } | undefined;
 
@@ -35,13 +37,28 @@ export function createClipQueue(win: Window) {
     video.preload = "auto";
     video.src = url;
     video.load();
-    if (!shot) await arrival;
+    video.addEventListener(
+      "error",
+      () => {
+        failed.add(video);
+        video.removeAttribute("src");
+      },
+      { once: true },
+    );
+    if (shot) return;
+    signal.addEventListener("abort", () => {
+      video.removeAttribute("src");
+      video.load();
+    });
+    await arrival;
   };
   const advance = () => {
     if (current) return;
     // Until the page itself is here, only the clip on show competes with it.
     const turn = doc.readyState === "complete" ? wanted : wanted.slice(0, 1);
-    const video = turn.find((clip) => clip.dataset.src && !isLoaded(clip));
+    const video = turn.find(
+      (clip) => clip.dataset.src && !isLoaded(clip) && !failed.has(clip),
+    );
     if (!video) return;
     const request = { video, drop: new AbortController() };
     current = request;
@@ -60,6 +77,7 @@ export function createClipQueue(win: Window) {
      */
     want(clips: readonly HTMLVideoElement[]) {
       wanted = clips;
+      failed.clear();
       const [first] = clips;
       if (
         current &&

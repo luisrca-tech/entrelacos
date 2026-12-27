@@ -219,6 +219,28 @@ describe("the clips of the scene", () => {
     page.dispose();
   });
 
+  it("goes on to the next one again for a reader back at the top", async () => {
+    const page = setupClips(4);
+    await page.go(0);
+    expect(page.asked).toEqual(["take-d", "take-a", "page-b"]);
+    page.dispose();
+  });
+
+  it("neither plays nor fetches for a step that changes out of sight", async () => {
+    const page = setupClips();
+    await vi.advanceTimersByTimeAsync(1000);
+    away(true);
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockClear();
+    await page.go(4);
+    expect(page.asked).toEqual(["take-a", "page-b"]);
+    expect(play).not.toHaveBeenCalled();
+    away(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.asked).toEqual(["take-a", "page-b", "take-d"]);
+    page.dispose();
+  });
+
   it("asks for nothing while the scene is out of sight", async () => {
     const page = setupClips();
     away(true);

@@ -172,10 +172,12 @@ On the stage the scroll only picks a step:
   sites show both links; from three on, only the front one is open. The
   real couple comes right after the models: one phone alone plays their whole
   site, on both layouts (`CoupleShowcase.astro`).
-- `src/home/clipQueue.ts` fetches the clips one at a time: the ones on show, then
-  the next one in the direction of the reader, and that one only after the page
-  has loaded. A jump drops what is on its way. Each clip is held in memory,
-  because the static hosting answers no range requests.
+- `src/home/clipQueue.ts` fetches the clips of the phones one at a time: the
+  pinned one first, then those beside it, then the next one in the direction of
+  the reader. Until the page has loaded only the first one comes. A jump drops
+  what is on its way. The clips of the pinned phone are held in memory, because
+  the static hosting answers no range requests. The two sheets of the panel are
+  small and load by themselves on their step.
 
 `scripts/record_product_clips.py` records every phone clip (Playwright, Pillow
 and ffmpeg):

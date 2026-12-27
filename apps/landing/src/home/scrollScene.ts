@@ -116,8 +116,10 @@ export function mountScrollScene(
 
   /** The clips on show, then the next one in the direction of the reader. */
   const fetchClips = () => {
-    const turn = heading > 0 ? steps.slice(shown) : steps.slice(0, shown + 1);
-    if (heading < 0) turn.reverse();
+    const turn =
+      heading > 0 || shown === 0
+        ? steps.slice(shown)
+        : steps.slice(0, shown + 1).reverse();
     const { shot } = steps[shown];
     const next = turn.find((step) => step.shot !== shot)?.shot;
     const beside = decks.find(({ step }) => step === shown)?.clips ?? [];
@@ -142,10 +144,12 @@ export function mountScrollScene(
       screen?.toggleAttribute("data-on", key === step.shot);
       if (key !== step.shot) player.hold();
     }
-    const player = shots.get(step.shot)?.player;
-    if (!atOnce && before?.shot === step.shot) player?.travel(step);
-    else player?.cut(step, follows && !atOnce ? step.from : step.land);
-    fetchClips();
+    if (!away) {
+      const player = shots.get(step.shot)?.player;
+      if (!atOnce && before?.shot === step.shot) player?.travel(step);
+      else player?.cut(step, follows && !atOnce ? step.from : step.land);
+      fetchClips();
+    }
     fan();
   };
 
@@ -233,8 +237,8 @@ export function mountScrollScene(
   // Out of sight everything waits, and goes on from there when it is back.
   const sight =
     typeof IntersectionObserver === "function"
-      ? new IntersectionObserver(([entry]) => {
-          const left = !entry.isIntersecting;
+      ? new IntersectionObserver((entries) => {
+          const left = !entries.at(-1)?.isIntersecting;
           if (left === away) return;
           away = left;
           if (away) {

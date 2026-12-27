@@ -116,6 +116,47 @@ describe("createClipQueue", () => {
     expect(asked()).toEqual(["next"]);
   });
 
+  it("stops a clip beside the pinned one when it is dropped half way", async () => {
+    const queue = createClipQueue(window);
+    const beside = video("beside");
+    delete beside.dataset.shot;
+    queue.want([beside]);
+    queue.want([]);
+    expect(beside.getAttribute("src")).toBeNull();
+    queue.want([beside]);
+    expect(beside.getAttribute("src")).toBe("beside");
+    beside.dispatchEvent(new Event("suspend"));
+    await new Promise((done) => setTimeout(done));
+    queue.want([]);
+    expect(beside.getAttribute("src")).toBe("beside");
+  });
+
+  it("asks again for a clip that failed, but only when it is next wanted", async () => {
+    const queue = createClipQueue(window);
+    const beside = video("beside");
+    delete beside.dataset.shot;
+    const next = video("next");
+    queue.want([beside, next]);
+    beside.dispatchEvent(new Event("error"));
+    await new Promise((done) => setTimeout(done));
+    expect(beside.getAttribute("src")).toBeNull();
+    expect(asked()).toEqual(["next"]);
+    queue.want([beside, next]);
+    expect(beside.getAttribute("src")).toBe("beside");
+  });
+
+  it("retries a held clip whose network was gone", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    const queue = createClipQueue(window);
+    const now = video("now");
+    queue.want([now]);
+    await vi.waitFor(() => expect(now.getAttribute("src")).toBe("now"));
+    now.dispatchEvent(new Event("error"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    queue.want([now]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("stops when nothing is wanted", () => {
     const queue = createClipQueue(window);
     queue.want([video("now")]);
