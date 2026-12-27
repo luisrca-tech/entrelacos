@@ -19,7 +19,6 @@ type Goal = Pick<Step, "from" | "land" | "until">;
 export function createShotPlayer(video: HTMLVideoElement, win: Window) {
   let goal: Goal | undefined;
   let frame = 0;
-  let loading = false;
 
   const stop = () => {
     win.cancelAnimationFrame(frame);
@@ -63,26 +62,6 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
   };
 
   const player = {
-    /** Holds the whole clip in memory, so winding needs no range requests. */
-    load() {
-      const source = video.dataset.src;
-      if (loading || !source) return;
-      loading = true;
-      fetch(source)
-        .then((response) => (response.ok ? response.blob() : Promise.reject()))
-        .then((clip) => URL.createObjectURL(clip))
-        .catch(() => source)
-        .then((url) => {
-          video.preload = "auto";
-          video.src = url;
-          video.load();
-        });
-      video.addEventListener(
-        "loadeddata",
-        () => goal && player.cut(goal, goal.land),
-        { once: true },
-      );
-    },
     /** Shows `second` at once, then plays on. */
     cut(next: Goal, second: number) {
       goal = next;
@@ -106,5 +85,10 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
       video.pause();
     },
   };
+  // A clip that arrives while its step is on goes straight to its screen.
+  video.addEventListener(
+    "loadeddata",
+    () => goal && player.cut(goal, goal.land),
+  );
   return player;
 }

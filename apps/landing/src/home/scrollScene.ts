@@ -1,3 +1,4 @@
+import { createClipQueue } from "./clipQueue";
 import type { Step } from "./one-take-timeline";
 import { createShotPlayer } from "./shotPlayer";
 import { createStepper } from "./stepper";
@@ -14,6 +15,9 @@ export const STAGE =
 const HOLD_MS = 420;
 /** Scroll is over after this long without a new position. */
 const IDLE_MS = 160;
+
+/** A clip that loops from wherever it is, without an end. */
+const TOUR = { from: 0, land: 0, until: Number.POSITIVE_INFINITY };
 
 /** Reads "3" or "3-5". */
 export function parseSteps(value = ""): [first: number, last: number] {
@@ -54,23 +58,28 @@ export function mountScrollScene(
     range: parseSteps(part.dataset.steps),
   }));
   const shots = new Map(
-    all("video[data-shot]").map((video) => [
-      video.dataset.shot,
-      {
-        screen: video.closest<HTMLElement>("[data-screen]"),
-        player: createShotPlayer(video as HTMLVideoElement, win),
-      },
-    ]),
+    [...scene.querySelectorAll<HTMLVideoElement>("video[data-shot]")].map(
+      (video) => [
+        video.dataset.shot,
+        {
+          video,
+          screen: video.closest<HTMLElement>("[data-screen]"),
+          player: createShotPlayer(video, win),
+        },
+      ],
+    ),
   );
+  const queue = createClipQueue(win);
 
   const rig = scene.querySelector<HTMLElement>("[data-rig]");
   const decks = all("[data-deck-nav]").map((nav) => {
     const step = Number(nav.dataset.deckNav);
-    const phones = [rig, ...all(`[data-deck="${step}"]`)].filter(
-      (phone) => phone !== null,
-    );
+    const mates = all(`[data-deck="${step}"]`);
+    const phones = [rig, ...mates].filter((phone) => phone !== null);
+    const clips = mates.flatMap((mate) => mate.querySelector("video") ?? []);
+    const players = clips.map((video) => createShotPlayer(video, win));
     const rows = [...nav.querySelectorAll<HTMLElement>("[data-row]")];
-    return { step, nav, phones, rows, front: 0 };
+    return { step, nav, phones, clips, players, rows, front: 0 };
   });
 
   const stepper = createStepper(steps.length);
@@ -82,24 +91,22 @@ export function mountScrollScene(
   let idle = 0;
 
   let away = false;
+  /** 1 going on, -1 going back. */
+  let heading = 1;
 
   const fan = () => {
     if (rig) delete rig.dataset.slot;
-    for (const { step, phones, rows, front } of decks) {
+    for (const { step, phones, players, rows, front } of decks) {
       const open = step === shown && phones.length > 1;
-      const playing = open && !away;
+      for (const player of players)
+        if (open && !away) player.cut(TOUR, 0);
+        else player.hold();
       phones.forEach((phone, index) => {
         if (open)
           phone.dataset.slot = String(
             (index - front + phones.length) % phones.length,
           );
         else if (phone !== rig) delete phone.dataset.slot;
-        if (phone === rig) return;
-        const video = phone.querySelector("video");
-        if (playing && video?.paused) {
-          video.src ||= video.dataset.src ?? "";
-          video.play().catch(() => {});
-        } else if (!playing) video?.pause();
       });
       rows.forEach((row, index) => {
         row.toggleAttribute("data-front", index === front);
@@ -107,7 +114,22 @@ export function mountScrollScene(
     }
   };
 
+  /** The clips on show, then the next one in the direction of the reader. */
+  const fetchClips = () => {
+    const turn = heading > 0 ? steps.slice(shown) : steps.slice(0, shown + 1);
+    if (heading < 0) turn.reverse();
+    const { shot } = steps[shown];
+    const next = turn.find((step) => step.shot !== shot)?.shot;
+    const beside = decks.find(({ step }) => step === shown)?.clips ?? [];
+    queue.want(
+      [shots.get(shot)?.video, ...beside, shots.get(next)?.video].filter(
+        (video) => video !== undefined,
+      ),
+    );
+  };
+
   const show = (next: number, atOnce: boolean) => {
+    if (next !== shown) heading = Math.sign(next - shown);
     const before = steps.at(shown);
     const step = steps[next];
     const follows = next === shown + 1;
@@ -123,8 +145,7 @@ export function mountScrollScene(
     const player = shots.get(step.shot)?.player;
     if (!atOnce && before?.shot === step.shot) player?.travel(step);
     else player?.cut(step, follows && !atOnce ? step.from : step.land);
-    for (const near of steps.slice(Math.max(0, next - 1), next + 3))
-      shots.get(near.shot)?.player.load();
+    fetchClips();
     fan();
   };
 
@@ -216,8 +237,10 @@ export function mountScrollScene(
           const left = !entry.isIntersecting;
           if (left === away) return;
           away = left;
-          if (away) for (const { player } of shots.values()) player.hold();
-          else show(shown, true);
+          if (away) {
+            for (const { player } of shots.values()) player.hold();
+            queue.want([]);
+          } else show(shown, true);
           fan();
         })
       : undefined;
@@ -235,6 +258,7 @@ export function mountScrollScene(
     win.clearTimeout(idle);
     delete scene.dataset.live;
     for (const { player } of shots.values()) player.hold();
+    queue.want([]);
     shown = -1;
     fan();
   };
