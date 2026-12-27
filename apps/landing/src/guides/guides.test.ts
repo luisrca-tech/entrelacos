@@ -7,6 +7,7 @@ import { formatPlanPrice, SITE_PLANS } from "../landingOffer";
 import { guideStructuredData } from "../structuredData";
 import { facts } from "./facts";
 import { plainText, segments } from "./inline";
+import { guidePaths } from "./links";
 import { guidePages } from "./registry";
 import type { GuidePage } from "./types";
 
@@ -412,12 +413,22 @@ describe("home and footer links to the guides", () => {
         "Como funciona a confirmação de presença",
       ],
       ["guidePaths.pixGiftList", "Ver taxas e exemplo de"],
-      ["guidePaths.pricing", "Quanto custa um site de casamento"],
-      ["guidePaths.comparison", "Comparar com iCasei e Casar.com"],
     ])
       expect(home).toMatch(new RegExp(`href=\\{${target}\\}>${label}`));
     for (const model of ["lettersModel", "botanicalModel", "routeModel"])
       expect(home).toContain(`page: guidePaths.${model}`);
+  });
+
+  it("keeps the pricing and comparison guides out of the plans, not out of the site", async () => {
+    const offers = source("../components/home/OfferSections.astro");
+    const { footerGroups } = await import("./footerLinks");
+    const footer = footerGroups.flatMap(({ links }) => links);
+    for (const guide of ["pricing", "comparison"] as const) {
+      expect(offers).not.toContain(guidePaths[guide]);
+      expect(offers).not.toContain(`guidePaths.${guide}`);
+      expect(footer.map(({ href }) => href)).toContain(guidePaths[guide]);
+      expect(pages.map(({ slug }) => slug)).toContain(guidePaths[guide]);
+    }
   });
 
   it("plays the real couple's site in one phone and labels the demo couple after it", () => {
