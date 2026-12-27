@@ -1,4 +1,4 @@
-"""Records the public demo sites frame by frame.
+"""Records the public demo sites and a real client site frame by frame.
 
 `take-*` clips follow the steps of the pinned opening scene and can be wound
 back and forth. `page-*` clips loop by themselves: they scroll, stop, and scroll
@@ -13,8 +13,9 @@ Nothing is submitted: the recording stops before any button that would create
 an RSVP, a message or a charge.
 
 Usage: record_product_clips.py [clip ...]   (needs Playwright, Pillow and ffmpeg)
-Set CHROMIUM to a browser binary to override Playwright's own.
-LETTERS_URL, BOTANICAL_URL and EXCLUSIVE_URL record another copy of a
+Set CHROMIUM to a browser binary to override Playwright's own. The sites use
+Georgia: without it installed the text comes out in another typeface.
+LETTERS_URL, BOTANICAL_URL, EXCLUSIVE_URL and REAL_URL record another copy of a
 site, such as a local server: EXCLUSIVE_URL=http://localhost:4325/ page-exclusive
 """
 import json
@@ -32,6 +33,7 @@ OUT = Path(__file__).resolve().parent.parent / "public" / "product"
 LETTERS = os.environ.get("LETTERS_URL", "https://demo-cartas.entrelacosbr.site/")
 BOTANICAL = os.environ.get("BOTANICAL_URL", "https://demo-botanico.entrelacosbr.site/")
 EXCLUSIVE = os.environ.get("EXCLUSIVE_URL", "https://demo-exclusivo.entrelacosbr.site/")
+REAL = os.environ.get("REAL_URL", "https://luis-e-isabelly.entrelacosbr.site/")
 PHONE = {"width": 390, "height": 844}
 WIDTH = 540
 FPS = 25
@@ -125,6 +127,10 @@ CLIPS = {
         (heading("O casamento", 150), 1.4), (heading("Na serra", 110), 1.4),
         (heading("Tudo para chegar", 140), 1.5), (heading("Confirme sua presença", 130), 1.2),
         (heading("Para a nossa", 110), 1.5), (heading("Mural dos convidados", 110), 1.4))),
+    "page-real": (REAL, tour(
+        (heading("Querida família", 110), 1.8), (heading("Programação", 470), 1.5),
+        (heading("Programação", 110), 1.4), (heading("Local", 100), 1.6),
+        (heading("Confirme sua presença", 130), 1.2))),
     "page-time": (LETTERS, [
         start_at(heading("Programação", 560)), rest(0.5), scroll(heading("Programação", 130)), rest(2.4),
         scroll(heading("Orientações práticas", 300)), rest(2.2), DISSOLVE,
@@ -238,7 +244,8 @@ def record(browser, name):
     page = context.new_page()
     page.goto(url, wait_until="load")
     warm_up(page)
-    page.evaluate(HIDE_VISITORS)
+    if url != REAL:
+        page.evaluate(HIDE_VISITORS)
     frames = Path(tempfile.mkdtemp())
     count, position, cues = 0, 0.0, {}
 
@@ -315,11 +322,13 @@ def record(browser, name):
                 count += 1
     context.close()
     encode = ["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", str(frames / "%04d.jpg"), "-an",
-              "-vf", f"scale={WIDTH}:-2:flags=lanczos", "-c:v", "libx264", "-preset", "slow",
+              "-vf", f"scale={WIDTH}:-2:flags=lanczos", "-c:v", "libx264", "-preset", "veryslow",
               "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     wound = name.startswith("take-")
-    # Every frame of a wound clip is a keyframe, so seeking is immediate.
-    encode += ["-crf", "27", "-g", "1"] if wound else ["-crf", "26"]
+    # A wound clip has a keyframe every 5 frames and no B-frames: it winds as
+    # smoothly as with one per frame, at a third of the bytes. At 10 it does not.
+    encode += (["-crf", "30", "-g", "5", "-keyint_min", "5", "-sc_threshold", "0", "-bf", "0"] if wound
+               else ["-crf", "28"])
     subprocess.run([*encode, str(OUT / f"{name}.mp4")], check=True)
     poster = OUT / "posters" / f"{name}-0.jpg" if wound else OUT / f"{name}.jpg"
     poster.parent.mkdir(exist_ok=True)
