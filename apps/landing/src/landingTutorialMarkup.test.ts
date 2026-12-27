@@ -10,7 +10,6 @@ const content = read("./home/content.ts");
 const questionsPage = read("./pages/duvidas.astro");
 const styles = read("./styles/landing.css");
 const link = read("./components/TutorialLink.astro");
-const dialog = read("./components/TutorialDialog.astro");
 
 describe("landing tutorial placement", () => {
   it("no longer has a walkthrough section", () => {
@@ -27,9 +26,8 @@ describe("landing tutorial placement", () => {
     expect(home).toContain("<TutorialDialog");
   });
 
-  it("keeps links hidden without JavaScript and the dialog out of smooth scrolling", () => {
+  it("keeps links hidden without JavaScript and holds the page under the dialog", () => {
     expect(link).toMatch(/<button[^>]*\shidden\b/);
-    expect(dialog).toContain("data-lenis-prevent");
     expect(styles).toContain("html:has(.tutorial-dialog[open])");
   });
 

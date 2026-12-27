@@ -23,10 +23,6 @@ function setup(reduced = false, fromPage = false) {
     width: 300,
   } as DOMRect);
   const preference = Object.assign(new EventTarget(), { matches: reduced });
-  const destroy = vi.fn();
-  const createSmooth = vi.fn((_options: import("lenis").LenisOptions) => ({
-    destroy,
-  }));
   let dispose = () => {};
   if (fromPage) {
     vi.stubGlobal("matchMedia", () => preference);
@@ -41,17 +37,11 @@ function setup(reduced = false, fromPage = false) {
       dispose = mountLandingMotion(...args);
       return dispose;
     };
-    class Smooth {
-      destroy: () => void;
-      constructor(options: Parameters<typeof createSmooth>[0]) {
-        this.destroy = createSmooth(options).destroy;
-      }
-    }
-    new Function("mountLandingMotion", "Lenis", script)(mount, Smooth);
+    new Function("mountLandingMotion", script)(mount);
   } else {
-    dispose = mountLandingMotion(document, window, preference, createSmooth);
+    dispose = mountLandingMotion(document, window, preference);
   }
-  return { preference, destroy, createSmooth, dispose, heading, rect };
+  return { preference, dispose, heading, rect };
 }
 
 describe("landing motion lifecycle", () => {
@@ -93,7 +83,6 @@ describe("landing motion lifecycle", () => {
         document,
         window,
         Object.assign(new EventTarget(), { matches: true }),
-        vi.fn(() => ({ destroy: vi.fn() })),
       );
       try {
         if (action === "escape")
@@ -122,40 +111,26 @@ describe("landing motion lifecycle", () => {
     expect(heading.classList.contains("reveal-immediate")).toBe(true);
     dispose();
   });
-  it("smooths wheel input while preserving touch and explicitly handling anchors", () => {
-    const { createSmooth, dispose } = setup();
-    expect(createSmooth).toHaveBeenCalledWith(
-      expect.objectContaining({
-        autoRaf: true,
-        lerp: 0.14,
-        wheelMultiplier: 1.1,
-        smoothWheel: true,
-        syncTouch: false,
-        anchors: false,
-      }),
-    );
+  it("leaves the wheel and the links inside the page to the browser", () => {
+    const { dispose, heading } = setup();
+    heading.id = "story";
+    document.body.insertAdjacentHTML("beforeend", '<a href="#story">Story</a>');
+    const link = document.querySelector("a") as HTMLAnchorElement;
+    for (const event of [
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 }),
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    ]) {
+      link.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
     dispose();
   });
-  it("keeps native scrolling when reduced motion is requested", () => {
-    const { createSmooth, dispose } = setup(true);
-    expect(createSmooth).not.toHaveBeenCalled();
-    dispose();
-  });
-  it("restores smoothing after the system permits motion and removes its listener on cleanup", () => {
-    const { preference, createSmooth, destroy, dispose } = setup(true);
-    preference.matches = false;
-    preference.dispatchEvent(new Event("change"));
-    expect(createSmooth).toHaveBeenCalledOnce();
-    dispose();
-    expect(destroy).toHaveBeenCalledOnce();
-    preference.dispatchEvent(new Event("change"));
-    expect(createSmooth).toHaveBeenCalledOnce();
-  });
-  it("responds to operating-system motion changes without a reload", () => {
-    const { preference, destroy, dispose } = setup();
+  it("shows everything once the system asks for reduced motion", () => {
+    const { preference, dispose, heading } = setup();
+    expect(heading.classList.contains("is-visible")).toBe(false);
     preference.matches = true;
     preference.dispatchEvent(new Event("change"));
-    expect(destroy).toHaveBeenCalledOnce();
+    expect(heading.classList.contains("is-visible")).toBe(true);
     dispose();
   });
   it("reveals skipped blocks after fast scrolling and recalculates on resize", () => {
@@ -197,21 +172,6 @@ describe("landing motion lifecycle", () => {
     expect(heading.classList.contains("is-visible")).toBe(true);
     dispose();
   });
-  it("keeps native scrolling and readable content if smoothing fails", () => {
-    document.body.innerHTML =
-      '<section class="hero"></section><h2 class="reveal">Story</h2>';
-    const preference = Object.assign(new EventTarget(), { matches: false });
-    let dispose = () => {};
-    expect(() => {
-      dispose = mountLandingMotion(document, window, preference, () => {
-        throw new Error("Failed");
-      });
-    }).not.toThrow();
-    expect(document.querySelector("h2")?.classList.contains("is-visible")).toBe(
-      true,
-    );
-    dispose();
-  });
   it("leaves all content exposed after cleanup", () => {
     const { dispose } = setup();
     dispose();
@@ -221,35 +181,18 @@ describe("landing motion lifecycle", () => {
   });
 });
 
-describe("cached navigation with the real motion modules", () => {
-  it("preserves one smooth instance across repeated cached navigation", () => {
-    const { createSmooth, destroy, dispose } = setup(false, true);
-    for (let i = 0; i < 3; i++) {
-      window.dispatchEvent(
-        new PageTransitionEvent("pagehide", { persisted: true }),
-      );
-      window.dispatchEvent(
-        new PageTransitionEvent("pageshow", { persisted: true }),
-      );
-    }
-    expect(createSmooth).toHaveBeenCalledOnce();
+describe("cached navigation with the real page script", () => {
+  const hide = (persisted: boolean) =>
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
+  const ready = () =>
+    document.documentElement.classList.contains("motion-ready");
+
+  it("keeps working after a cached return and cleans up on the real exit", () => {
+    const { dispose } = setup(false, true);
+    hide(true);
+    expect(ready()).toBe(true);
+    hide(false);
+    expect(ready()).toBe(false);
     dispose();
-    expect(destroy).toHaveBeenCalledOnce();
-  });
-  it("disposes on a nonpersisted hide, even after a cached navigation, exactly once", () => {
-    const { createSmooth, destroy, dispose } = setup(false, true);
-    window.dispatchEvent(
-      new PageTransitionEvent("pagehide", { persisted: true }),
-    );
-    window.dispatchEvent(
-      new PageTransitionEvent("pageshow", { persisted: true }),
-    );
-    window.dispatchEvent(
-      new PageTransitionEvent("pagehide", { persisted: false }),
-    );
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(createSmooth).toHaveBeenCalledTimes(1);
-    dispose();
-    expect(destroy).toHaveBeenCalledTimes(1);
   });
 });
