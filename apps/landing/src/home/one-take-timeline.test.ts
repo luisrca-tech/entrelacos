@@ -26,14 +26,7 @@ describe("one-take steps", () => {
   it("shows a whole site on the steps that list sites", () => {
     const tours = steps.filter(({ shot }) => shot.startsWith("page-"));
     expect(tours.map(({ topic }) => topic)).toEqual(["models", "couple"]);
-    expect(tours[0].until).toBe(Number.POSITIVE_INFINITY);
-  });
-
-  it("rests on the opening of the real site, beside its other screens", () => {
-    expect(steps[stepOf("couple")]).toMatchObject({
-      land: 0,
-      until: 0,
-    });
+    for (const { until } of tours) expect(until).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("shows the real couple right after the models", () => {

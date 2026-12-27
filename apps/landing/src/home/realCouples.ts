@@ -28,8 +28,8 @@ export type RealCouple = {
 /**
  * Real client sites; the first one is shown on the home page, right after the
  * models, and on the examples page. To add a couple: capture three screens of
- * their site, append an entry here, and add `feedback` as
- * messages and audios arrive.
+ * their site for the examples page, append an entry here, and add `feedback` as
+ * messages and audios arrive. The first one also needs the `page-real` clip.
  */
 export const realCouples: RealCouple[] = [
   {

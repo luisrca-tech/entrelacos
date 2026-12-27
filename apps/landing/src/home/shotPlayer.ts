@@ -21,7 +21,6 @@ export function createShotPlayer(
 ) {
   let goal: Goal | undefined;
   let frame = 0;
-  let loading = false;
 
   const stop = () => {
     win.cancelAnimationFrame(frame);
@@ -50,24 +49,6 @@ export function createShotPlayer(
     watch();
   };
   const player = {
-    /** Holds the whole clip in memory, so changing screens needs no range requests. */
-    load() {
-      const source = video.dataset.src;
-      if (loading || !source) return;
-      loading = true;
-      fetch(source)
-        .then((response) => (response.ok ? response.blob() : Promise.reject()))
-        .then((clip) => URL.createObjectURL(clip))
-        .catch(() => source)
-        .then((url) => {
-          video.preload = "auto";
-          video.src = url;
-          video.load();
-        });
-      video.addEventListener("loadeddata", () => goal && player.cut(goal), {
-        once: true,
-      });
-    },
     /** Shows the screen of the step at once, then plays on. */
     cut(next: Goal) {
       goal = next;
@@ -95,5 +76,7 @@ export function createShotPlayer(
       video.pause();
     },
   };
+  // A clip that arrives while its step is on goes straight to its screen.
+  video.addEventListener("loadeddata", () => goal && player.cut(goal));
   return player;
 }
