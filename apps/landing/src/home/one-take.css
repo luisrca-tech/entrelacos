@@ -293,7 +293,7 @@
   .take-chapter-day .take-question:first-child {
     margin-top: 0;
   }
-  .take-question .phone {
+  :is(.take-question, .couple) .phone {
     width: min(100% - 1rem, 17rem);
     margin-inline: auto;
   }
@@ -324,15 +324,6 @@
   }
   .deck-copy {
     margin-top: 1.75rem;
-  }
-  .couple .deck-copy {
-    margin-top: 0;
-  }
-  .couple .deck-copy p {
-    max-width: 34rem;
-  }
-  .couple .deck-foot {
-    display: none;
   }
   /* A site grows into its place as it comes in, under the finger. */
   @supports (animation-timeline: view(inline)) {
@@ -380,6 +371,17 @@
       gap: 4rem;
       align-items: center;
       margin-top: 6rem;
+    }
+    /* Text and phone side by side, like the questions that follow. */
+    .couple {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 4rem;
+      align-items: center;
+    }
+    .couple .deck-copy {
+      order: -1;
+      margin-top: 0;
     }
     .deck-rows {
       grid-auto-columns: 17rem;

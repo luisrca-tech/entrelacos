@@ -420,9 +420,13 @@ describe("home and footer links to the guides", () => {
       expect(home).toContain(`page: guidePaths.${model}`);
   });
 
-  it("shows the real couple as a still and labels the demo couple after it", () => {
+  it("plays the real couple's site in one phone and labels the demo couple after it", () => {
     const scene = source("../components/home/OneTake.astro");
-    expect(scene).toContain('shot === "page-real" ? undefined');
+    const showcase = source("../components/home/CoupleShowcase.astro");
+    expect(scene).toContain('<CoupleShowcase clip="page-real"');
+    expect(scene).not.toContain("couple.screens");
+    expect(showcase).toContain("<LoopVideo");
+    expect(showcase).not.toMatch(/data-deck-nav|data-turn|<img/);
     expect(
       scene.indexOf("Marina & Caio são um casal fictício"),
     ).toBeGreaterThan(scene.indexOf("<CoupleShowcase"));
