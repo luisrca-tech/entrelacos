@@ -1,7 +1,7 @@
 """Records the public demo sites and a real client site frame by frame.
 
-`take-*` clips follow the steps of the pinned opening scene and can be wound
-back and forth. `page-*` clips loop by themselves: they scroll, stop, and scroll
+`take-*` clips follow the steps of the pinned phone, which jumps inside them.
+`page-*` clips loop by themselves: they scroll, stop, and scroll
 on, and their last frames lead back to the first one.
 
 Every frame is a still screenshot taken after the scroll position (or typed
@@ -327,10 +327,8 @@ def record(browser, name):
               "-vf", f"scale={WIDTH}:-2:flags=lanczos", "-c:v", "libx264", "-preset", "veryslow",
               "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     wound = name.startswith("take-")
-    # A wound clip has a keyframe every 5 frames and no B-frames: it winds as
-    # smoothly as with one per frame, at a third of the bytes. At 10 it does not.
-    encode += (["-crf", "30", "-g", "5", "-keyint_min", "5", "-sc_threshold", "0", "-bf", "0"] if wound
-               else ["-crf", "28"])
+    # The scene jumps inside its clips: a keyframe per second shows any moment at once.
+    encode += ["-crf", "28", *(["-g", str(FPS)] if wound else [])]
     subprocess.run([*encode, str(OUT / f"{name}.mp4")], check=True)
     poster = OUT / "posters" / f"{name}-0.jpg" if wound else OUT / f"{name}.jpg"
     poster.parent.mkdir(exist_ok=True)
