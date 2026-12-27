@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import timelines from "../../public/product/timelines.json";
-import { sceneLength, stepOf, steps } from "./one-take-timeline";
+import { stepOf, steps } from "./one-take-timeline";
 import { STAGE } from "./scrollScene";
 
 describe("one-take steps", () => {
   it("plays each clip forward, without leaving it", () => {
-    for (const { shot, from, land, until } of steps) {
-      expect(from).toBeLessThanOrEqual(land);
+    for (const { shot, land, until } of steps) {
       expect(land).toBeLessThanOrEqual(until);
       if (shot in timelines)
         expect(until).toBeLessThanOrEqual(
@@ -16,10 +15,11 @@ describe("one-take steps", () => {
     }
   });
 
-  it("starts a passage where the step before stopped, inside a clip", () => {
+  it("rests inside a clip one second before the next screen", () => {
     steps.slice(1).forEach((step, index) => {
       const before = steps[index];
-      if (before.shot === step.shot) expect(step.from).toBe(before.until);
+      if (before.shot === step.shot)
+        expect(step.land - before.until).toBeCloseTo(1);
     });
   });
 
@@ -29,10 +29,9 @@ describe("one-take steps", () => {
     for (const { until } of tours) expect(until).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it("shows the real couple right after the models and stays short", () => {
+  it("shows the real couple right after the models", () => {
     expect(stepOf("couple")).toBe(stepOf("models") + 1);
     expect(stepOf("payout")).toBe(steps.length - 1);
-    expect(sceneLength).toBeLessThan(11);
   });
 
   it("uses the same query in the styles and in the script", () => {

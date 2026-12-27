@@ -8,9 +8,9 @@ const settled = (video: HTMLVideoElement) =>
 /**
  * Fetches the clips of the scene one at a time, the one on show first.
  *
- * Those of the pinned phone (`data-shot`) are held whole in memory: winding
- * would otherwise need range requests, which the static hosting does not
- * answer. The phones beside it only play on, so they start while they arrive.
+ * Those of the pinned phone (`data-shot`) are held whole in memory: going to
+ * another screen would otherwise need range requests, which the static hosting
+ * does not answer. The phones beside it only play on, so they start while they arrive.
  */
 export function createClipQueue(win: Window) {
   const { document: doc } = win;

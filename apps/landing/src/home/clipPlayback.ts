@@ -4,9 +4,8 @@ const STARTS_AT = 0.4;
 /**
  * Plays every `[data-loop]` video from the moment a good part of it is on
  * screen, holds it where it was once it is gone, and lets people pause it.
- * Inside `[data-steps]` it also waits for its step of the scene. Under reduced
- * motion nothing starts by itself: the poster stays until the person presses
- * play.
+ * Under reduced motion nothing starts by itself: the poster stays until the
+ * person presses play.
  */
 export function mountClipPlayback(
   doc: Document,
@@ -29,34 +28,16 @@ export function mountClipPlayback(
       ?.play()
       .catch(() => sync(clip));
 
-  const inView = new WeakSet<Element>();
-  const follow = (clip: HTMLElement) => {
-    const waiting = clip.closest("[data-steps]:not([data-on])");
-    if (waiting) videoOf(clip)?.pause();
-    else if (inView.has(clip) && !held.has(clip)) start(clip);
-  };
   const observer = new IntersectionObserver(
     (entries) => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         const clip = target as HTMLElement;
-        if (!isIntersecting) {
-          inView.delete(clip);
-          videoOf(clip)?.pause();
-        } else if (intersectionRatio >= STARTS_AT) {
-          inView.add(clip);
-          follow(clip);
-        }
+        if (!isIntersecting) videoOf(clip)?.pause();
+        else if (intersectionRatio >= STARTS_AT && !held.has(clip)) start(clip);
       }
     },
     { threshold: [0, STARTS_AT] },
   );
-  const turns = new MutationObserver((changes) => {
-    for (const { target } of changes)
-      for (const clip of (target as HTMLElement).querySelectorAll<HTMLElement>(
-        "[data-loop]",
-      ))
-        follow(clip);
-  });
 
   for (const clip of clips) {
     const video = videoOf(clip);
@@ -75,11 +56,6 @@ export function mountClipPlayback(
     });
     sync(clip);
     observer.observe(clip);
-    const sheet = clip.closest("[data-steps]");
-    if (sheet) turns.observe(sheet, { attributeFilter: ["data-on"] });
   }
-  return () => {
-    observer.disconnect();
-    turns.disconnect();
-  };
+  return () => observer.disconnect();
 }

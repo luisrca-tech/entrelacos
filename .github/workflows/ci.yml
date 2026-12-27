@@ -31,6 +31,7 @@ jobs:
           PUBLIC_LETTERS_DEMO_URL: https://cartas.example.test/
           PUBLIC_EXCLUSIVE_DEMO_URL: https://exclusivo.example.test/
       - run: bun run check:public-builds
+      - run: bun run check:landing-scroll
       - run: git diff --check
 
   database-integration:

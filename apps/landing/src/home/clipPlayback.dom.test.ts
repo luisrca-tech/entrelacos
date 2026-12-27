@@ -45,8 +45,7 @@ beforeEach(() => {
     },
   );
   document.body.innerHTML = `
-    <div id="clip" data-loop><video></video><button data-loop-toggle></button></div>
-    <div id="sheet" data-steps="7"><div id="panel" data-loop><video></video></div></div>`;
+    <div id="clip" data-loop><video></video><button data-loop-toggle></button></div>`;
 });
 afterEach(() => {
   dispose();
@@ -78,16 +77,5 @@ describe("mountClipPlayback", () => {
     expect(playing.size).toBe(0);
     document.querySelector("button")?.click();
     expect(playing).toContain("clip");
-  });
-
-  it("plays a sheet of the scene only on its step", async () => {
-    dispose = mountClipPlayback(document, false);
-    const sheet = document.getElementById("sheet") as HTMLElement;
-    see("panel", 1);
-    expect(playing.size).toBe(0);
-    sheet.dataset.on = "";
-    await vi.waitFor(() => expect(playing).toContain("panel"));
-    delete sheet.dataset.on;
-    await vi.waitFor(() => expect(playing).not.toContain("panel"));
   });
 });

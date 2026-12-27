@@ -39,8 +39,6 @@ export type TopicName = (typeof landings)[number]["topic"];
 export type Step = {
   topic: TopicName;
   shot: WoundClip | Tour;
-  /** Clip second at which the passage to this step starts. */
-  from: number;
   /** Clip second at which its screen is in place. */
   land: number;
   /** The clip plays on by itself up to here, then waits. A tour never stops. */
@@ -58,18 +56,12 @@ export const steps: Step[] = landings.map((landing) =>
   "land" in landing
     ? {
         ...landing,
-        from: round(Math.max(0, landing.land - PASS)),
         until: restsUntil(landing.shot, landing.land),
       }
-    : { ...landing, from: 0, land: 0, until: Number.POSITIVE_INFINITY },
+    : { ...landing, land: 0, until: Number.POSITIVE_INFINITY },
 );
 
 export const stepOf = (topic: TopicName) =>
   steps.findIndex((step) => step.topic === topic);
 
 export const shots = [...new Set(steps.map(({ shot }) => shot))];
-
-/** Scroll between two steps, and after the last one, in steps. */
-export const STEP_SVH = 65;
-export const TAIL = 0.45;
-export const sceneLength = steps.length - 1 + TAIL;

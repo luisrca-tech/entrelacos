@@ -9,7 +9,6 @@ import PublicHeader from "../components/PublicHeader.astro";
 import TutorialDialog from "../components/TutorialDialog.astro";
 import { homeContent } from "../home/content";
 import "../styles/landing.css";
-import "lenis/dist/lenis.css";
 import "../home/motion.css";
 import "../home/base.css";
 // Keep these after the styles: imported earlier, they make Astro emit
@@ -59,23 +58,21 @@ const { config, contactLabel, film, feesFilm, privacyFilm } = content;
     {(film || feesFilm || privacyFilm) && <TutorialDialog />}
     <PublicFooter home />
     <script>
-      import Lenis from "lenis";
       import { mountLandingMotion } from "../landingMotion";
       mountLandingMotion(
         document,
         window,
         window.matchMedia("(prefers-reduced-motion: reduce)"),
-        (options) => new Lenis(options),
       );
     </script>
     <script>
       import { mountClipPlayback } from "../home/clipPlayback";
-      import { steps, TAIL } from "../home/one-take-timeline";
+      import { steps } from "../home/one-take-timeline";
       import { mountStage } from "../home/scrollScene";
       import { mountRingReveal } from "../home/ringReveal";
       import { mountStickyContact } from "../stickyContact";
       const stillness = window.matchMedia("(prefers-reduced-motion: reduce)");
-      mountStage(document, window, steps, TAIL);
+      mountStage(document, window, steps);
       mountRingReveal(document, window, stillness);
       mountClipPlayback(document, stillness.matches);
       mountStickyContact(document);

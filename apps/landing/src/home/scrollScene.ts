@@ -1,23 +1,22 @@
 import { createClipQueue } from "./clipQueue";
 import type { Step } from "./one-take-timeline";
+import { readingStep } from "./readingStep";
 import { createShotPlayer } from "./shotPlayer";
-import { createStepper } from "./stepper";
 
 /**
- * Where the opening is a pinned scene. Everywhere else (touch, small screens,
+ * Where a pinned phone goes along with the texts of the opening. Everywhere else (touch, small screens,
  * reduced motion) it is a page that scrolls. Same text as in
  * one-take.css.
  */
 export const STAGE =
   "(min-width: 1024px) and (min-height: 560px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 
-/** A passage is seen for at least this long before the next one starts. */
-const HOLD_MS = 420;
-/** Scroll is over after this long without a new position. */
-const IDLE_MS = 160;
+/** The phone changes at most this often; a fast scroll lands on the last one. */
+const PACE_MS = 240;
+const COVER_MS = 360;
 
 /** A clip that loops from wherever it is, without an end. */
-const TOUR = { from: 0, land: 0, until: Number.POSITIVE_INFINITY };
+const TOUR = { land: 0, until: Number.POSITIVE_INFINITY };
 
 /** Reads "3" or "3-5". */
 export function parseSteps(value = ""): [first: number, last: number] {
@@ -26,10 +25,11 @@ export function parseSteps(value = ""): [first: number, last: number] {
 }
 
 /**
- * Drives the `[data-scene]`: a tall section with a sticky view inside, whose
- * scroll picks a step and whose changes then run on their own time.
+ * Drives the `[data-scene]`: texts that scroll like any page, beside a sticky
+ * view whose phone shows the screen of the text being read. The scroll belongs
+ * to the reader: nothing here moves the page.
  *
- * - `[data-step="3"]` texts get `data-state`: next, on or past.
+ * - `[data-step="3"]` texts get `data-on` while they are the one being read.
  * - `[data-steps="3-5"]` elements get `data-on` while the step is in range.
  * - `video[data-shot]` is the phone's screen: see shotPlayer.ts.
  * - `[data-deck="1"]` are the phones, and the rows naming them, that fan out on
@@ -38,7 +38,6 @@ export function parseSteps(value = ""): [first: number, last: number] {
 export function mountScrollScene(
   scene: HTMLElement,
   steps: readonly Step[],
-  tail: number,
   win: Window,
 ): () => void {
   const view = scene.querySelector<HTMLElement>("[data-scene-view]");
@@ -53,10 +52,22 @@ export function mountScrollScene(
     part,
     step: Number(part.dataset.step),
   }));
+  texts.sort((one, other) => one.step - other.step);
   const ranged = all("[data-steps]").map((part) => ({
     part,
     range: parseSteps(part.dataset.steps),
   }));
+  const still = scene.querySelector<HTMLCanvasElement>("[data-still]");
+  /** Lays the current frame over the phone and lets it fade. */
+  const cover = (video: HTMLVideoElement) => {
+    const paint = still?.getContext("2d");
+    if (!still || !paint || video.readyState < 2) return;
+    paint.drawImage(video, 0, 0, still.width, still.height);
+    still.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: COVER_MS,
+      easing: "ease",
+    });
+  };
   const shots = new Map(
     [...scene.querySelectorAll<HTMLVideoElement>("video[data-shot]")].map(
       (video) => [
@@ -64,7 +75,7 @@ export function mountScrollScene(
         {
           video,
           screen: video.closest<HTMLElement>("[data-screen]"),
-          player: createShotPlayer(video, win),
+          player: createShotPlayer(video, win, cover),
         },
       ],
     ),
@@ -77,19 +88,14 @@ export function mountScrollScene(
     const mates = all(`[data-deck="${step}"]`);
     const phones = [rig, ...mates].filter((phone) => phone !== null);
     const clips = mates.flatMap((mate) => mate.querySelector("video") ?? []);
-    const players = clips.map((video) => createShotPlayer(video, win));
+    const players = clips.map((video) => createShotPlayer(video, win, cover));
     const rows = [...nav.querySelectorAll<HTMLElement>("[data-row]")];
     return { step, nav, phones, clips, players, rows, front: 0 };
   });
 
-  const stepper = createStepper(steps.length);
   let shown = -1;
-  let wanted = 0;
-  let aligned = true;
   let frame = 0;
-  let hold = 0;
-  let idle = 0;
-
+  let pace = 0;
   let away = false;
   /** 1 going on, -1 going back. */
   let heading = 1;
@@ -99,7 +105,7 @@ export function mountScrollScene(
     for (const { step, phones, players, rows, front } of decks) {
       const open = step === shown && phones.length > 1;
       for (const player of players)
-        if (open && !away) player.cut(TOUR, 0);
+        if (open && !away) player.cut(TOUR);
         else player.hold();
       phones.forEach((phone, index) => {
         if (open)
@@ -134,10 +140,9 @@ export function mountScrollScene(
     if (next !== shown) heading = Math.sign(next - shown);
     const before = steps.at(shown);
     const step = steps[next];
-    const follows = next === shown + 1;
     shown = next;
     for (const { part, step: own } of texts)
-      part.dataset.state = own === next ? "on" : own < next ? "past" : "next";
+      part.toggleAttribute("data-on", own === next);
     for (const { part, range } of ranged)
       part.toggleAttribute("data-on", next >= range[0] && next <= range[1]);
     for (const [key, { screen, player }] of shots) {
@@ -147,58 +152,33 @@ export function mountScrollScene(
     if (!away) {
       const player = shots.get(step.shot)?.player;
       if (!atOnce && before?.shot === step.shot) player?.travel(step);
-      else player?.cut(step, follows && !atOnce ? step.from : step.land);
+      else player?.cut(step);
       fetchClips();
     }
     fan();
   };
 
-  const measure = () => {
-    const { top, height } = scene.getBoundingClientRect();
-    const box = view.getBoundingClientRect();
-    const distance = height - box.height;
-    const unit = distance / (steps.length - 1 + tail);
-    const scrolled = box.top - top;
-    return {
-      unit,
-      position: unit > 0 ? scrolled / unit : 0,
-      pinned: scrolled > 0 && scrolled < distance,
-    };
-  };
-
-  /**
-   * Nothing moves in a pinned view, so once the hand rests the scroll quietly
-   * goes to the start of the step: every step takes the same small move.
-   */
-  const align = () => {
-    const { unit, position, pinned } = measure();
-    if (aligned || !pinned) return;
-    aligned = true;
-    win.scrollBy({ top: (wanted - position) * unit, behavior: "instant" });
-    stepper.rest(measure().position);
-  };
-
-  const commit = () => {
-    hold = 0;
-    if (wanted === shown) return;
-    show(wanted, false);
-    hold = win.setTimeout(commit, HOLD_MS);
+  const read = () => {
+    const { top, height } = view.getBoundingClientRect();
+    return readingStep(
+      texts.map(({ part }) => part.getBoundingClientRect().top - top),
+      height,
+      Math.max(0, shown),
+    );
   };
   const update = () => {
     frame = 0;
-    const next = stepper.follow(measure().position);
-    if (next !== wanted) aligned = false;
-    wanted = next;
-    if (!hold) commit();
+    if (pace) return;
+    const next = read();
+    if (next === shown) return;
+    show(next, false);
+    pace = win.setTimeout(() => {
+      pace = 0;
+      update();
+    }, PACE_MS);
   };
   const onScroll = () => {
     if (!frame) frame = win.requestAnimationFrame(update);
-    win.clearTimeout(idle);
-    idle = win.setTimeout(align, IDLE_MS);
-  };
-  const start = () => {
-    wanted = stepper.jump(measure().position);
-    show(wanted, true);
   };
 
   for (const deck of decks) {
@@ -233,7 +213,7 @@ export function mountScrollScene(
   }
   win.addEventListener("scroll", onScroll, { passive: true, signal });
   win.addEventListener("resize", onScroll, { signal });
-  start();
+  show(read(), true);
   // Out of sight everything waits, and goes on from there when it is back.
   const sight =
     typeof IntersectionObserver === "function"
@@ -258,8 +238,7 @@ export function mountScrollScene(
     sight?.disconnect();
     win.cancelAnimationFrame(frame);
     win.cancelAnimationFrame(live);
-    win.clearTimeout(hold);
-    win.clearTimeout(idle);
+    win.clearTimeout(pace);
     delete scene.dataset.live;
     for (const { player } of shots.values()) player.hold();
     queue.want([]);
@@ -269,21 +248,14 @@ export function mountScrollScene(
 }
 
 /** Pins the scene while the screen suits it, and lets go when it does not. */
-export function mountStage(
-  doc: Document,
-  win: Window,
-  steps: readonly Step[],
-  tail: number,
-) {
+export function mountStage(doc: Document, win: Window, steps: readonly Step[]) {
   const scene = doc.querySelector<HTMLElement>("[data-scene]");
   if (!scene) return;
   const stage = win.matchMedia(STAGE);
   let dispose: (() => void) | undefined;
   const sync = () => {
     dispose?.();
-    dispose = stage.matches
-      ? mountScrollScene(scene, steps, tail, win)
-      : undefined;
+    dispose = stage.matches ? mountScrollScene(scene, steps, win) : undefined;
   };
   stage.addEventListener("change", sync);
   sync();
