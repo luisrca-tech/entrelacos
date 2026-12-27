@@ -156,18 +156,19 @@ The opening (`OneTake.astro`) has two layouts over the same markup:
   sites is swiped sideways. Nothing is pinned, so a fast flick behaves as on any
   page.
 - **Stage**, on wide screens with a mouse (`STAGE` in `src/home/scrollScene.ts`,
-  the same query as in `one-take.css`): one pinned phone from the headline to the
-  gifts.
+  the same query as in `one-take.css`): the texts scroll just the same, and one
+  phone stays pinned beside them from the headline to the gifts.
 
-On the stage the scroll only picks a step:
+The scroll always belongs to the reader. No script smooths the wheel, picks a
+resting place or moves the page: an earlier version did both, and the two undid
+each other, so sections came back by themselves. On the stage:
 
-- `src/home/stepper.ts` commits to the next step once the hand passes a small
-  limit. Passages then run on their own time, to the end; no scroll position
-  shows a half-faded text. When the hand rests, the scroll quietly goes to the
-  start of the step, which nobody sees in a pinned view.
+- `src/home/readingStep.ts` tells which text is being read from where the texts
+  are. That one is whole, its neighbours wait in a lighter ink, and the phone
+  shows its screen. A fast scroll goes straight to the text where it ends.
 - `src/home/one-take-timeline.ts` lists the steps and the clip moments they land
   on, read from `timelines.json`. `src/home/shotPlayer.ts` plays the clip on to
-  that moment, or winds it when going back.
+  a screen just ahead and fades to any other; a clip is never seen rewinding.
 - On the steps with a list of sites the phones fan out (`SiteDeck.astro`). Two
   sites show both links; from three on, only the front one is open. The
   real couple comes right after the models: the phone rests on their opening and
@@ -177,7 +178,7 @@ On the stage the scroll only picks a step:
 `scripts/record_product_clips.py` records every phone clip (Playwright, Pillow
 and ffmpeg):
 
-- `take-*` follow the steps and hold a keyframe per frame, for winding.
+- `take-*` follow the steps and hold a keyframe per frame, so any moment shows at once.
 - `page-*` loop by themselves: they scroll, stop, and scroll on. The ones of the
   sites go from the cover to the footer and serve both layouts.
 
@@ -188,9 +189,14 @@ On the page layout `src/home/ringReveal.ts` slides the rings down the phone of t
 headline with the scroll, and they uncover it. Without script it is simply whole.
 
 Entrances outside the scene follow `src/home/motion.css`: one duration, one
-curve, one gap. Lenis smooths wheel input with lerp 0.14 and wheel multiplier
-1.1, scrolls internal anchors in 0.7 seconds and preserves touch scrolling.
-Under reduced motion nothing is pinned or smoothed and no clip starts by itself.
+curve, one gap. Links inside the page travel with the browser's own
+`scroll-behavior: smooth`. Under reduced motion nothing is pinned, links jump and
+no clip starts by itself.
+
+`bun run check:landing-scroll` scrolls the built page in a real Chrome with mouse
+and trackpad gestures, down and up, and fails if the position or the text ever
+goes the other way. CI runs it after the build; locally, `CHROME_PATH` points to
+another Chromium.
 
 To add a model, add it to `models` in `OneTake.astro` with its `page-*` clip, and
 give it a page in `src/guides/models.ts`; to add a couple or their feedback, edit
@@ -328,7 +334,7 @@ commands. HTTP/build checks do not establish rendered desktop/mobile appearance,
 animation quality or real keyboard acceptance. Those checks remain independent
 QA work before launch. No public URL is claimed as newly deployed.
 
-Primary implementation references: the official Lenis repository and Cloudflare
+Primary implementation references: Cloudflare
 Wrangler authentication-profile, configuration and environment-variable docs.
 
 ## Editorial structure

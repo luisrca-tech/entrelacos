@@ -2,21 +2,23 @@ import type { Step } from "./one-take-timeline";
 
 /** Passages play a little faster than they were recorded. */
 const PASS_RATE = 1.3;
-/** A passage this long at most is played; anything else is wound. */
+/** A passage this long at most is played; anything else fades. */
 const PLAYABLE = 1.3;
-const WIND_MS = 700;
 
-const ease = (share: number) => share * share * (3 - 2 * share);
-
-type Goal = Pick<Step, "from" | "land" | "until">;
+type Goal = Pick<Step, "land" | "until">;
 
 /**
- * One clip of the scene. Going on to the next step plays it, at the pace it
- * was recorded; going back, or catching up, winds it to the new screen. Either
- * way it then plays up to the end of the step and waits there. A clip without an
- * end loops, and goes on from where it was when its step comes back.
+ * One clip of the scene. A screen just ahead is played, at the pace it was
+ * recorded; any other one, back or far ahead, is there at once under a fading
+ * still of the last frame (`cover`), so nobody sees the clip rewind. Either way
+ * it then plays up to the end of the step and waits there. A clip without an end
+ * loops, and goes on from where it was when its step comes back.
  */
-export function createShotPlayer(video: HTMLVideoElement, win: Window) {
+export function createShotPlayer(
+  video: HTMLVideoElement,
+  win: Window,
+  cover: (video: HTMLVideoElement) => void,
+) {
   let goal: Goal | undefined;
   let frame = 0;
   let loading = false;
@@ -47,23 +49,8 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
     });
     watch();
   };
-  const wind = ({ land, until }: Goal) => {
-    video.pause();
-    const start = video.currentTime;
-    let began = 0;
-    const turn = (now: number) => {
-      began ||= now;
-      const share = Math.min(1, (now - began) / WIND_MS);
-      if (!video.seeking || share === 1)
-        video.currentTime = start + (land - start) * ease(share);
-      if (share < 1) frame = win.requestAnimationFrame(turn);
-      else play(until, land);
-    };
-    frame = win.requestAnimationFrame(turn);
-  };
-
   const player = {
-    /** Holds the whole clip in memory, so winding needs no range requests. */
+    /** Holds the whole clip in memory, so changing screens needs no range requests. */
     load() {
       const source = video.dataset.src;
       if (loading || !source) return;
@@ -77,18 +64,17 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
           video.src = url;
           video.load();
         });
-      video.addEventListener(
-        "loadeddata",
-        () => goal && player.cut(goal, goal.land),
-        { once: true },
-      );
+      video.addEventListener("loadeddata", () => goal && player.cut(goal), {
+        once: true,
+      });
     },
-    /** Shows `second` at once, then plays on. */
-    cut(next: Goal, second: number) {
+    /** Shows the screen of the step at once, then plays on. */
+    cut(next: Goal) {
       goal = next;
       stop();
       if (video.readyState < 1) return;
-      if (next.until !== Number.POSITIVE_INFINITY) video.currentTime = second;
+      if (next.until !== Number.POSITIVE_INFINITY)
+        video.currentTime = next.land;
       play(next.until, next.land);
     },
     /** Travels to the step from whatever is on the screen. */
@@ -98,7 +84,10 @@ export function createShotPlayer(video: HTMLVideoElement, win: Window) {
       if (video.readyState < 1) return;
       const distance = next.land - video.currentTime;
       if (distance >= 0 && distance <= PLAYABLE) play(next.until, next.land);
-      else wind(next);
+      else {
+        cover(video);
+        player.cut(next);
+      }
     },
     hold() {
       goal = undefined;
