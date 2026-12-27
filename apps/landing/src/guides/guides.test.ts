@@ -422,11 +422,13 @@ describe("home and footer links to the guides", () => {
   it("keeps the pricing and comparison guides out of the plans, not out of the site", async () => {
     const offers = source("../components/home/OfferSections.astro");
     const { footerGroups } = await import("./footerLinks");
-    const footer = footerGroups.flatMap(({ links }) => links);
+    const footer: string[] = footerGroups.flatMap(({ links }) =>
+      links.map(({ href }) => href),
+    );
     for (const guide of ["pricing", "comparison"] as const) {
       expect(offers).not.toContain(guidePaths[guide]);
       expect(offers).not.toContain(`guidePaths.${guide}`);
-      expect(footer.map(({ href }) => href)).toContain(guidePaths[guide]);
+      expect(footer).toContain(guidePaths[guide]);
       expect(pages.map(({ slug }) => slug)).toContain(guidePaths[guide]);
     }
   });
