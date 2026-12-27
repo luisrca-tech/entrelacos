@@ -227,6 +227,10 @@ describe("the clips of the scene", () => {
   });
 
   it("neither plays nor fetches for a step that changes out of sight", async () => {
+    // Every clip is ready, so only the scene decides what plays.
+    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(
+      4,
+    );
     const page = setupClips();
     await vi.advanceTimersByTimeAsync(1000);
     away(true);
