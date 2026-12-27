@@ -297,12 +297,6 @@ summary:focus-visible {
   align-self: flex-start;
   color: var(--muted);
 }
-.plan-guides {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 2.5rem;
-  margin: -2rem 0 3.5rem;
-}
 .process-list {
   list-style: none;
   padding: 0;
@@ -619,9 +613,6 @@ summary:focus-visible {
   }
   .plan-grid {
     margin-bottom: 3rem;
-  }
-  .plan-guides {
-    margin: -1.25rem 0 2.5rem;
   }
   .plan {
     padding: 1.5rem;

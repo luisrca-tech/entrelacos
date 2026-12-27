@@ -63,8 +63,8 @@ const models = [
       ]
     : []),
 ];
-// On the stage the phone rests on their opening, with the other two screens beside it.
 const [couple] = realCouples;
+const coupleLabel = `O site de ${couple.names} no celular: da capa ao rodapé`;
 
 // Each question's clip in the page layout; the panels stay beside their text on the stage too.
 const clips = {
@@ -75,16 +75,12 @@ const clips = {
   gift: { name: "page-gift", label: "Um convidado escolhe Café da manhã a dois e vê o total no Pix e no cartão" },
   payout: { name: "panel-payout", width: 906, height: 624, label: "Painel do casal: Café da manhã a dois, compra de R$ 162,90, taxas pagas pelo convidado R$ 12,90, para vocês R$ 150,00" },
 };
-// The couple's step is a still of their opening: a poster with no clip behind it.
-const posterOf = (shot: (typeof shots)[number]) =>
-  shot === "page-real"
-    ? couple.screens[0].src
-    : `/product/${shot.startsWith("page-") ? shot : `posters/${shot}-0`}.jpg`;
+const isTour = (shot: (typeof shots)[number]) => shot.startsWith("page-");
 const labels: Partial<Record<(typeof shots)[number], string>> = {
   "page-letters": models[0].label,
   "take-rsvp": clips.rsvp.label,
   "take-gift": clips.gift.label,
-  "page-real": couple.screens[0].alt,
+  "page-real": coupleLabel,
 };
 ---
 <section id="inicio" class="take" data-scene data-hides-contact aria-labelledby="hero-title">
@@ -117,7 +113,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
         <span id="casais" class="take-anchor"></span>
       <div class="take-block take-sites" data-step={stepOf("couple")}>
         <h2>Já no ar, com um<br /><em>casal de verdade.</em></h2>
-        <CoupleShowcase step={stepOf("couple")} couple={couple} line={weddingLine(couple, now)} />
+        <CoupleShowcase clip="page-real" label={coupleLabel} couple={couple} line={weddingLine(couple, now)} />
       </div>
     </div>
 
@@ -158,11 +154,6 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
         <div class="phone"><video data-src={`/product/${mate.clip}.mp4`} poster={`/product/${mate.clip}.jpg`} width={540} height={1168} aria-label={mate.label} muted loop playsinline preload="none"></video></div>
       </div>
     ))}
-    {couple.screens.slice(1).map(({ src, alt }) => (
-      <div class="take-mate" data-deck={stepOf("couple")}>
-        <div class="phone"><img src={src} alt={alt} width="540" height="1168" loading="lazy" decoding="async" /></div>
-      </div>
-    ))}
 
     <div class="take-rig" data-rig>
       <div class="take-rings take-rings-back" data-steps={`1-${last}`} aria-hidden="true">
@@ -194,7 +185,7 @@ const labels: Partial<Record<(typeof shots)[number], string>> = {
       <div class="phone take-phone">
         {shots.map((shot, index) => (
           <div class="take-screen" data-screen data-on={index === 0 ? "" : undefined}>
-            <video data-shot={shot} data-src={shot === "page-real" ? undefined : `/product/${shot}.mp4`} loop={shot === "page-letters"} poster={posterOf(shot)} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
+            <video data-shot={shot} data-src={`/product/${shot}.mp4`} loop={isTour(shot)} poster={`/product/${isTour(shot) ? shot : `posters/${shot}-0`}.jpg`} width={540} height={1168} aria-label={labels[shot]} muted playsinline preload="none"></video>
           </div>
         ))}
         <canvas class="take-still" data-still width="540" height="1168" aria-hidden="true"></canvas>

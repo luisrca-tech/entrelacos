@@ -171,18 +171,29 @@ each other, so sections came back by themselves. On the stage:
   a screen just ahead and fades to any other; a clip is never seen rewinding.
 - On the steps with a list of sites the phones fan out (`SiteDeck.astro`). Two
   sites show both links; from three on, only the front one is open. The
-  real couple comes right after the models: the phone rests on their opening and
-  two more screens of the same site stand beside it (`CoupleShowcase.astro`, also
-  on the examples page).
+  real couple comes right after the models: one phone alone plays their whole
+  site, on both layouts (`CoupleShowcase.astro`).
+- `src/home/clipQueue.ts` fetches the clips of the phones one at a time: the
+  pinned one first, then those beside it, then the next one in the direction of
+  the reader. Until the page has loaded only the first one comes. A jump drops
+  what is on its way. The clips of the pinned phone are held in memory, because
+  the static hosting answers no range requests.
 
 `scripts/record_product_clips.py` records every phone clip (Playwright, Pillow
 and ffmpeg):
 
-- `take-*` follow the steps and hold a keyframe per frame, so any moment shows at once.
+- `take-*` follow the steps and hold a keyframe per second: any moment shows
+  within a frame or two, at about a quarter of the bytes of a keyframe per frame.
 - `page-*` loop by themselves: they scroll, stop, and scroll on. The ones of the
   sites go from the cover to the footer and serve both layouts.
 
-A clip waits where it was while it is out of sight. The sheets of the couple's
+`take-gift` and `page-gift` show the card total that the couple's panel shows for
+the same gift (`panel-payout`). The total follows the current fees, so record the
+three together or not at all.
+
+A clip waits where it was while it is out of sight. Those that scroll with their text
+are fetched only once a good part of them is on screen
+(`src/home/clipPlayback.ts`). The sheets of the couple's
 panel come from the tutorial clips: `scripts/cut-panel-clips.sh`.
 
 On the page layout `src/home/ringReveal.ts` slides the rings down the phone of the
@@ -200,9 +211,10 @@ another Chromium.
 
 To add a model, add it to `models` in `OneTake.astro` with its `page-*` clip, and
 give it a page in `src/guides/models.ts`; to add a couple or their feedback, edit
-`src/home/realCouples.ts`. A couple needs no clip, but three screens in
-`public/real`. Capture those only from the public page and look at each one: no
-guest names, phones, messages or amounts.
+`src/home/realCouples.ts`. A couple needs three screens in `public/real`, for the
+examples page; the first one, shown on the home page, also needs its `page-real`
+clip. Record and capture only the public page, and look at each result: no guest
+names, phones, messages or amounts.
 The third model, Rota do Sim, is the example of the Site Exclusivo plan; its
 `page-exclusive` clip was recorded from a local build with
 `EXCLUSIVE_URL=http://localhost:4325/ python3 scripts/record_product_clips.py page-exclusive`
@@ -320,9 +332,9 @@ servidor para reduzir a perda por bloqueadores. Não faz parte desta entrega.
 
 ## Assets
 
-`public/product` holds recordings and stills of the public demos and of the
-couple's panel with sample data. `public/real` holds screens of a real client
-site. `public/team` holds photos of the two partners, supplied by them. The rings are original SVG geometry.
+`public/product` holds recordings and stills of the public demos, of a real client
+site and of the couple's panel with sample data. `public/real` holds screens of
+that client site. `public/team` holds photos of the two partners, supplied by them. The rings are original SVG geometry.
 `public/favicon.svg` is Frame's original loop mark. `public/social-card.png` is
 original vector artwork rasterized to 1200 x 630.
 

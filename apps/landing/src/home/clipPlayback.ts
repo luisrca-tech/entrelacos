@@ -1,7 +1,11 @@
+/** A clip starts, and is only then fetched, once this much of it is on screen. */
+const STARTS_AT = 0.4;
+
 /**
- * Plays every `[data-loop]` video while any of it is on screen, holds it where
- * it was once it is gone, and lets people pause it. Under reduced motion nothing starts by itself: the poster stays
- * until the person presses play.
+ * Plays every `[data-loop]` video from the moment a good part of it is on
+ * screen, holds it where it was once it is gone, and lets people pause it.
+ * Under reduced motion nothing starts by itself: the poster stays until the
+ * person presses play.
  */
 export function mountClipPlayback(
   doc: Document,
@@ -24,13 +28,16 @@ export function mountClipPlayback(
       ?.play()
       .catch(() => sync(clip));
 
-  const observer = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      const clip = target as HTMLElement;
-      if (!isIntersecting) videoOf(clip)?.pause();
-      else if (!held.has(clip)) start(clip);
-    }
-  });
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting, intersectionRatio } of entries) {
+        const clip = target as HTMLElement;
+        if (!isIntersecting) videoOf(clip)?.pause();
+        else if (intersectionRatio >= STARTS_AT && !held.has(clip)) start(clip);
+      }
+    },
+    { threshold: [0, STARTS_AT] },
+  );
 
   for (const clip of clips) {
     const video = videoOf(clip);
