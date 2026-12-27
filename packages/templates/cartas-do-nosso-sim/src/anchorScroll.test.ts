@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import Lenis, { type LenisOptions } from "lenis";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setupSmoothScroll } from "../../../packages/templates/cartas-do-nosso-sim/src/smoothScroll";
-import { mountLandingMotion } from "./landingMotion";
+import { setupSmoothScroll } from "./smoothScroll";
 
 let cleanup = () => {};
 afterEach(() => {
@@ -14,11 +13,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Exercise both real entry points with the installed Lenis, not a constructor mock.
-describe.each([
-  ["Letters", setupSmoothScroll, 1.15],
-  ["landing", mountLandingMotion, 0.7],
-] as const)("%s anchor scrolling", (_name, mount, anchorDuration) => {
+// Exercise the real entry point with the installed Lenis, not a constructor mock.
+const anchorDuration = 1.15;
+
+describe("Letters anchor scrolling", () => {
   function fixture(reduced = false, fail = false) {
     let position = 0;
     document.body.innerHTML =
@@ -64,7 +62,7 @@ describe.each([
           height: 500,
         }) as DOMRect,
     );
-    cleanup = mount(document, window, preference, create);
+    cleanup = setupSmoothScroll(document, window, preference, create);
     const anchor = document.querySelector("a") as HTMLAnchorElement;
     function click(options: MouseEventInit = {}, cancelled = false) {
       const event = new MouseEvent("click", {
@@ -122,44 +120,6 @@ describe.each([
     ).toBe(true);
     expect(positions.at(-1)).toBe(1920);
   });
-
-  if (_name === "landing") {
-    it("preserves native keyboard focus transfer for the skip link", () => {
-      const f = fixture();
-      f.anchor.className = "skip-link";
-      f.anchor.href = "#conteudo";
-      const main = document.createElement("main");
-      main.id = "conteudo";
-      main.tabIndex = -1;
-      f.section.replaceWith(main);
-      vi.spyOn(main, "getBoundingClientRect").mockReturnValue({
-        top: 0,
-        bottom: 500,
-        width: 500,
-        height: 500,
-      } as DOMRect);
-      const scroll = vi.spyOn(f.instances[0], "scrollTo");
-      f.anchor.focus();
-      expect(document.activeElement).toBe(f.anchor);
-      let cancelled = true;
-      window.addEventListener(
-        "click",
-        (event) => {
-          cancelled = event.defaultPrevented;
-          // jsdom lacks native fragment focus. Model it only when uncancelled.
-          if (!cancelled) main.focus();
-          event.preventDefault();
-        },
-        { once: true },
-      );
-      f.anchor.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }),
-      );
-      expect(cancelled).toBe(false);
-      expect(scroll).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(main);
-    });
-  }
 
   it.each(["ctrlKey", "metaKey", "altKey", "shiftKey"])(
     "preserves %s clicks",
