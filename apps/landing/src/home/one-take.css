@@ -425,13 +425,18 @@
     container-type: size;
   }
 
-  /* Each chapter brings its paper; the phone passes over all of them. */
-  .take-chapter-couple,
-  .take-chapter-gifts {
+  /*
+   * One paper behind the whole view, in the colour of the chapter being read.
+   * With a paper per chapter, the edge between two would cross the phone.
+   */
+  .take:has(:is(.take-chapter-couple, .take-chapter-gifts) > [data-on]) {
     background: var(--sand);
   }
-  .take-chapter-people {
+  .take:has(.take-chapter-people > [data-on]) {
     background: var(--sage);
+  }
+  .take[data-live] {
+    transition: background-color var(--beat) var(--ease);
   }
   .take-chapter:is(
     .take-chapter-day,
@@ -459,11 +464,10 @@
     min-width: 0;
     max-width: 100%;
   }
-  .take-hero {
-    min-height: var(--view-h);
-  }
+  /* A chapter of one text fills the view, as its phones do. */
+  .take-hero,
   .take-sites {
-    min-height: 80svh;
+    min-height: var(--view-h);
   }
   .take-question:has(.take-panel) {
     gap: 2.25rem;
